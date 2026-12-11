@@ -1,0 +1,35 @@
+version: 2
+
+updates:
+  # Workflow actions (checkout, setup-node, upload-artifact, ...)
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Frontend: Svelte, Vite, Tauri JS packages
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      tauri:
+        patterns: ["@tauri-apps/*"]
+      npm-minor-patch:
+        update-types: [minor, patch]
+        exclude-patterns: ["@tauri-apps/*"]
+
+  # Backend: Rust crates (Cargo.lock lives in src-tauri)
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule:
+      interval: weekly
+    groups:
+      tauri:
+        patterns: ["tauri", "tauri-*"]
+      cargo-minor-patch:
+        update-types: [minor, patch]
+        exclude-patterns: ["tauri", "tauri-*"]
