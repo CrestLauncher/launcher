@@ -1,0 +1,121 @@
+// Thin typed wrappers over Tauri invoke(). One function per backend command.
+
+import { invoke } from "@tauri-apps/api/core";
+
+export async function listVersions(includeSnapshots = null) {
+  return invoke("list_versions", includeSnapshots === null ? {} : { includeSnapshots });
+}
+export async function installVersion(versionId) {
+  return invoke("install_version", { versionId });
+}
+export async function installedVersions() {
+  return invoke("installed_versions");
+}
+export async function deleteInstance(versionId) {
+  return invoke("delete_instance", { versionId });
+}
+
+export async function launchGame(versionId) {
+  return invoke("launch_game", { versionId });
+}
+export async function gameRunning() {
+  return invoke("game_running");
+}
+export async function killGame() {
+  return invoke("kill_game");
+}
+
+export async function searchMods(q, opts = {}) {
+  return invoke("search_mods", {
+    query: q ?? "",
+    gameVersion: opts.gameVersion ?? null,
+    loaders: opts.loaders ?? null,
+    categories: opts.categories ?? null,
+    environment: opts.environment ?? null,
+    sort: opts.sort ?? null,
+    offset: opts.offset ?? 0,
+  });
+}
+export async function getFacets() {
+  return invoke("get_facets");
+}
+export async function listInstalledMods(version) {
+  return invoke("list_installed_mods", { version });
+}
+export async function installMod(project, version) {
+  return invoke("install_mod", { project, version });
+}
+export async function uninstallMod(version, file) {
+  return invoke("uninstall_mod", { version, file });
+}
+
+export async function searchSkins(mode, query) {
+  return invoke("search_skins", { mode, query });
+}
+export async function profileSkin(username) {
+  return invoke("profile_skin", { username });
+}
+export async function applySkin(username) {
+  return invoke("apply_skin", { username });
+}
+export async function uploadSkin(path) {
+  return invoke("upload_skin", { path });
+}
+
+export async function listAccounts() {
+  return invoke("list_accounts");
+}
+export async function addOffline(name) {
+  return invoke("add_offline", { name });
+}
+export async function beginMicrosoft() {
+  return invoke("begin_microsoft");
+}
+export async function pollMicrosoft(handle) {
+  return invoke("poll_microsoft", { handle });
+}
+export async function cancelMicrosoft(handle) {
+  return invoke("cancel_microsoft", { handle });
+}
+export async function deleteAccount(id) {
+  return invoke("delete_account", { id });
+}
+export async function selectAccount(id) {
+  return invoke("select_account", { id });
+}
+export async function skinFace(name) {
+  return invoke("skin_face", { name });
+}
+
+export async function recentServers() {
+  return invoke("recent_servers");
+}
+export async function addRecentServer(name, address) {
+  return invoke("add_recent_server", { name, address });
+}
+export async function pingServer(address) {
+  return invoke("ping_server", { address });
+}
+export async function browseServers(mode, query) {
+  return invoke("browse_servers", { mode, query });
+}
+
+export async function getSettings() {
+  return invoke("get_settings");
+}
+export async function setSettings(patch) {
+  return invoke("set_settings", { patch });
+}
+export async function detectJava() {
+  return invoke("detect_java");
+}
+export async function openLogsFolder() {
+  return invoke("open_logs_folder");
+}
+export async function clearCache() {
+  return invoke("clear_cache");
+}
+
+export async function getNews() {
+  return invoke("get_news");
+}

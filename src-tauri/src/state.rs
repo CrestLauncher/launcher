@@ -1,0 +1,251 @@
+//! Global mutable state: settings, accounts, recent servers, version manifest.
+//! All files live under <home>/.crest and are tiny JSON — load once at startup
+//! into a tokio::sync::RwLock, mutate through commands, persist on change.
+
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+use tauri::AppHandle;
+
+use crate::paths;
+
+/// Everything that needs to survive restarts.
+#[derive(Default)]
+pub struct State {
+    pub settings: tokio::sync::RwLock<Settings>,
+    pub accounts: tokio::sync::RwLock<Vec<Account>>,
+    pub recent_servers: tokio::sync::RwLock<Vec<RecentServer>>,
+    pub manifest: tokio::sync::RwLock<Option<Manifest>>,
+    /// In-flight Microsoft device-code logins: handle -> login state.
+    pub ms_logins: tokio::sync::RwLock<std::collections::HashMap<String, MsLogin>>,
+}
+
+/// Launcher settings (settings.json). Defaults mirror the mockup design.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub resolution: String, // "windowed" | "fullscreen"
+    pub max_ram: f64,
+    pub min_ram: f64,
+    pub snapshots: bool,
+    pub auto_update_launcher: bool,
+    pub check_game_updates: bool,
+    pub java: String,
+    pub jvm_args: String,
+    pub installer: String, // "Modrinth" | "CurseForge"
+    pub compat: bool,
+    pub deps: bool,
+    pub block_conflict: bool,
+    pub auto_update_mods: bool,
+    pub game_dir: String,
+    pub shots_dir: String,
+    pub saves_dir: String,
+    pub analytics: bool,
+    pub discord: bool,
+    pub selected_version: String,
+    pub selected_loader: String, // "Crest" | "Vanilla"
+    pub selected_addon: String,  // "fabric" | "forge" | "neoforge" | "vanilla" | "base"
+    pub last_page: String,
+    pub keep_console_open: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            resolution: "fullscreen".into(),
+            max_ram: 6.5,
+            min_ram: 1.5,
+            snapshots: true,
+            auto_update_launcher: true,
+            check_game_updates: true,
+            java: "Auto Detect".into(),
+            jvm_args: String::new(),
+            installer: "Modrinth".into(),
+            compat: true,
+            deps: true,
+            block_conflict: false,
+            auto_update_mods: true,
+            game_dir: paths::default_game_dir(),
+            shots_dir: "{gameDir}/versions/{version}/screenshots".into(),
+            saves_dir: "{gameDir}/versions/{version}/saves".into(),
+            analytics: true,
+            discord: true,
+            selected_version: "1.21.5".into(),
+            selected_loader: "Crest".into(),
+            selected_addon: "fabric".into(),
+            last_page: "play".into(),
+            keep_console_open: false,
+        }
+    }
+}
+
+impl Settings {
+    pub fn effective_min_ram(&self) -> f64 {
+        self.min_ram.min(self.max_ram)
+    }
+}
+
+/// A saved account (accounts.json).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub id: u32,
+    pub uuid: String,
+    pub name: String,
+    pub kind: String, // "Offline" | "Microsoft"
+    #[serde(default)]
+    pub skin_url: Option<String>,
+    pub created: String,
+    pub used: String,
+    #[serde(default)]
+    pub ms_access_token: Option<String>,
+    #[serde(default)]
+    pub ms_refresh_token: Option<String>,
+    #[serde(default)]
+    pub ms_expires_at: Option<i64>,
+}
+
+/// A recent-server entry (recent-servers.json).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentServer {
+    pub name: String,
+    pub address: String,
+    #[serde(default)]
+    pub tags: String,
+    #[serde(default)]
+    pub players: String,
+    pub last_used: String,
+}
+
+/// Cached Mojang version manifest (cache/version-manifest.json).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
+pub struct Manifest {
+    pub latest: ManifestLatest,
+    pub versions: Vec<ManifestVersion>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
+pub struct ManifestLatest {
+    #[serde(default)]
+    pub release: String,
+    #[serde(default)]
+    pub snapshot: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct ManifestVersion {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: String, // "release" | "snapshot" | "old_beta" | "old_alpha"
+    pub url: String,
+    pub time: String,
+    pub release_time: String,
+    #[serde(default)]
+    pub compliance_level: u8,
+}
+
+/// State of an in-flight Microsoft device-code login.
+#[derive(Clone, Debug)]
+pub struct MsLogin {
+    pub device_code: String,
+    pub interval: u64,
+    pub expires_at: i64, // unix seconds
+    pub user_code: String,
+    pub verification_uri: String,
+    pub status: String, // "pending" | "done" | "error" | "cancelled"
+    pub error: Option<String>,
+    /// Fully processed account once "done".
+    pub account: Option<Account>,
+}
+
+impl State {
+    pub fn global() -> &'static State {
+        static STATE: OnceLock<State> = OnceLock::new();
+        STATE.get_or_init(State::default)
+    }
+}
+
+/// Load all JSON state from disk. Called once in setup.
+pub fn init(app: &AppHandle) {
+    let state = State::global();
+    let root = paths::crest_root(app);
+    let _ = std::fs::create_dir_all(&root);
+
+    // settings.json
+    if let Ok(v) = read_json(&root.join("settings.json")) {
+        if let Ok(s) = serde_json::from_value::<Settings>(v) {
+            // Settings.json written by an older version may miss new keys.
+            *state.settings.blocking_write() = s;
+        }
+    } else {
+        let mut s = Settings::default();
+        s.game_dir = paths::default_game_dir();
+        *state.settings.blocking_write() = s;
+    }
+
+    // accounts.json
+    if let Ok(v) = read_json(&root.join("accounts.json")) {
+        if let Ok(list) = serde_json::from_value::<Vec<Account>>(v) {
+            *state.accounts.blocking_write() = list;
+        }
+    }
+
+    // recent-servers.json
+    if let Ok(v) = read_json(&root.join("recent-servers.json")) {
+        if let Ok(list) = serde_json::from_value::<Vec<RecentServer>>(v) {
+            *state.recent_servers.blocking_write() = list;
+        }
+    }
+
+    // cache/version-manifest.json
+    if let Ok(v) = read_json(&root.join("cache").join("version-manifest.json")) {
+        if let Ok(m) = serde_json::from_value::<Manifest>(v) {
+            *state.manifest.blocking_write() = Some(m);
+        }
+    }
+}
+
+fn read_json(path: &PathBuf) -> Result<Value, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+}
+
+pub async fn save_settings(app: &AppHandle, s: &Settings) -> Result<(), String> {
+    write_json(
+        &paths::crest_root(app).join("settings.json"),
+        &serde_json::to_value(s).map_err(|e| e.to_string())?,
+    )
+}
+
+pub async fn save_accounts(app: &AppHandle, list: &[Account]) -> Result<(), String> {
+    write_json(
+        &paths::crest_root(app).join("accounts.json"),
+        &serde_json::to_value(list).map_err(|e| e.to_string())?,
+    )
+}
+
+pub async fn save_recent_servers(app: &AppHandle, list: &[RecentServer]) -> Result<(), String> {
+    write_json(
+        &paths::crest_root(app).join("recent-servers.json"),
+        &serde_json::to_value(list).map_err(|e| e.to_string())?,
+    )
+}
+
+pub async fn save_manifest(app: &AppHandle, m: &Manifest) -> Result<(), String> {
+    write_json(
+        &paths::crest_root(app).join("cache").join("version-manifest.json"),
+        &serde_json::to_value(m).map_err(|e| e.to_string())?,
+    )
+}
+
+fn write_json(path: &std::path::Path, v: &Value) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let body = serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?;
+    // Atomic-ish write: temp then rename.
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, &body).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+}

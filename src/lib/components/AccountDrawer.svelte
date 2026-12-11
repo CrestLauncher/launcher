@@ -1,0 +1,254 @@
+<script>
+  import { createEventDispatcher } from "svelte";
+  import Icon from "./Icon.svelte";
+  import * as api from "../api.js";
+  import { accounts, activeAccountId, refreshAccounts, toast } from "../stores.js";
+
+  const dispatch = createEventDispatcher();
+
+  let nameInput = $state("");
+  let formOpen = $state(false);
+  let msg = $state("");
+  let msgInfo = $state(false);
+  let sureTimers = {}; // account id -> timeout
+
+  // Microsoft device-code login state
+  let ms = $state({ handle: null, userCode: "", uri: "", status: "idle", error: "" });
+  let pollTimer = null;
+
+  function say(text, info = false) {
+    msg = text;
+    msgInfo = info;
+  }
+
+  async function submitOffline(e) {
+    e.preventDefault();
+    const n = nameInput.trim();
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(n)) return say("Use 3 to 16 letters, numbers or underscores.");
+    try {
+      const a = await api.addOffline(n);
+      nameInput = "";
+      formOpen = false;
+      say("");
+      await refreshAccounts();
+      activeAccountId.set(a.id);
+      toast(`Offline account ${n} added`, "ok");
+    } catch (err) {
+      say(err?.message || String(err));
+    }
+  }
+
+  async function startMicrosoft() {
+    try {
+      const r = await api.beginMicrosoft();
+      ms = { handle: r.handle, userCode: r.userCode, uri: r.verificationUri, status: "pending", error: "" };
+      say(`Go to ${r.verificationUri} and enter code ${r.userCode}`, true);
+      pollTimer = setInterval(pollMs, 5000);
+    } catch (err) {
+      say(err?.message || String(err));
+    }
+  }
+
+  async function pollMs() {
+    if (!ms.handle) return;
+    try {
+      const r = await api.pollMicrosoft(ms.handle);
+      if (r.status === "done") {
+        clearInterval(pollTimer);
+        pollTimer = null;
+        await refreshAccounts();
+        activeAccountId.set(r.account.id);
+        toast(`Welcome, ${r.account.name}!`, "ok");
+        close();
+      } else if (r.status === "error") {
+        clearInterval(pollTimer);
+        pollTimer = null;
+        ms = { ...ms, status: "error", error: r.error || "failed" };
+        say(r.error || "Microsoft sign-in failed");
+      }
+    } catch (e) {
+      /* transient network error: keep polling */
+    }
+  }
+
+  function cancelMs() {
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = null;
+    if (ms.handle) api.cancelMicrosoft(ms.handle).catch(() => {});
+    ms = { handle: null, userCode: "", uri: "", status: "idle", error: "" };
+    say("");
+  }
+
+  async function select(id) {
+    try {
+      await api.selectAccount(id);
+      activeAccountId.set(id);
+      await refreshAccounts();
+    } catch (e) {
+      toast(e?.message || String(e), "error");
+    }
+  }
+
+  function del(id, ev) {
+    const btn = ev.currentTarget;
+    if (!btn.classList.contains("sure")) {
+      btn.classList.add("sure");
+      btn.textContent = "Sure?";
+      sureTimers[id] = setTimeout(() => {
+        if (btn.isConnected) {
+          btn.classList.remove("sure");
+          btn.textContent = "Delete";
+        }
+      }, 2500);
+      return;
+    }
+    clearTimeout(sureTimers[id]);
+    api
+      .deleteAccount(id)
+      .then(() => refreshAccounts())
+      .then(() => toast("Account deleted", "info"))
+      .catch((e) => toast(e?.message || String(e), "error"));
+  }
+
+  function close() {
+    cancelMs();
+    dispatch("close");
+  }
+
+  $effect(() => {
+    const off = (e) => e.key === "Escape" && close();
+    window.addEventListener("keydown", off);
+    return () => window.removeEventListener("keydown", off);
+  });
+</script>
+
+<div class="drawer-root" role="presentation" onmousedown={(e) => e.target === e.currentTarget && close()}>
+  <aside class="drawer" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="d-title">
+    <div class="d-head">
+      <h2 id="d-title">Accounts List</h2>
+      <button class="d-close" onclick={close}><Icon name="X" />Close</button>
+    </div>
+
+    <div class="d-list">
+      {#if !$accounts.length}
+        <div class="d-empty">No accounts yet. Add a Microsoft or offline account below.</div>
+      {/if}
+      {#each $accounts as a (a.id)}
+        <article class="acct" data-id={a.id}>
+          <div class="skin">
+            {#if a.skinUrl}
+              <img src={a.skinUrl} alt="" />
+            {:else}
+              <img src="/img/icon.png" alt="" style="height:96px;border-radius:8px" />
+            {/if}
+          </div>
+          <div class="info">
+            <div class="nm" title={a.name}>{a.name}</div>
+            <div class="kind">{a.kind}</div>
+            <div class="when">Created: {a.created}</div>
+            <div class="when">Last Used: {a.used}</div>
+            <div class="btns">
+              <button
+                class="sel"
+                aria-pressed={a.id === $activeAccountId}
+                onclick={() => select(a.id)}
+              >{a.id === $activeAccountId ? "Selected" : "Select"}</button>
+              <button class="del" onclick={(e) => del(a.id, e)}>Delete</button>
+            </div>
+          </div>
+        </article>
+      {/each}
+    </div>
+
+    <div class="d-add">
+      <div class="form-msg" class:info={msgInfo} role="status">{msg}</div>
+
+      {#if formOpen}
+        <form class="offline-form" onsubmit={submitOffline}>
+          <input
+            id="offline-name"
+            maxlength="16"
+            placeholder="Enter username"
+            autocomplete="off"
+            spellcheck="false"
+            aria-label="Offline username"
+            bind:value={nameInput}
+          />
+          <button type="submit" class="go">Add</button>
+          <button type="button" onclick={() => { formOpen = false; say(""); }}>Cancel</button>
+        </form>
+      {/if}
+
+      {#if ms.status === "pending"}
+        <div class="ms-box">
+          <div class="ms-code">{ms.userCode}</div>
+          <div class="ms-uri">{ms.uri}</div>
+          <button onclick={cancelMs}>Cancel sign-in</button>
+        </div>
+      {:else}
+        <button id="add-ms" onclick={startMicrosoft}><Icon name="Plus" />Add Microsoft Account</button>
+      {/if}
+      <button id="add-offline" onclick={() => { formOpen = true; }}>Add Offline Account</button>
+    </div>
+  </aside>
+</div>
+
+<style>
+  :global(:root) { --card2: #111111; --btn: #202020; --ok-dim: #1c1c1c; }
+
+  .drawer-root {
+    position: fixed; inset: 0; z-index: 60;
+    background: rgba(0, 0, 0, .35);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
+  .drawer {
+    position: absolute; top: 0; right: 0; bottom: 0; width: min(405px, 100vw);
+    display: flex; flex-direction: column; gap: 10px; padding: 8px 10px 12px 14px;
+    background: #060606; box-shadow: -14px 0 40px rgba(0,0,0,.6);
+    animation: slide-in .18s ease-out;
+  }
+  @keyframes slide-in { from { transform: translateX(24px); opacity: 0; } }
+  .drawer:focus { outline: 0; }
+  .d-head { display: flex; align-items: center; justify-content: space-between; min-height: 52px; }
+  .d-head h2 { font: 600 27px var(--font-ui); letter-spacing: -.2px; }
+  .d-close { display: flex; align-items: center; gap: 6px; font: 600 16px var(--font-ui); color: #a7a7a7; }
+  .d-close:hover { color: var(--text); }
+  .d-close :global(svg) { width: 17px; height: 17px; }
+
+  .d-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 8px; scrollbar-width: thin; scrollbar-color: #303030 transparent; }
+  .acct { flex: none; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; background: var(--card2); border-radius: 8px; padding: 6px 8px 8px 6px; min-height: 142px; }
+  .acct .skin { align-self: stretch; display: grid; place-items: center; overflow: hidden; }
+  .acct .skin img { height: 100%; max-height: 134px; width: auto; max-width: 100%; object-fit: contain; image-rendering: pixelated; }
+  .acct .info { min-width: 0; display: flex; flex-direction: column; }
+  .acct .nm { font: 600 20px/1.25 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .acct .kind { font: 500 14px/1.45 var(--font-ui); }
+  .acct .when { font: 500 13px/1.5 var(--font-ui); color: var(--text); }
+  .acct .btns { margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding-top: 6px; }
+  .acct .btns button { height: 22px; padding: 0 9px; border-radius: 4px; font: 600 12px var(--font-ui); color: var(--text); background: var(--btn); }
+  .acct .btns .sel:hover { background: #2a2a2a; }
+  .acct .btns .sel[aria-pressed="true"] { font-weight: 500; background: var(--ok-dim); color: #d9d9d9; cursor: default; }
+  .acct .btns .del { background: var(--danger); padding: 0 14px; font-size: 13px; }
+  .acct .btns .del:hover { filter: brightness(1.12); }
+  .acct .btns .del.sure { background: #8f2d2a; box-shadow: 0 0 0 2px var(--danger); }
+  .d-empty { padding: 30px 8px; text-align: center; color: var(--text-mute); font: 500 14px var(--font-ui); }
+
+  .d-add { display: flex; flex-direction: column; gap: 8px; }
+  .d-add > button { display: flex; align-items: center; justify-content: center; gap: 10px; height: 46px; background: var(--card2); border-radius: 10px; font: 600 22px var(--font-ui); }
+  .d-add > button:hover { background: #1a1a1a; }
+  .d-add :global(svg) { width: 28px; height: 28px; }
+  .offline-form { display: flex; gap: 6px; padding: 6px; background: var(--card2); border-radius: 10px; }
+  .offline-form input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; background: var(--btn); border: 0; border-radius: 6px; outline: 0; font: 500 16px var(--font-ui); color: var(--text); }
+  .offline-form input:focus { box-shadow: 0 0 0 2px var(--accent); }
+  .offline-form button { height: 36px; padding: 0 14px; border-radius: 6px; font: 600 15px var(--font-ui); background: var(--btn); }
+  .offline-form button.go { background: var(--accent); color: #fff; }
+
+  .form-msg { min-height: 16px; padding: 0 6px; font: 500 12px var(--font-ui); color: var(--danger); }
+  .form-msg.info { color: var(--text-dim); }
+
+  .ms-box { background: var(--card2); border-radius: 10px; padding: 14px; text-align: center; display: grid; gap: 8px; }
+  .ms-code { font: 700 24px var(--font-mono); letter-spacing: 4px; color: var(--accent); }
+  .ms-uri { font: 500 13px var(--font-ui); color: var(--text-dim); }
+  .ms-box button { height: 30px; border-radius: 6px; background: var(--btn); font: 600 13px var(--font-ui); }
+  .ms-box button:hover { background: #2a2a2a; }
+</style>

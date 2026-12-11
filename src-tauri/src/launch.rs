@@ -1,0 +1,431 @@
+//! Launching the game: JVM args, classpath, auth, and streaming the child
+//! process stdout/stderr into the launcher console as [GAME] lines.
+
+use crate::events::{self, ConsoleLineKind};
+use crate::paths;
+use crate::state::{self, Settings};
+use serde_json::Value;
+use std::sync::Arc;
+use tokio::sync::Mutex;
+use tauri::AppHandle;
+
+/// The running game child process (if any).
+static GAME: std::sync::OnceLock<Mutex<Option<GameHandle>>> = std::sync::OnceLock::new();
+
+struct GameHandle {
+    child: Arc<tokio::sync::Mutex<tokio::process::Child>>,
+    started: chrono::DateTime<chrono::Local>,
+    version: String,
+}
+
+/// Resolve the java executable: settings override > JAVA_HOME > `java` on PATH.
+pub fn find_java(settings: &Settings) -> Result<String, String> {
+    let choice = settings.java.trim();
+    if !choice.is_empty() && choice != "Auto Detect" && !choice.starts_with("Auto Detect") {
+        // A specific java binary or JAVA version label; try as path first.
+        let expanded = if choice.contains('/') || choice.contains('\\') {
+            shellexpand_home(&settings, choice)
+        } else {
+            choice.to_string()
+        };
+        if std::path::Path::new(&expanded).exists() {
+            return Ok(expanded);
+        }
+        // Treat as a command name and hope it's on PATH.
+        return Ok(expanded);
+    }
+    if let Ok(jh) = std::env::var("JAVA_HOME") {
+        let cand = std::path::Path::new(&jh).join("bin").join("java");
+        if cand.exists() {
+            return Ok(cand.to_string_lossy().to_string());
+        }
+    }
+    // `java` on PATH?
+    if which_java().is_some() {
+        return Ok("java".into());
+    }
+    Err("No Java runtime found. Install Java 21 (or set it in Settings > Java & Runtime).".into())
+}
+
+fn which_java() -> Option<String> {
+    let out = std::process::Command::new("bash")
+        .arg("-lc")
+        .arg("command -v java")
+        .output()
+        .ok()?;
+    if out.status.success() {
+        let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !s.is_empty() {
+            return Some(s);
+        }
+    }
+    None
+}
+
+fn shellexpand_home(_s: &Settings, p: &str) -> String {
+    if let Some(rest) = p.strip_prefix("~/") {
+        if let Some(h) = dirs::home_dir() {
+            return h.join(rest).to_string_lossy().to_string();
+        }
+    }
+    p.to_string()
+}
+
+/// Parse "21" / "Java 21" / "/usr/lib/jvm/.../bin/java" into a major version
+/// number for legacy-version compatibility warnings.
+pub fn java_major(java: &str) -> Option<u32> {
+    let probe = std::process::Command::new(java)
+        .arg("-version")
+        .output()
+        .ok()?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&probe.stdout),
+        String::from_utf8_lossy(&probe.stderr)
+    );
+    // version "21.0.2" etc
+    let re = regex::Regex::new(r#"version "(\d+)"#).ok()?;
+    let caps = re.captures(&text)?;
+    caps.get(1)?.as_str().parse().ok()
+}
+
+/// Is a game currently running?
+#[tauri::command]
+pub fn game_running() -> bool {
+    let lock = GAME.get_or_init(|| Mutex::new(None));
+    let guard = lock.blocking_lock();
+    match guard.as_ref() {
+        Some(g) => {
+            // try_wait needs &mut: lock the inner mutex (blocking is fine,
+            // game_running is a sync command on a worker thread).
+            let inner = g.child.clone();
+            drop(guard);
+            let mut child = inner.blocking_lock();
+            matches!(child.try_wait(), Ok(None))
+        }
+        None => false,
+    }
+}
+
+/// Kill the running game.
+#[tauri::command]
+pub async fn kill_game() -> Result<bool, String> {
+    let lock = GAME.get_or_init(|| Mutex::new(None));
+    let mut guard = lock.lock().await;
+    if let Some(g) = guard.as_mut() {
+        let inner = g.child.clone();
+        drop(guard);
+        let _ = inner.lock().await.start_kill();
+        let lock = GAME.get_or_init(|| Mutex::new(None));
+        *lock.lock().await = None;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+/// The launch entry point.
+#[tauri::command]
+pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_json::Value, String> {
+    let handle = app.clone();
+    events::state(&handle, "working");
+    events::log(&handle, ConsoleLineKind::Info, &format!("[Crest] Preparing to launch {version_id}..."));
+
+    // If the version is not installed yet, install it first.
+    let inst_dir = paths::instance_dir(&handle, &version_id);
+    let marker = inst_dir.join(".installed");
+    if !marker.exists() {
+        events::log(&handle, ConsoleLineKind::Info, &format!("[Crest] {version_id} is not installed yet — installing first. This can take a while."));
+        crate::versions::install_version(handle.clone(), version_id.clone()).await?;
+    }
+
+    let settings = state::State::global().settings.read().await.clone();
+
+    // ---- account ----
+    let accounts = state::State::global().accounts.read().await.clone();
+    let selected = accounts.iter().find(|a| a.kind != "__deleted__" && a.id != 0)
+        .and_then(|_| accounts.iter().max_by_key(|a| a.id)); // last selected
+    let (username, uuid, access_token) = match selected {
+        Some(a) if a.kind == "Microsoft" => {
+            (a.name.clone(), a.uuid.clone(), a.ms_access_token.clone().unwrap_or_default())
+        }
+        Some(a) => (a.name.clone(), a.uuid.clone(), "0".to_string()),
+        None => ("Guest".into(), offline_uuid("Guest"), "0".to_string()),
+    };
+
+    // ---- java ----
+    let java = find_java(&settings)?;
+    let major = java_major(&java);
+    if let Some(m) = major {
+        events::log(&handle, ConsoleLineKind::Info, &format!("[Crest] Java {m} detected."));
+    }
+
+    // ---- version detail ----
+    let vjson_path = inst_dir.join("version.json");
+    let detail: Value = tokio::fs::read(&vjson_path)
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()))?;
+
+    // ---- classpath ----
+    let mut classpath = String::new();
+    // client jar
+    let client = inst_dir.join(format!("{}.jar", paths::safe_version(&version_id)));
+    classpath.push_str(&client.to_string_lossy());
+    // libraries from detail
+    if let Some(libs) = detail["libraries"].as_array() {
+        for lib in libs {
+            if let Some(rules) = lib["rules"].as_array() {
+                if rules.iter().any(|r| r.get("os").is_some()) {
+                    continue;
+                }
+            }
+            if let Some(path) = lib["downloads"]["artifact"]["path"].as_str() {
+                let p = paths::library_path(&handle, path);
+                classpath.push_str(&format!("{}{}", std::path::MAIN_SEPARATOR, p.to_string_lossy()));
+            }
+        }
+    }
+
+    // ---- JVM memory ----
+    let max_ram_mb = (settings.max_ram * 1024.0) as i64;
+    let min_ram_mb = (settings.effective_min_ram() * 1024.0) as i64;
+    let mut jvm = vec![
+        format!("-Xms{min_ram_mb}M"),
+        format!("-Xmx{max_ram_mb}M"),
+        "-XX:+UseG1GC".into(),
+        "-XX:+ParallelRefProcEnabled".into(),
+        "-XX:MaxGCPauseMillis=200".into(),
+        "-XX:+UnlockExperimentalVMOptions".into(),
+        "-XX:+DisableExplicitGC".into(),
+        "-XX:G1NewSizePercent=30".into(),
+        "-XX:G1MaxNewSizePercent=40".into(),
+        "-XX:G1HeapRegionSize=8M".into(),
+        "-XX:G1ReservePercent=20".into(),
+        "-XX:G1HeapWastePercent=5".into(),
+        "-XX:G1MixedGCCountTarget=4".into(),
+        "-XX:InitiatingHeapOccupancyPercent=15".into(),
+        "-XX:G1MixedGCLiveThresholdPercent=90".into(),
+        "-XX:G1RSetUpdatingPauseTimePercent=5".into(),
+        "-XX:SurvivorRatio=32".into(),
+        "-XX:+PerfDisableSharedMem".into(),
+        "-XX:MaxTenuringThreshold=1".into(),
+        "-Dusing.aikar.flags=https://mcflags.emc.gs".into(),
+        "-Daikar.new.flags=true".into(),
+    ];
+    // extra jvm args from settings
+    for a in settings.jvm_args.split_whitespace() {
+        jvm.push(a.to_string());
+    }
+
+    // ---- natives dir (empty; modern MC 26.x doesn't extract) ----
+    let natives_dir = inst_dir.join("natives");
+    let _ = tokio::fs::create_dir_all(&natives_dir).await;
+    jvm.push(format!("-Djava.library.path={}", natives_dir.to_string_lossy()));
+
+    // ---- game args ----
+    let asset_id = detail["assetIndex"]["id"].as_str().unwrap_or("legacy").to_string();
+    let assets_dir = paths::crest_root(&handle).join("cache").join("assets");
+    let game_dir = expand_game_dir(&settings, &version_id);
+    let _ = tokio::fs::create_dir_all(&game_dir).await;
+
+    let mut args: Vec<String> = Vec::new();
+    // Minecraft>=1.6 style args come from detail["minecraftArguments"] or
+    // detail["arguments"]["game"]; interpolate the tokens.
+    let raw_args = detail["arguments"]
+        .as_object()
+        .and_then(|o| o.get("game"))
+        .and_then(|g| g.as_array().cloned())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|a| a.as_str().map(str::to_string))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_else(|| {
+            detail["minecraftArguments"]
+                .as_str()
+                .unwrap_or_default()
+                .split_whitespace()
+                .map(str::to_string)
+                .collect()
+        });
+
+    let mut tokens: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    tokens.insert("auth_player_name".into(), username.clone());
+    tokens.insert("auth_uuid".into(), uuid.clone());
+    tokens.insert("auth_access_token".into(), access_token.clone());
+    tokens.insert("auth_xuid".into(), "0".into());
+    tokens.insert("clientid".into(), "crest".into());
+    tokens.insert("user_type".into(), if access_token == "0" { "legacy".into() } else { "msa".into() });
+    tokens.insert("version_name".into(), version_id.clone());
+    tokens.insert("version_type".into(), "Crest".into());
+    tokens.insert("game_assets".into(), "1".into());
+    tokens.insert("assets_root".into(), assets_dir.to_string_lossy().to_string());
+    tokens.insert("game_directory".into(), game_dir.to_string_lossy().to_string());
+    tokens.insert("assets_dir_name".into(), asset_id.clone());
+    tokens.insert("assets_index_name".into(), asset_id.clone());
+    tokens.insert("launcher_name".into(), "Crest".into());
+    tokens.insert("launcher_version".into(), env!("CARGO_PKG_VERSION").into());
+    tokens.insert("classpath".into(), classpath.clone());
+    tokens.insert("natives_directory".into(), natives_dir.to_string_lossy().to_string());
+    tokens.insert("library_directory".into(), paths::crest_root(&handle).join("cache").join("libraries").to_string_lossy().to_string());
+    tokens.insert("classpath_separator".into(), std::path::MAIN_SEPARATOR.to_string());
+
+    for a in raw_args {
+        let mut rendered = a;
+        for (k, v) in &tokens {
+            rendered = rendered.replace(&format!("${{{k}}}"), v);
+        }
+        // skip rules-only entries like --demo / --disableMultiplayer? No:
+        // keep whatever the version json says (including --fullscreen when set).
+        args.push(rendered);
+    }
+    if settings.resolution == "fullscreen" {
+        args.push("--fullscreen".into());
+    } else {
+        args.push("--width".into());
+        args.push("1280".into());
+        args.push("--height".into());
+        args.push("720".into());
+    }
+
+    // ---- spawn ----
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    let mut cmd = tokio::process::Command::new(&java);
+    cmd.args(&jvm)
+        .arg("-cp")
+        .arg(&classpath)
+        .arg(detail["mainClass"].as_str().unwrap_or("net.minecraft.client.main.Main"))
+        .args(&args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .current_dir(&game_dir);
+
+    events::log(&handle, ConsoleLineKind::Info, &format!("[Crest] Launching Minecraft {version_id}..."));
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Failed to start java: {e}\nTried: {java}"))?;
+    let pid = child.id();
+
+    // Take the pipes BEFORE moving the child into the shared handle.
+    let stdout = child.stdout.take().expect("stdout piped");
+    let stderr = child.stderr.take().expect("stderr piped");
+    let child = Arc::new(tokio::sync::Mutex::new(child));
+
+    let h2 = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut out = BufReader::new(stdout).lines();
+        while let Ok(Some(line)) = out.next_line().await {
+            let l = line.trim();
+            if l.is_empty() { continue; }
+            events::log(&h2, ConsoleLineKind::Game, l);
+            // Some game builds print "[PROGRESS] n" lines; forward them.
+            if let Some(p) = l.strip_prefix("[PROGRESS] ").and_then(|s| s.trim().parse::<u8>().ok()) {
+                events::progress(&h2, p, "");
+            }
+        }
+    });
+    let h3 = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut err = BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = err.next_line().await {
+            let l = line.trim();
+            if l.is_empty() { continue; }
+            events::log(&h3, ConsoleLineKind::Warn, l);
+        }
+    });
+
+    {
+        let lock = GAME.get_or_init(|| Mutex::new(None));
+        let mut guard = lock.lock().await;
+        *guard = Some(GameHandle {
+            child: child.clone(),
+            started: chrono::Local::now(),
+            version: version_id.clone(),
+        });
+    }
+
+    // watcher for exit: poll try_wait once a second; clean up state on exit.
+    let h4 = handle.clone();
+    let v4 = version_id.clone();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            let lock = GAME.get_or_init(|| Mutex::new(None));
+            let guard = lock.lock().await;
+            let Some(g) = guard.as_ref() else { return };
+            let inner = g.child.clone();
+            drop(guard);
+            let mut child = inner.lock().await;
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let lock = GAME.get_or_init(|| Mutex::new(None));
+                    *lock.lock().await = None;
+                    events::log(&h4, ConsoleLineKind::Ok, &format!("[Crest] {v4} exited (code {status})."));
+                    events::state(&h4, "ready");
+                    events::progress(&h4, 0, "");
+                    return;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    let lock = GAME.get_or_init(|| Mutex::new(None));
+                    *lock.lock().await = None;
+                    events::log(&h4, ConsoleLineKind::Error, &format!("[Crest] Game process error: {e}"));
+                    events::state(&h4, "error");
+                    return;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    });
+
+    events::progress(&handle, 100, "");
+    events::state(&handle, "running");
+    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest] Game launched successfully (pid {pid:?})"));
+    Ok(serde_json::json!({ "launched": version_id, "pid": pid }))
+}
+
+/// Where the game writes its world data: game_dir setting with {version}
+/// replaced, ~/ expanded.
+fn expand_game_dir(s: &Settings, version: &str) -> std::path::PathBuf {
+    let raw = paths::expand(&s.game_dir, &s.game_dir, version);
+    std::path::PathBuf::from(shellexpand_home(s, &raw))
+}
+
+/// Offline-mode UUID: MD5("OfflinePlayer:<name>") with version nibble forced
+/// to 3 (name-based UUID, RFC 4122), matching vanilla servers. Two players
+/// with the same name always get the same UUID; different names differ.
+pub fn offline_uuid(name: &str) -> String {
+    // No md5 crate — compute via sha2 fallback? Both are wrong; instead use
+    // the well-known trick: MD5 = first 16 bytes of SHA-256 is NOT MD5.
+    // We carry a tiny vendored MD5 (public domain) in md5.rs.
+    let digest = crate::md5::md5_hex(format!("OfflinePlayer:{name}").as_bytes());
+    let mut bytes = hex::decode(&digest).expect("md5 hex");
+    // RFC4122 version 3 + variant
+    bytes[6] = (bytes[6] & 0x0f) | 0x30;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    format!(
+        "{}-{}-{}-{}-{}",
+        hex::encode(&bytes[0..4]),
+        hex::encode(&bytes[4..6]),
+        hex::encode(&bytes[6..8]),
+        hex::encode(&bytes[8..10]),
+        hex::encode(&bytes[10..16])
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offline_uuid_is_deterministic() {
+        assert_eq!(offline_uuid("Steve"), offline_uuid("Steve"));
+        assert_ne!(offline_uuid("Steve"), offline_uuid("Alex"));
+        assert_eq!(offline_uuid("Steve").len(), 36); // dashed 8-4-4-4-12
+    }
+
+    #[test]
+    fn sort_key_ordering() {
+        assert!(crate::versions::version_sort_key("1.21.4") > crate::versions::version_sort_key("1.8.9"));
+    }
+}

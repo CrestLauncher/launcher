@@ -1,0 +1,235 @@
+<script>
+  import { onMount } from "svelte";
+  import Icon from "../components/Icon.svelte";
+  import * as api from "../api.js";
+  import { recent, toast, patchSettings, page } from "../stores.js";
+
+  // ---------- mode menu ----------
+  const MODES = ["Cracked", "No Cracked", "All"];
+  let mode = $state("Cracked");
+  let menuOpen = $state(false);
+
+  function closeMenu() {
+    menuOpen = false;
+  }
+  function pickMode(m) {
+    mode = m;
+    closeMenu();
+    load();
+  }
+
+  // ---------- search + pager ----------
+  let q = $state("");
+  let pageNum = $state(1);
+
+  // ---------- data ----------
+  let results = $state([]); // PingResult[]
+  let loading = $state(false);
+
+  async function load() {
+    loading = true;
+    try {
+      const list = await api.browseServers(mode, q);
+      results = list;
+    } catch (e) {
+      toast(e?.message || String(e), "error");
+    } finally {
+      loading = false;
+    }
+  }
+
+  // Debounced search.
+  $effect(() => {
+    const query = q;
+    const t = setTimeout(() => {
+      if (query === q) load();
+    }, 350);
+    return () => clearTimeout(t);
+  });
+
+  onMount(() => {
+    load();
+    // Close the mode menu on outside click / Escape.
+    const off1 = () => closeMenu();
+    window.addEventListener("click", off1);
+    const off2 = (e) => e.key === "Escape" && closeMenu();
+    window.addEventListener("keydown", off2);
+    patchSettings({ lastPage: "servers" }).catch(() => {});
+    return () => {
+      window.removeEventListener("click", off1);
+      window.removeEventListener("keydown", off2);
+    };
+  });
+
+  // The first two entries are the "#1/#2 Played Server" cards.
+  const top = $derived(results.slice(0, 2));
+  const rest = $derived(results.slice(2));
+
+  // Ping display helpers
+  const latency = (r) => (r.latencyMs ? `${r.latencyMs}ms` : "—");
+  const players = (r) => r.players || "—";
+
+  // Join a server: remember it in recents, toast, (a real launcher would
+  // pass --server to the game).
+  async function join(r) {
+    try {
+      await api.addRecentServer(r.address.split(":")[0], r.address);
+      toast(`Joining ${r.address}… launch the game to connect.`, "ok");
+      const { recentServers } = await import("../api.js");
+      // refresh the store
+      const { recent } = await import("../stores.js");
+      recent.set(await recentServers());
+    } catch (e) {
+      toast(e?.message || String(e), "error");
+    }
+  }
+</script>
+
+<section class="browser" aria-label="Browse servers">
+  <div class="toolbar">
+    <button
+      class="mode"
+      aria-haspopup="true"
+      aria-expanded={menuOpen}
+      onclick={(e) => { e.stopPropagation(); menuOpen = !menuOpen; }}
+    >
+      <span>{mode}</span>
+      <Icon name="ChevDown" />
+    </button>
+    {#if menuOpen}
+      <div class="menu" role="menu">
+        {#each MODES as m (m)}
+          <button role="menuitemradio" aria-checked={m === mode} onclick={() => pickMode(m)}>{m}</button>
+        {/each}
+      </div>
+    {/if}
+    <label class="search">
+      <Icon name="Search" />
+      <input
+        type="search"
+        placeholder="Enter server name..."
+        autocomplete="off"
+        bind:value={q}
+      />
+    </label>
+  </div>
+
+  <div class="pager">
+    <button disabled={pageNum === 1} onclick={() => (pageNum = Math.max(1, pageNum - 1))} aria-label="Previous page">
+      <Icon name="Newer" />
+    </button>
+    <span>Page {pageNum}</span>
+    <button onclick={() => (pageNum += 1)} aria-label="Next page">
+      <Icon name="Older" />
+    </button>
+  </div>
+
+  <div class="scroll">
+    {#if loading && !results.length}
+      <div class="empty">Fetching server statuses…</div>
+    {:else if !results.length}
+      <div class="empty">No servers match. Try a different name or filter.</div>
+    {:else}
+      {#if top.length}
+        <div class="top">
+          {#each top as r, i (r.address)}
+            <button class="server" onclick={() => join(r)}>
+              <div class="rank">{i === 0 ? "#1" : "#2"} Played Server</div>
+              <div class="banner">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</div>
+              <div class="row">
+                <span class="logo">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</span>
+                <span class="meta">
+                  <span>{r.address.split(":")[0]}</span>
+                  <span>{r.motd || r.version || ""}</span>
+                  <span>{players(r)} · {latency(r)}</span>
+                </span>
+              </div>
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#if rest.length}
+        <div class="rest">
+          {#each rest as r (r.address)}
+            <button class="server" onclick={() => join(r)}>
+              <div class="rank"></div>
+              <div class="banner">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</div>
+              <div class="row">
+                <span class="logo">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</span>
+                <span class="meta">
+                  <span>{r.address.split(":")[0]}</span>
+                  <span>{r.motd || r.version || ""}</span>
+                  <span>{players(r)} · {latency(r)}</span>
+                </span>
+              </div>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    {/if}
+  </div>
+</section>
+
+<style>
+  :global(:root) { --tile: #636363; --tile-hi: #6e6e6e; --tile-icon: #bababa; --faint: #454545; }
+
+  .browser {
+    flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+    background: var(--panel); border-radius: var(--r-panel); padding: 20px 14px 12px 24px;
+  }
+  .toolbar { display: flex; gap: 10px; padding: 0 40px 0 44px; position: relative; }
+  .mode {
+    position: relative; display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 14px;
+    background: var(--card); border-radius: var(--r-row); font: 600 18px var(--font-ui); color: #a7a7a7; white-space: nowrap;
+  }
+  .mode:hover { background: #1a1a1a; }
+  .mode :global(svg) { width: 14px; height: 14px; }
+  .menu {
+    position: absolute; z-index: 5; top: 48px; left: 44px; min-width: 150px; padding: 4px;
+    background: var(--card); border: 1px solid #202020; border-radius: var(--r-row); box-shadow: 0 10px 30px rgba(0,0,0,.6);
+  }
+  .menu button { display: block; width: 100%; text-align: left; padding: 7px 10px; border-radius: 5px; font: 500 15px var(--font-ui); color: #a7a7a7; }
+  .menu button:hover { background: #202020; color: var(--text); }
+  .menu button[aria-checked="true"] { color: var(--text); }
+  .search {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+    background: var(--card); border-radius: var(--r-row); padding: 0 14px; height: 42px; color: var(--text-mute);
+  }
+  .search :global(svg) { width: 18px; height: 18px; flex: none; }
+  .search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font: 500 16px var(--font-ui); color: var(--text); }
+  .search input::placeholder { color: var(--text-mute); }
+  .search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+  .pager { align-self: center; display: flex; align-items: center; gap: 8px; margin: 16px 0 14px; padding: 6px 12px; background: var(--card); border-radius: var(--r-row); }
+  .pager span { font: 600 17px var(--font-ui); min-width: 66px; text-align: center; }
+  .pager button { width: 18px; height: 18px; color: #909090; display: grid; place-items: center; }
+  .pager button:hover { color: var(--text); }
+  .pager button:disabled { color: var(--faint); cursor: default; }
+  .pager :global(svg) { width: 14px; height: 14px; }
+  .scroll {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 0 14px 4px 0; display: flex; flex-direction: column; gap: 16px;
+    scrollbar-width: thin; scrollbar-color: #303030 transparent;
+  }
+  .top, .rest { display: grid; gap: 24px; flex: none; }
+  .top  { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 232px; }
+  .rest { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 218px; }
+  .server {
+    position: relative; display: flex; flex-direction: column; text-align: left; width: 100%;
+    background: var(--tile); border-radius: 8px; padding: 10px 14px 12px; overflow: hidden;
+    transition: background .15s, box-shadow .15s;
+  }
+  .server:hover { background: var(--tile-hi); }
+  .server:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+  .server .rank { font: 600 16px var(--font-ui); color: var(--text); line-height: 1.2; min-height: 19px; }
+  .server .banner { flex: 1; display: grid; place-items: center; color: var(--tile-icon); }
+  .server .banner :global(svg) { width: 76px; height: 76px; }
+  .server .banner img { image-rendering: pixelated; max-width: 100%; max-height: 100%; }
+  .rest .server { padding-top: 12px; }
+  .rest .server .banner :global(svg) { width: 78px; height: 78px; }
+  .server .row { display: flex; align-items: center; gap: 8px; }
+  .server .logo { width: 38px; height: 38px; border-radius: 7px; background: rgba(255,255,255,.14); color: #d0d0d0; display: grid; place-items: center; flex: none; overflow: hidden; }
+  .server .logo :global(svg) { width: 22px; height: 22px; }
+  .server .logo img { width: 100%; height: 100%; image-rendering: pixelated; }
+  .server .meta { min-width: 0; font: 400 12px/1.5 var(--font-ui); color: var(--text); text-align: left; }
+  .server .meta span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty { padding: 40px 0; text-align: center; color: var(--text-mute); font: 500 15px var(--font-ui); }
+</style>

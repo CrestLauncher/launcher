@@ -1,0 +1,332 @@
+<script>
+  import { onMount } from "svelte";
+  import Icon from "../components/Icon.svelte";
+  import * as api from "../api.js";
+  import { toast, patchSettings, selectedVersion } from "../stores.js";
+
+  const SORTS = ["Relevance", "Downloads", "Follows", "Recently updated", "Newest"];
+  const VIEWS = [10, 20, 40];
+
+  let q = $state("");
+  let sort = $state("Relevance");
+  let viewCount = $state(20);
+  let mods = $state([]);
+  let loading = $state(false);
+
+  // ---------- filter state ----------
+  // groups: gameVersions (single), loaders (multi include/exclude),
+  // categories (multi), environments (single)
+  let facets = $state({ gameVersions: [], loaders: [], categories: [], environments: [] });
+  let gvSel = $state(null); // single
+  let loadersOn = $state([]); // included
+  let loadersOff = $state([]); // excluded
+  let catsOn = $state([]);
+  let envSel = $state("Client");
+  let closed = $state({}); // group id -> bool
+
+  async function load() {
+    loading = true;
+    try {
+      mods = await api.searchMods(q, {
+        gameVersion: gvSel,
+        loaders: loadersOn,
+        categories: catsOn,
+        environment: envSel,
+        sort,
+      });
+    } catch (e) {
+      toast(e?.message || String(e), "error");
+    } finally {
+      loading = false;
+    }
+  }
+
+  $effect(() => {
+    const query = q;
+    const t = setTimeout(() => {
+      if (query === q) load();
+    }, 350);
+    return () => clearTimeout(t);
+  });
+
+  onMount(async () => {
+    try {
+      const f = await api.getFacets();
+      facets = f;
+      if (f.gameVersions?.length) gvSel = f.gameVersions[0];
+    } catch (e) {
+      /* offline: keep empty groups */
+    }
+    load();
+    patchSettings({ lastPage: "mods" }).catch(() => {});
+  });
+
+  function toggleGroup(id) {
+    closed[id] = !closed[id];
+    closed = closed;
+  }
+
+  function pickGv(v) {
+    gvSel = v === gvSel ? null : v;
+    load();
+  }
+  function pickEnv(v) {
+    envSel = v === envSel ? null : v;
+    load();
+  }
+  function toggleLoader(l, exclude = false) {
+    if (exclude) {
+      loadersOn = loadersOn.filter((x) => x !== l);
+      loadersOff = loadersOff.includes(l) ? loadersOff.filter((x) => x !== l) : [...loadersOff, l];
+    } else {
+      loadersOff = loadersOff.filter((x) => x !== l);
+      loadersOn = loadersOn.includes(l) ? loadersOn.filter((x) => x !== l) : [...loadersOn, l];
+    }
+    load();
+  }
+  function toggleCat(c) {
+    catsOn = catsOn.includes(c) ? catsOn.filter((x) => x !== c) : [...catsOn, c];
+    load();
+  }
+
+  function setSort(s) {
+    sort = s;
+    load();
+  }
+
+  // Install into the currently selected version's mods folder.
+  let installing = $state({});
+  async function install(m) {
+    if (!$selectedVersion) {
+      toast("Pick a version first (Play page).", "error");
+      return;
+    }
+    installing[m.id] = true;
+    installing = installing;
+    try {
+      await api.installMod(m.slug, $selectedVersion);
+      toast(`Installed ${m.name} for ${$selectedVersion}`, "ok");
+    } catch (e) {
+      toast(e?.message || String(e), "error");
+    } finally {
+      installing[m.id] = false;
+      installing = installing;
+    }
+  }
+</script>
+
+<section class="browser" aria-label="Discover mods">
+  <div class="toolbar">
+    <label class="search">
+      <Icon name="Search" />
+      <input type="search" placeholder="Search Mods..." autocomplete="off" bind:value={q} />
+    </label>
+    <button class="select">
+      Sort by: {sort} <Icon name="ChevDown" />
+    </button>
+    <button class="select">
+      <b>View:</b> {viewCount} <Icon name="ChevDown" />
+    </button>
+  </div>
+
+  <div class="mods">
+    {#if loading && !mods.length}
+      <div class="empty">Searching Modrinth…</div>
+    {:else if !mods.length}
+      <div class="empty">No mods match. Adjust the filters or search.</div>
+    {/if}
+    {#each mods as m (m.id)}
+      <article class="mod">
+        <div class="icon">
+          {#if m.iconUrl}
+            <img src={m.iconUrl} alt="" onerror={(e) => (e.target.style.display = 'none')} />
+          {:else}
+            <Icon name="Image" />
+          {/if}
+        </div>
+        <div>
+          <div class="title">{m.name} <span>by {m.author}</span></div>
+          <p class="desc">{m.description}</p>
+          <div class="tags">{#each m.tags as t (t)}<span>{t}</span>{/each}</div>
+        </div>
+        <div class="meta">
+          <div>
+            <span><Icon name="Download" />{m.downloads}</span>
+            <span><Icon name="Heart" />{m.likes}</span>
+          </div>
+          <div><span><Icon name="Clock" />{m.updated}</span></div>
+          <div>
+            <button class="install" onclick={() => install(m)} disabled={installing[m.id]}>
+              {installing[m.id] ? "Installing…" : "Install"}
+            </button>
+          </div>
+        </div>
+      </article>
+    {/each}
+  </div>
+</section>
+
+<aside class="side">
+  <h2>Filters</h2>
+  <div class="filters">
+    <!-- Game Version: single-select -->
+    <section class="group" class:closed={closed.gv}>
+      <button class="head" onclick={() => toggleGroup("gv")}>Game Version <Icon name="ChevDown" /></button>
+      <div class="items">
+        {#each facets.gameVersions || [] as v (v)}
+          <div class="item" class:on={v === gvSel} role="button" tabindex="0" onclick={() => pickGv(v)}>
+            <span>{v}</span>
+            <span class="marks"><span class="inc"><Icon name="Check" /></span></span>
+          </div>
+        {/each}
+      </div>
+    </section>
+
+    <!-- Loader: include / exclude -->
+    <section class="group" class:closed={closed.ld}>
+      <button class="head" onclick={() => toggleGroup("ld")}>Loader <Icon name="ChevDown" /></button>
+      <div class="items">
+        {#each facets.loaders || [] as l (l)}
+          <div
+            class="item"
+            class:on={loadersOn.includes(l)}
+            class:off={loadersOff.includes(l)}
+            role="button"
+            tabindex="0"
+            onclick={() => toggleLoader(l)}
+          >
+            <span>{l}</span>
+            <span class="marks">
+              <span class="inc"><Icon name="Check" /></span>
+              <span class="exc" title="Exclude" onclick={(e) => { e.stopPropagation(); toggleLoader(l, true); }}>
+                <Icon name="Ban" />
+              </span>
+            </span>
+          </div>
+        {/each}
+      </div>
+    </section>
+
+    <!-- Categories -->
+    <section class="group" class:closed={closed.cat}>
+      <button class="head" onclick={() => toggleGroup("cat")}>Categories <Icon name="ChevDown" /></button>
+      <div class="items">
+        {#each facets.categories || [] as c (c)}
+          <div class="item" class:on={catsOn.includes(c)} role="button" tabindex="0" onclick={() => toggleCat(c)}>
+            <span>{c}</span>
+            <span class="marks"><span class="inc"><Icon name="Check" /></span></span>
+          </div>
+        {/each}
+      </div>
+    </section>
+
+    <!-- Environment: single -->
+    <section class="group" class:closed={closed.env}>
+      <button class="head" onclick={() => toggleGroup("env")}>Environment <Icon name="ChevDown" /></button>
+      <div class="items">
+        {#each facets.environments || [] as e (e)}
+          <div class="item" class:on={e === envSel} role="button" tabindex="0" onclick={() => pickEnv(e)}>
+            <span>{e}</span>
+            <span class="marks"><span class="inc"><Icon name="Check" /></span></span>
+          </div>
+        {/each}
+      </div>
+    </section>
+  </div>
+</aside>
+
+<style>
+  :global(:root) { --row: #202020; --ok: #20ae5d; --icon-dim: #454545; --text-soft: #868686; --tag: #797979; }
+
+  .browser {
+    flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 18px;
+    background: var(--panel); border-radius: var(--r-panel); padding: 18px 20px 12px 22px;
+  }
+  .toolbar { display: flex; gap: 8px; }
+  .search {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+    background: var(--card); border-radius: var(--r-row); padding: 0 14px; height: 42px; color: var(--text-mute);
+  }
+  .search :global(svg) { width: 18px; height: 18px; flex: none; }
+  .search input {
+    flex: 1; min-width: 0; background: none; border: 0; outline: 0;
+    font: 500 16px var(--font-ui); color: var(--text);
+  }
+  .search input::placeholder { color: var(--text-mute); }
+  .search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+  .select {
+    display: flex; align-items: center; gap: 6px; height: 42px; padding: 0 12px;
+    background: var(--card); border-radius: var(--r-row);
+    font: 600 16px var(--font-ui); color: #a7a7a7; white-space: nowrap;
+  }
+  .select:hover { background: #1a1a1a; }
+  .select b { color: var(--text-soft); font-weight: 600; }
+  .select :global(svg) { width: 14px; height: 14px; color: var(--text-soft); }
+
+  .mods {
+    flex: 1; min-height: 0; overflow-y: auto; padding-right: 14px;
+    display: flex; flex-direction: column; gap: 18px;
+    scrollbar-width: thin; scrollbar-color: #303030 transparent;
+  }
+  .empty { text-align: center; padding: 40px 0; color: var(--text-mute); font: 500 15px var(--font-ui); }
+  .mod {
+    display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 16px; align-items: start;
+    background: var(--card); border-radius: var(--r-row); padding: 10px 12px; flex: none;
+    transition: background .15s;
+  }
+  .mod:hover { background: #151515; }
+  .mod .icon {
+    width: 76px; height: 76px; border-radius: 6px; background: #d9d9d9;
+    display: grid; place-items: center; color: #a3a3a3; overflow: hidden;
+  }
+  .mod .icon :global(svg) { width: 52px; height: 52px; }
+  .mod .icon img { width: 100%; height: 100%; object-fit: cover; }
+  .mod .title { font-size: 17px; font-weight: 600; line-height: 1.3; color: var(--text); }
+  .mod .title span { font-size: 14px; font-weight: 400; color: #a7a7a7; }
+  .mod .desc { font-size: 10px; line-height: 1.5; color: var(--text); margin: 0 0 3px; }
+  .mod .tags { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--tag); }
+  .mod .meta { display: grid; gap: 4px; justify-items: end; padding-top: 4px; font-size: 13px; color: var(--text-soft); }
+  .mod .meta div { display: flex; align-items: center; gap: 14px; }
+  .mod .meta span { display: inline-flex; align-items: center; gap: 6px; }
+  .mod .meta :global(svg) { width: 16px; height: 16px; }
+  .mod .install {
+    padding: 4px 12px; border-radius: 6px; background: var(--accent); color: #fff; font: 600 12px var(--font-ui);
+  }
+  .mod .install:hover { filter: brightness(1.1); }
+  .mod .install:disabled { background: #444; color: #999; }
+
+  .side { grid-area: side; display: flex; flex-direction: column; min-height: 0; }
+  .side > h2 {
+    font-family: var(--font-display); font-weight: 600; font-size: 28px;
+    text-align: center; line-height: 1; margin: 0 0 10px;
+  }
+  .filters {
+    flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
+    background: var(--panel); border-radius: var(--r-panel); padding: 14px;
+    scrollbar-width: none;
+  }
+  .group { background: var(--card); border-radius: var(--r-row); padding: 8px 8px 10px; flex: none; }
+  .group > button.head {
+    width: 100%; display: flex; align-items: center; justify-content: space-between;
+    padding: 2px 6px 4px; font-size: 21px; font-weight: 600; line-height: 1.4;
+  }
+  .group > button.head :global(svg) { width: 16px; height: 16px; transition: transform .15s; }
+  .group.closed > button.head :global(svg) { transform: rotate(-90deg); }
+  .group.closed .items { display: none; }
+  .items { display: flex; flex-direction: column; max-height: 130px; overflow-y: auto; scrollbar-width: none; }
+  .item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 0 8px 0 8px; height: 25px; flex: none; border-radius: 4px;
+    font-size: 14px; font-weight: 500; color: var(--text-soft); cursor: pointer; user-select: none;
+  }
+  .item:hover { background: #1a1a1a; }
+  .item.on { background: var(--row); color: var(--text); }
+  .item .marks { display: flex; gap: 8px; align-items: center; }
+  .item .marks :global(svg) { width: 14px; height: 14px; }
+  .item .inc { color: var(--ok); display: none; }
+  .item.on .inc { display: block; }
+  .item .exc { color: var(--icon-dim); }
+  .item.off { color: var(--text-soft); }
+  .item.off .exc { color: var(--danger); }
+  .item .exc:hover { color: var(--danger); }
+</style>
