@@ -83,12 +83,34 @@
     setTimeout(closePicker, 450);
   }
 
+  // Addon tiles — art from the Crest mockups (static/assets/addons).
   const ADDONS = [
-    { id: "vanilla", name: "Vanilla", icon: "🟩" },
-    { id: "fabric", name: "Fabric", icon: "⚙" },
-    { id: "forge", name: "Forge", icon: "⚒" },
-    { id: "neoforge", name: "NeoForge", icon: "🔥" },
+    { id: "vanilla", name: "Vanilla", img: "/assets/addons/grass.png" },
+    { id: "fabric", name: "Fabric", img: "/assets/addons/fabric.png" },
+    { id: "forge", name: "Forge", img: "/assets/addons/forge-anvil.svg" },
+    { id: "neoforge", name: "NeoForge", img: "/assets/addons/neo.png" },
   ];
+  // Loader tiles — Crest moon / Vanilla grass from the mockups.
+  const LOADER_IMG = {
+    crest: "/assets/addons/crest-moon.svg",
+    vanilla: "/assets/addons/grass.png",
+  };
+  // Version art by family id (mockup ART dict); subs carousel rotates s4-s6
+  // the way SUBART did in the mockups.
+  const ART = {
+    "26.1": "/assets/art/versions/a26.jpg",
+    "26": "/assets/art/versions/a26.jpg",
+    "1.21": "/assets/art/versions/a121.jpg",
+    "1.20": "/assets/art/versions/a120.jpg",
+    "1.8": "/assets/art/versions/a18.jpg",
+  };
+  const SUBART = [
+    "/assets/art/versions/s4.jpg",
+    "/assets/art/versions/s5.jpg",
+    "/assets/art/versions/s6.jpg",
+  ];
+  const artFor = (familyId) => ART[familyId] || SUBART[familyId.length % 3];
+  const subArtFor = (idx) => SUBART[idx % 3];
 
   // ---------- launch ----------
   const statusText = $derived(
@@ -169,7 +191,7 @@
               aria-expanded={menu}
               onclick={() => (menu = !menu)}
             >
-              <span class="ico"><span class="dot"></span></span>
+              <span class="ico"><img src={LOADER_IMG[loader?.id] || LOADER_IMG.crest} alt="" /></span>
               {loader?.name || "Crest"}
               <span class="chev"><Icon name="ChevDown" /></span>
             </button>
@@ -192,7 +214,7 @@
                     aria-selected={l.id === loader?.id}
                     onclick={() => { selectedLoader.set(l.name); menu = false; query = ""; }}
                   >
-                    <span class="ico"><span class="dot"></span></span>{l.name}
+                    <span class="ico"><img src={LOADER_IMG[l.id] || LOADER_IMG.crest} alt="" />{l.name}
                   </li>
                 {/each}
               </ul>
@@ -220,6 +242,7 @@
               {#each filteredMajors as m (m.id)}
                 <button
                   class="vcard"
+                  style={artFor(m.id) ? `background-image:url('${artFor(m.id)}')` : ""}
                   onclick={() => { pickMajorId = m.id; focus = Math.min(1, m.subs.length - 1); view = "subs"; }}
                 >
                   <span class="t">{loader.name} {m.id}</span>
@@ -237,6 +260,7 @@
                   <button
                     class="vcard sub {i === focus ? "mid" : "side"}"
                     data-focus={i}
+                    style={`background-image:url('${subArtFor(i)}')`}
                     onclick={() => (i === focus ? pickSub(major.subs[i].v) : (focus = i))}
                   >
                     <span class="t">{major.subs[i].v}</span>
@@ -261,7 +285,7 @@
           </div>
         {:else if view === "detail"}
           <div class="detail">
-            <div class="vcard"><span class="t" style="font-size:clamp(34px,20cqw,62px)">{sub}</span></div>
+            <div class="vcard" style={`background-image:url('${artFor(major?.id || "")}')`}><span class="t" style="font-size:clamp(34px,20cqw,62px)">{sub}</span></div>
             <div class="d-info">
               <p>
                 Launch <b>{loader?.name} {sub}</b> with the selected addon. Files are verified
@@ -278,7 +302,7 @@
                     aria-label={a.name}
                     aria-pressed={addon === a.id}
                     onclick={() => (addon = a.id)}
-                  >{a.icon}</button>
+                  ><img src={a.img} alt="" /></button>
                 {/each}
               </div>
               <button class="pick" type="button" onclick={confirmPick}>SELECT VERSION</button>
@@ -383,7 +407,10 @@
   .loader-btn { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 4px; font: 600 19px var(--font-display); border-radius: 6px; }
   .loader-btn:hover { background: rgba(255,255,255,.07); }
   .loader-btn .ico { width: 26px; height: 26px; display: grid; place-items: center; }
-  .loader-btn .dot { width: 12px; height: 12px; border-radius: 3px; background: var(--accent); }
+  .loader-btn .ico :global(img) { width: 22px; height: 22px; }
+  .p-menu .ico :global(img) { width: 20px; height: 20px; }
+  .tile :global(img) { width: 20px; height: 20px; }
+  .vcard { background-position: center; background-size: cover; }
   .loader-btn .chev { width: 10px; height: 10px; color: #bbb; transition: transform .15s; }
   .loader-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
   .p-divider { width: 1px; height: 22px; background: #2a2a2a; margin: 0 10px 0 2px; flex: none; }
