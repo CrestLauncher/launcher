@@ -73,9 +73,9 @@
 
   async function openGithub() {
     try {
-      await openUrl("https://github.com/corecommit");
+      await openUrl("https://github.com/CrestLauncher/launcher");
     } catch {
-      window.open("https://github.com/corecommit", "_blank");
+      window.open("https://github.com/CrestLauncher/launcher", "_blank");
     }
   }
 

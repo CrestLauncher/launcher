@@ -21,7 +21,7 @@ const DEFAULT_NEWS: &[(&str, &str, &[&str])] = &[(
     &[
         "After the original project went silent, corecommit picked up the source and got things running again. The launcher has been updated, cleaned up, and now supports newer Minecraft versions all the way up to 1.21 and the 26.1 snapshot.",
         "Whether you're on 1.8 for competitive PvP or jumping into the latest content, this launcher has you covered. More updates are planned—stay tuned, and thank you for still being here.",
-        "If you want to contribute or report bugs, head over to https://github.com/corecommit — pull requests are welcome.",
+        "If you want to contribute or report bugs, head over to https://github.com/CrestLauncher/launcher — pull requests are welcome.",
     ],
 )];
 
@@ -31,7 +31,7 @@ pub fn changelog() -> NewsEntry {
         date: "APRIL 25 2026".into(),
         title: "Fork v1.0.0 — by corecommit".into(),
         body: vec![
-            "Not an official Crest release. Maintained independently by corecommit — https://github.com/corecommit".into(),
+            "Not an official Crest release. Maintained independently by corecommit — https://github.com/CrestLauncher/launcher".into(),
             "Added 1.8 through 1.21, each having their own sub-versions.".into(),
             "Added 26.1-snapshot (badge switches to RELEASE automatically when Mojang officially releases it).".into(),
         ],
@@ -41,7 +41,7 @@ pub fn changelog() -> NewsEntry {
 /// Background refresh: see if the GitHub repo has newer releases; if not,
 /// the defaults above stay. Errors are silently ignored (news is non-critical).
 pub async fn refresh(_app: &AppHandle) -> Result<(), String> {
-    let _ = crate::http::get_json("https://api.github.com/repos/corecommit/crest-launcher/releases?per_page=1").await;
+    let _ = crate::http::get_json("https://api.github.com/repos/CrestLauncher/launcher/releases?per_page=1").await;
     Ok(())
 }
 

@@ -7,7 +7,7 @@ use std::time::Duration;
 pub const USER_AGENT: &str = concat!(
     "CrestLauncher/",
     env!("CARGO_PKG_VERSION"),
-    " (github.com/corecommit)"
+    " (github.com/CrestLauncher/launcher)"
 );
 
 pub fn client() -> &'static reqwest::Client {

@@ -106,7 +106,7 @@
           {/each}
         </nav>
         <div class="m-foot">
-          <a href="https://github.com/corecommit" aria-label="GitHub" onclick={(e) => { e.preventDefault(); window.open("https://github.com/corecommit", "_blank"); }}><Icon name="GitHub" /></a>
+          <a href="https://github.com/CrestLauncher/launcher" aria-label="GitHub" onclick={(e) => { e.preventDefault(); window.open("https://github.com/CrestLauncher/launcher", "_blank"); }}><Icon name="GitHub" /></a>
           <span>v1.0.0</span>
         </div>
       </aside>
