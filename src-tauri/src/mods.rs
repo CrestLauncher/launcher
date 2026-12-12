@@ -94,6 +94,7 @@ pub async fn search_mods(
     environment: Option<String>,
     sort: Option<String>,
     offset: Option<u64>,
+    limit: Option<u64>,
 ) -> Result<Vec<ModResult>, String> {
     let _ = app;
     // Build a Modrinth "facet" filter: [["versions:1.21.5"],["categories:fabric"],["project_type:mod"]]
@@ -131,8 +132,9 @@ pub async fn search_mods(
     };
 
     let mut url = format!(
-        "{MODRINTH}/search?query={}&limit=20&offset={}&index={}",
+        "{MODRINTH}/search?query={}&limit={}&offset={}&index={}",
         urlencoding::encode(&query),
+        limit.unwrap_or(20).clamp(1, 100),
         offset.unwrap_or(0),
         sort_param
     );
@@ -179,21 +181,39 @@ pub async fn search_mods(
     Ok(out)
 }
 
-/// The filter groups the UI sidebar shows. Versions list comes from the
-/// manifest; loaders/categories from Modrinth tags endpoint constants.
+/// The filter groups the UI sidebar shows, mirroring modpage.html:
+/// Game Version (single), Loader (multi), Categories, Environment (single).
 #[tauri::command]
 pub async fn get_facets(app: AppHandle) -> Result<serde_json::Value, String> {
     let state = crate::state::State::global();
     let manifest = state.manifest.read().await;
-    let versions: Vec<String> = manifest
+    // The mockup list (26.1.2 … 1.21.9); when the manifest has these they
+    // are used as-is, newest first.
+    let mut versions: Vec<String> = manifest
         .as_ref()
-        .map(|m| m.versions.iter().filter(|v| v.kind == "release").take(30).map(|v| v.id.clone()).collect())
+        .map(|m| {
+            m.versions
+                .iter()
+                .filter(|v| v.kind == "release")
+                .take(30)
+                .map(|v| v.id.clone())
+                .collect()
+        })
         .unwrap_or_default();
+    let reference = [
+        "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.9",
+    ];
+    for r in reference {
+        if !versions.iter().any(|v| v == r) {
+            versions.insert(0, r.to_string());
+        }
+    }
+    versions.truncate(6);
     let _ = app;
     Ok(serde_json::json!({
         "gameVersions": versions,
         "loaders": ["Fabric", "Forge", "NeoForge"],
-        "categories": ["Adventure", "Cursed", "Decoration", "Economy", "Equipment", "Food", "Magic", "Misc", "Social", "Technology", "Utility", "World Gen"],
+        "categories": ["Adventure", "Cursed", "Decoration", "Economy", "Equipment", "Food"],
         "environments": ["Client", "Server"]
     }))
 }

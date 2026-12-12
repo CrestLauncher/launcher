@@ -13,6 +13,10 @@
   let mods = $state([]);
   let loading = $state(false);
 
+  // Dropdown menus (styled like the server.html mode menu).
+  let sortMenu = $state(false);
+  let viewMenu = $state(false);
+
   // ---------- filter state ----------
   // groups: gameVersions (single), loaders (multi include/exclude),
   // categories (multi), environments (single)
@@ -33,6 +37,7 @@
         categories: catsOn,
         environment: envSel,
         sort,
+        limit: viewCount,
       });
     } catch (e) {
       toast(e?.message || String(e), "error");
@@ -59,6 +64,15 @@
     }
     load();
     patchSettings({ lastPage: "mods" }).catch(() => {});
+    // Close dropdowns on outside click / Escape.
+    const off1 = () => { sortMenu = false; viewMenu = false; };
+    window.addEventListener("click", off1);
+    const off2 = (e) => e.key === "Escape" && off1();
+    window.addEventListener("keydown", off2);
+    return () => {
+      window.removeEventListener("click", off1);
+      window.removeEventListener("keydown", off2);
+    };
   });
 
   function toggleGroup(id) {
@@ -84,13 +98,26 @@
     }
     load();
   }
-  function toggleCat(c) {
-    catsOn = catsOn.includes(c) ? catsOn.filter((x) => x !== c) : [...catsOn, c];
+  let catsOff = $state([]);
+  function toggleCat(c, exclude = false) {
+    if (exclude) {
+      catsOn = catsOn.filter((x) => x !== c);
+      catsOff = catsOff.includes(c) ? catsOff.filter((x) => x !== c) : [...catsOff, c];
+    } else {
+      catsOff = catsOff.filter((x) => x !== c);
+      catsOn = catsOn.includes(c) ? catsOn.filter((x) => x !== c) : [...catsOn, c];
+    }
     load();
   }
 
   function setSort(s) {
     sort = s;
+    sortMenu = false;
+    load();
+  }
+  function setView(v) {
+    viewCount = v;
+    viewMenu = false;
     load();
   }
 
@@ -121,12 +148,30 @@
       <Icon name="Search" />
       <input type="search" placeholder="Search Mods..." autocomplete="off" bind:value={q} />
     </label>
-    <button class="select">
-      Sort by: {sort} <Icon name="ChevDown" />
-    </button>
-    <button class="select">
-      <b>View:</b> {viewCount} <Icon name="ChevDown" />
-    </button>
+    <div class="ddwrap">
+      <button class="select" onclick={(e) => { e.stopPropagation(); viewMenu = false; sortMenu = !sortMenu; }} aria-expanded={sortMenu}>
+        Sort by: {sort} <Icon name="ChevDown" />
+      </button>
+      {#if sortMenu}
+        <div class="menu" role="menu">
+          {#each SORTS as s (s)}
+            <button role="menuitemradio" aria-checked={s === sort} onclick={() => setSort(s)}>{s}</button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+    <div class="ddwrap">
+      <button class="select" onclick={(e) => { e.stopPropagation(); sortMenu = false; viewMenu = !viewMenu; }} aria-expanded={viewMenu}>
+        <b>View:</b> {viewCount} <Icon name="ChevDown" />
+      </button>
+      {#if viewMenu}
+        <div class="menu" role="menu">
+          {#each VIEWS as v (v)}
+            <button role="menuitemradio" aria-checked={v === viewCount} onclick={() => setView(v)}>{v}</button>
+          {/each}
+        </div>
+      {/if}
+    </div>
   </div>
 
   <div class="mods">
@@ -148,6 +193,9 @@
           <div class="title">{m.name} <span>by {m.author}</span></div>
           <p class="desc">{m.description}</p>
           <div class="tags">{#each m.tags as t (t)}<span>{t}</span>{/each}</div>
+          <button class="install" onclick={() => install(m)} disabled={installing[m.id]} title="Install into {$selectedVersion}">
+            {installing[m.id] ? "Installing…" : "Install"}
+          </button>
         </div>
         <div class="meta">
           <div>
@@ -155,11 +203,6 @@
             <span><Icon name="Heart" />{m.likes}</span>
           </div>
           <div><span><Icon name="Clock" />{m.updated}</span></div>
-          <div>
-            <button class="install" onclick={() => install(m)} disabled={installing[m.id]}>
-              {installing[m.id] ? "Installing…" : "Install"}
-            </button>
-          </div>
         </div>
       </article>
     {/each}
@@ -208,14 +251,28 @@
       </div>
     </section>
 
-    <!-- Categories -->
+    <!-- Categories: include / exclude (modpage.html shows marks on every
+         non-single group) -->
     <section class="group" class:closed={closed.cat}>
       <button class="head" onclick={() => toggleGroup("cat")}>Categories <Icon name="ChevDown" /></button>
       <div class="items">
         {#each facets.categories || [] as c (c)}
-          <div class="item" class:on={catsOn.includes(c)} role="button" tabindex="0" onclick={() => toggleCat(c)} onkeydown={(e) => (e.key === "Enter" || e.key === " ") && toggleCat(c)}>
+          <div
+            class="item"
+            class:on={catsOn.includes(c)}
+            class:off={catsOff.includes(c)}
+            role="button"
+            tabindex="0"
+            onclick={() => toggleCat(c)}
+            onkeydown={(e) => (e.key === "Enter" || e.key === " ") && toggleCat(c)}
+          >
             <span>{c}</span>
-            <span class="marks"><span class="inc"><Icon name="Check" /></span></span>
+            <span class="marks">
+              <span class="inc"><Icon name="Check" /></span>
+              <span class="exc" role="button" tabindex="0" title="Exclude" onclick={(e) => { e.stopPropagation(); toggleCat(c, true); }} onkeydown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); toggleCat(c, true); } }}>
+                <Icon name="Ban" />
+              </span>
+            </span>
           </div>
         {/each}
       </div>
@@ -264,6 +321,16 @@
   .select b { color: var(--text-soft); font-weight: 600; }
   .select :global(svg) { width: 14px; height: 14px; color: var(--text-soft); }
 
+  /* dropdown wrappers for Sort/View */
+  .ddwrap { position: relative; }
+  .menu {
+    position: absolute; z-index: 5; top: 48px; right: 0; min-width: 150px; padding: 4px;
+    background: var(--card); border: 1px solid #202020; border-radius: var(--r-row); box-shadow: 0 10px 30px rgba(0,0,0,.6);
+  }
+  .menu button { display: block; width: 100%; text-align: left; padding: 7px 10px; border-radius: 5px; font: 500 15px var(--font-ui); color: #a7a7a7; }
+  .menu button:hover { background: #202020; color: var(--text); }
+  .menu button[aria-checked="true"] { color: var(--text); }
+
   .mods {
     flex: 1; min-height: 0; overflow-y: auto; padding-right: 14px;
     display: flex; flex-direction: column; gap: 18px;
@@ -290,8 +357,12 @@
   .mod .meta div { display: flex; align-items: center; gap: 14px; }
   .mod .meta span { display: inline-flex; align-items: center; gap: 6px; }
   .mod .meta :global(svg) { width: 16px; height: 16px; }
+  /* Install action floats over the text column bottom-right so the card
+     keeps the exact reference geometry (icon column drives card height). */
+  .mod > div { position: relative; min-width: 0; }
   .mod .install {
-    padding: 4px 12px; border-radius: 6px; background: var(--accent); color: #fff; font: 600 12px var(--font-ui);
+    position: absolute; right: 0; bottom: 0; height: 18px; padding: 0 10px; border-radius: 4px;
+    background: var(--accent); color: #fff; font: 600 10px var(--font-ui);
   }
   .mod .install:hover { filter: brightness(1.1); }
   .mod .install:disabled { background: #444; color: #999; }

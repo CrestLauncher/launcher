@@ -51,7 +51,15 @@ export async function patchSettings(patch) {
 export const accounts = writable([]);
 export const activeAccountId = writable(null); // set on select; backend "used" tracks it
 export async function refreshAccounts() {
-  accounts.set(await listAccounts());
+  const list = await listAccounts();
+  accounts.set(list);
+  // account.html: an account is always selected (chip shows its name, avatar
+  // shows its skin; "Guest" only when the list is empty).
+  activeAccountId.update((cur) => {
+    if (cur != null && list.some((a) => a.id === cur)) return cur;
+    return list.length ? list[0].id : null;
+  });
+  return list;
 }
 
 // ---------------- Recents / news ----------------

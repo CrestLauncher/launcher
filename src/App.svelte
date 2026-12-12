@@ -34,15 +34,26 @@
   const appWindow = getCurrentWindow();
 
   // ---------------- navigation ----------------
-  // 4 nav slots like the mockups. "Versions" opens the picker on the Play page;
-  // Settings is the gear in the tools row; Account is the user chip.
-  const nav = [
-    { id: "play", label: "Play", icon: "Play", target: "play" },
-    { id: "versions", label: "Versions", icon: "Versions", target: "play", picker: true },
-    { id: "skins", label: "Skins", icon: "Skins", target: "skins" },
-    { id: "servers", label: "Servers", icon: "Servers", target: "servers" },
-    { id: "mods", label: "Mods", icon: "Mods", target: "mods" },
-  ];
+  // Nav icon set per page, exactly like the mockups:
+  //   play pages (main/account/settings mockups): Play Versions Skins Servers
+  //   skins/mods/servers pages: Play Mods Skins Servers
+  // "Versions" keeps the version.html behaviour: it opens the picker on the
+  // Play page (that is what the version mockup shows).
+  const nav = $derived(
+    $page === "skins" || $page === "mods" || $page === "servers"
+      ? [
+          { id: "play", label: "Play", icon: "Play", target: "play" },
+          { id: "mods", label: "Mods", icon: "Versions", target: "mods" },
+          { id: "skins", label: "Skins", icon: "Skins", target: "skins" },
+          { id: "servers", label: "Servers", icon: "Servers", target: "servers" },
+        ]
+      : [
+          { id: "play", label: "Play", icon: "Play", target: "play" },
+          { id: "versions", label: "Versions", icon: "Versions", target: "play", picker: true },
+          { id: "skins", label: "Skins", icon: "Skins", target: "skins" },
+          { id: "servers", label: "Servers", icon: "Servers", target: "servers" },
+        ]
+  );
 
   function navClick(item) {
     if (item.picker) {
@@ -53,7 +64,7 @@
     }
   }
 
-  // The pages that show the console column.
+  // The pages that show the console column (main + servers mockups).
   const consoleVisible = $derived(["play", "servers"].includes($page));
 
   // ---------------- window controls ----------------
@@ -67,20 +78,40 @@
 
   const activeAccount = $derived(
     $accounts.length
-      ? $accounts.find((a) => a.id === $activeAccountId) || $accounts[$accounts.length - 1]
+      ? $accounts.find((a) => a.id === $activeAccountId) || null
       : null
   );
 
+  // Chip shows the selected account like account.html paintUser():
+  // name (with .long style for long names) and its skin avatar; Guest
+  // defaults otherwise.
+  const chipName = $derived(activeAccount ? activeAccount.name : "Guest");
+  const chipLong = $derived(!!activeAccount && activeAccount.name.length > 6);
+  const chipAvatar = $derived(
+    activeAccount?.skinUrl
+      ? activeAccount.skinUrl
+      : "/assets/avatars/guest.jpg"
+  );
+
   async function openGithub() {
+    // The mockups point at the corecommit fork.
+    const url = "https://github.com/corecommit";
     try {
-      await openUrl("https://github.com/CrestLauncher/launcher");
+      await openUrl(url);
     } catch {
-      window.open("https://github.com/CrestLauncher/launcher", "_blank");
+      window.open(url, "_blank");
     }
   }
 
-  // Console auto-scroll. $state so binding updates trigger the effect.
+  // Console tool: focuses the console panel (mockups show it as a plain
+  // button; this gives it a harmless, console-related action).
   let consoleEl = $state(null);
+  function focusConsole() {
+    consoleEl?.focus({ preventScroll: false });
+    consoleEl?.scrollTo({ top: consoleEl.scrollHeight });
+  }
+
+  // Console auto-scroll. $state so binding updates trigger the effect.
   $effect(() => {
     $consoleLines;
     if (consoleEl) consoleEl.scrollTop = consoleEl.scrollHeight;
@@ -118,11 +149,14 @@
   });
 </script>
 
-<div class="window" class:no-console={!consoleVisible}>
+<div class="window" class:no-console={!consoleVisible} class:on-servers={$page === "servers"} class:on-mods={$page === "mods"}>
   <!-- ================= Top bar ================= -->
   <header class="topbar">
     <div class="brand" data-tauri-drag-region>
-      <img class="brand-logo" src="/img/logo.svg" alt="Crest" draggable="false" />
+      <!-- 1:1 with the mockups: the 40x40 crescent path -->
+      <svg class="brand-logo" viewBox="0 0 40 40" aria-hidden="true">
+        <path fill="#f0ede8" d="M26.5 3.2A17.5 17.5 0 1 0 36.8 28 14 14 0 0 1 26.5 3.2Z"/>
+      </svg>
       <div class="brand-name"><b>CREST</b> LAUNCHER</div>
     </div>
 
@@ -140,29 +174,22 @@
     </nav>
 
     <div class="top-right">
-      <div
+      <button
         class="user"
         id="user-btn"
-        role="button"
-        tabindex="0"
         aria-haspopup="dialog"
         aria-expanded={drawerOpen}
+        aria-label="Open accounts"
         onclick={() => (drawerOpen = true)}
-        onkeydown={(e) => e.key === "Enter" && (drawerOpen = true)}
       >
-        <img src="/img/icon.png" alt="" />
+        <img id="user-avatar" src={chipAvatar} alt="" />
         <div>
           <small>Signed in as</small>
-          <strong>{activeAccount ? activeAccount.name : "Guest"}</strong>
+          <strong id="user-name" class:long={chipLong} title={chipName}>{chipName}</strong>
         </div>
-      </div>
+      </button>
       <div class="tools">
-        <button
-          class="tool"
-          aria-label="Console"
-          title="Console"
-          onclick={() => page.set($page === "play" ? "servers" : "play")}
-        >
+        <button class="tool" aria-label="Console" title="Console" onclick={focusConsole}>
           <Icon name="Console" />
         </button>
         <button class="tool" aria-label="GitHub" title="GitHub" onclick={openGithub}>
@@ -172,6 +199,7 @@
           class="tool"
           aria-label="Settings"
           title="Settings"
+          aria-expanded={settingsOpen}
           onclick={() => (settingsOpen = true)}
         >
           <Icon name="Settings" />
@@ -190,7 +218,12 @@
   </header>
 
   <!-- ================= Main content ================= -->
-  <main class="content">
+  <!--
+    On skins/mods the reference places the side panel as a window grid area
+    (.side); render the page fragment with display:contents so the aside
+    becomes a direct grid child of .window.
+  -->
+  <main class="content" class:transparent={$page === "skins" || $page === "mods"}>
     {#if $page === "play"}
       <PlayPage />
     {:else if $page === "skins"}
@@ -207,15 +240,6 @@
     <aside class="console">
       <h2>Console</h2>
       <pre bind:this={consoleEl} tabindex="-1" aria-label="Launcher console">{#each $consoleLines as ln, i (i)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>
-      <div
-        class="cprog"
-        role="progressbar"
-        aria-valuenow={$progress.value}
-        aria-valuemin="0"
-        aria-valuemax="100"
-      >
-        <i style="width:{$progress.value}%"></i>
-      </div>
     </aside>
   {/if}
 </div>

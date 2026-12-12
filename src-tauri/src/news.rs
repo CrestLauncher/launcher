@@ -19,21 +19,21 @@ const DEFAULT_NEWS: &[(&str, &str, &[&str])] = &[(
     "APRIL 25 2026",
     "Crest is back!",
     &[
-        "After the original project went silent, corecommit picked up the source and got things running again. The launcher has been updated, cleaned up, and now supports newer Minecraft versions all the way up to 1.21 and the 26.1 snapshot.",
-        "Whether you're on 1.8 for competitive PvP or jumping into the latest content, this launcher has you covered. More updates are planned—stay tuned, and thank you for still being here.",
-        "If you want to contribute or report bugs, head over to https://github.com/CrestLauncher/launcher — pull requests are welcome.",
+        "After the original project went silent, corecommit picked up the source and got things running again. The launcher has been updated, cleaned up, and now supports newer Minecraft versions all the way up to 1.21 and the 26.1 snapshot",
+        "Whether you’re on 1.8 for competitive PvP or jumping into the latest content, this launcher has you covered. More updates are planned-stay tuned, and thank you for still being here.",
+        "If you want to contribute or report bugs, head over to https://github.com/corecommit pull requests are welcome.",
     ],
 )];
 
-/// The changelog entry from the mockups.
+/// The changelog entry from the mockups (verbatim, including the badge note).
 pub fn changelog() -> NewsEntry {
     NewsEntry {
         date: "APRIL 25 2026".into(),
         title: "Fork v1.0.0 — by corecommit".into(),
         body: vec![
-            "Not an official Crest release. Maintained independently by corecommit — https://github.com/CrestLauncher/launcher".into(),
-            "Added 1.8 through 1.21, each having their own sub-versions.".into(),
-            "Added 26.1-snapshot (badge switches to RELEASE automatically when Mojang officially releases it).".into(),
+            "Not an official Crest release. Maintained independently by corecommit — https://github.com/corecommit".into(),
+            "Added 1.8, 1.9, 1.10, 1.11, 1.12, 1.13, 1.14, 1.15, 1.16, 1.17, 1.18 ,1.19, 1.20, 1.21. Each having their own sub-versions".into(),
+            "Added 26.1-snapshot <b>(badge will switch to RELEASE automatically when Mojang officially releases it)</b>".into(),
         ],
     }
 }

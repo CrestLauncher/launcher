@@ -78,6 +78,7 @@ pub fn run() {
             // settings & misc
             settings::get_settings,
             settings::set_settings,
+            settings::reset_settings,
             settings::detect_java,
             settings::open_logs_folder,
             settings::clear_cache,

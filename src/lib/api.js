@@ -34,6 +34,7 @@ export async function searchMods(q, opts = {}) {
     environment: opts.environment ?? null,
     sort: opts.sort ?? null,
     offset: opts.offset ?? 0,
+    limit: opts.limit ?? null,
   });
 }
 export async function getFacets() {
@@ -90,8 +91,8 @@ export async function skinFace(name) {
 export async function recentServers() {
   return invoke("recent_servers");
 }
-export async function addRecentServer(name, address) {
-  return invoke("add_recent_server", { name, address });
+export async function addRecentServer(name, address, players = "", tags = "") {
+  return invoke("add_recent_server", { name, address, players, tags });
 }
 export async function pingServer(address) {
   return invoke("ping_server", { address });
@@ -105,6 +106,9 @@ export async function getSettings() {
 }
 export async function setSettings(patch) {
   return invoke("set_settings", { patch });
+}
+export async function resetSettings() {
+  return invoke("reset_settings");
 }
 export async function detectJava() {
   return invoke("detect_java");

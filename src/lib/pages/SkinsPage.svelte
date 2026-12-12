@@ -60,8 +60,11 @@
   function pick(i) {
     chosen = i;
     selected = false;
+    selectBtnLabel = "Select";
   }
 
+  // Select button: "Select" -> click applies -> "Selected" + .done (skins.html)
+  let selectBtnLabel = $state("Select");
   async function confirm() {
     if (chosen == null) return;
     const s = skins[chosen];
@@ -69,6 +72,7 @@
       await api.applySkin(s.name);
       toast(`Skin applied: ${s.name}`, "ok");
       selected = true;
+      selectBtnLabel = "Selected";
     } catch (e) {
       toast(e?.message || String(e), "error");
     }
@@ -77,7 +81,7 @@
 
 <section class="browser" aria-label="Browse skins">
   <div class="toolbar">
-    <button class="tagbtn">Filter by Tags...</button>
+    <button class="tagbtn" title="Filter by tags (coming soon)">Filter by Tags...</button>
     <label class="search">
       <Icon name="Search" />
       <input type="search" placeholder="Search by username..." autocomplete="off" bind:value={q} />
@@ -92,11 +96,11 @@
 
   <div class="pager">
     <button disabled={pageNum === 1} onclick={() => (pageNum = Math.max(1, pageNum - 1))} aria-label="Previous page">
-      <Icon name="Newer" />
+      <Icon name="Previouspage" />
     </button>
     <span>Page {pageNum}</span>
     <button onclick={() => (pageNum += 1)} aria-label="Next page">
-      <Icon name="Older" />
+      <Icon name="Nextpage" />
     </button>
   </div>
 
@@ -149,6 +153,11 @@
 
 <style>
   :global(:root) { --bar: #191919; --muted: #555555; --faint: #444444; }
+  .side { grid-area: side; display: flex; flex-direction: column; min-height: 0; }
+  .side h2 {
+    font-family: var(--font-display); font-weight: 600; font-size: 28px;
+    text-align: center; line-height: 1; margin: 0 0 10px;
+  }
 
   .browser {
     flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: stretch;

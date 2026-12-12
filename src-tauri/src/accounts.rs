@@ -73,7 +73,7 @@ pub async fn add_offline(app: AppHandle, name: String) -> Result<AccountView, St
         ms_refresh_token: None,
         ms_expires_at: None,
     };
-    list.push(acct.clone());
+    list.insert(0, acct.clone());
     state::save_accounts(&app, &list).await?;
     events::log(&app, ConsoleLineKind::Ok, &format!("[Accounts] Added offline account {n}"));
     Ok(view_of(&acct))
@@ -250,7 +250,7 @@ pub async fn poll_microsoft(app: AppHandle, handle: String) -> Result<serde_json
         id,
         uuid: mc_uuid,
         name,
-        kind: "Microsoft".into(),
+        kind: "Authenticated".into(),
         skin_url: skin,
         created: now.clone(),
         used: now,
@@ -259,7 +259,8 @@ pub async fn poll_microsoft(app: AppHandle, handle: String) -> Result<serde_json
         ms_expires_at: Some(chrono::Utc::now().timestamp() + expires_in),
     };
     let view = view_of(&acct);
-    accounts.push(acct);
+    // account.html shows newest first (unshift).
+    accounts.insert(0, acct);
     state::save_accounts(&app, &accounts).await?;
 
     let mut logins = state.ms_logins.write().await;

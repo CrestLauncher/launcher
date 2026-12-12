@@ -9,7 +9,6 @@
     selectedLoader,
     selectedAddon,
     launchState,
-    progress,
     patchSettings,
     toast,
   } from "../stores.js";
@@ -34,69 +33,90 @@
   const loader = $derived(loaders.find((l) => l.name === $selectedLoader) || loaders[0]);
   const major = $derived(loader?.majors.find((m) => m.id === pickMajorId) || null);
 
-  // ---------- picker state ----------
+  // ---------- picker state (mirrors version.html P) ----------
   let open = $state(false);
   let view = $state("majors"); // majors | subs | detail
-  let pickLoaderName = $state("");
   let pickMajorId = $state("");
   let focus = $state(1);
   let sub = $state("");
-  let addon = $state("fabric");
+  let addon = $state("");
   let query = $state("");
   let menu = $state(false);
   let note = $state("");
+  let picked = $state(false); // SELECT VERSION button shows SELECTED
+  let pickerEl = $state(null);
 
   function openPicker() {
     open = true;
     view = "majors";
     menu = false;
     query = "";
+    picked = false;
+    note = "";
+    requestAnimationFrame(() => pickerEl?.focus({ preventScroll: true }));
   }
   function closePicker() {
     open = false;
     menu = false;
+    document.getElementById("launch-caret")?.focus({ preventScroll: true });
   }
   function goBack() {
     if (menu) { menu = false; return; }
-    if (view === "detail") view = "subs";
+    if (view === "detail") { view = "subs"; picked = false; }
     else if (view === "subs") view = "majors";
     else closePicker();
   }
 
   function pickSub(v) {
     sub = v;
-    addon = "fabric";
+    addon = defaultAddonOf(loader);
     view = "detail";
+    picked = false;
     note = "";
   }
 
   async function confirmPick() {
+    if (picked) return;
+    picked = true; // button -> "SELECTED" + .done
     selectedVersion.set(sub);
     selectedLoader.set(loader?.name || "Crest");
     selectedAddon.set(addon);
-    await patchSettings({
-      selectedVersion: sub,
-      selectedLoader: loader?.name || "Crest",
-      selectedAddon: addon,
-    });
-    note = "Selected — ready to launch.";
+    try {
+      await patchSettings({
+        selectedVersion: sub,
+        selectedLoader: loader?.name || "Crest",
+        selectedAddon: addon,
+      });
+    } catch {
+      /* offline: selection still applies in-memory */
+    }
     setTimeout(closePicker, 450);
   }
 
-  // Addon tiles — art from the Crest mockups (static/assets/addons).
-  const ADDONS = [
-    { id: "vanilla", name: "Vanilla", img: "/assets/addons/grass.png" },
-    { id: "fabric", name: "Fabric", img: "/assets/addons/fabric.png" },
-    { id: "forge", name: "Forge", img: "/assets/addons/forge-anvil.svg" },
-    { id: "neoforge", name: "NeoForge", img: "/assets/addons/neo.png" },
-  ];
-  // Loader tiles — Crest moon / Vanilla grass from the mockups.
-  const LOADER_IMG = {
-    crest: "/assets/addons/crest-moon.svg",
-    vanilla: "/assets/addons/grass.png",
+  // ---------- addons per loader (1:1 with version.html LOADERS) ----------
+  const ADDONS = {
+    Crest: [
+      { id: "base", name: "Crest base", img: "/assets/addons/stone.png" },
+      { id: "fabric", name: "Fabric", img: "/assets/addons/fabric.png" },
+    ],
+    Vanilla: [
+      { id: "vanilla", name: "Vanilla", img: "/assets/addons/grass.png" },
+      { id: "fabric", name: "Fabric", img: "/assets/addons/fabric_off.png" },
+      { id: "forge", name: "Forge", svg: "Anvil" },
+      { id: "neoforge", name: "NeoForge", img: "/assets/addons/neo.png" },
+    ],
   };
-  // Version art by family id (mockup ART dict); subs carousel rotates s4-s6
-  // the way SUBART did in the mockups.
+  const DEFAULT_ADDON = { Crest: "fabric", Vanilla: "vanilla" };
+  const addonList = $derived(ADDONS[loader?.name || "Crest"] || ADDONS.Crest);
+  const defaultAddonOf = (l) => DEFAULT_ADDON[l?.name || "Crest"] || "fabric";
+
+  // Loader icons: Crest = moon (inline svg), Vanilla = grass image.
+  const loaderIcon = (name) =>
+    name === "Vanilla"
+      ? `<img src="/assets/addons/grass.png" alt="">`
+      : `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 2.3A10.2 10.2 0 1 0 21.7 16 8.3 8.3 0 0 1 15.5 2.3Z"/></svg>`;
+
+  // Version art by family id (from the mockup ART dict); subs rotate s4-s6.
   const ART = {
     "26.1": "/assets/art/versions/a26.jpg",
     "26": "/assets/art/versions/a26.jpg",
@@ -111,11 +131,43 @@
   ];
   const artFor = (familyId) => ART[familyId] || SUBART[familyId.length % 3];
   const subArtFor = (idx) => SUBART[idx % 3];
+  // The sub's own art (version.html detail uses the sub's carousel art).
+  const subIndexOf = (v) => major?.subs.findIndex((s) => s.v === v) ?? 0;
+  const detailArtFor = () => {
+    const i = subIndexOf(sub);
+    return i >= 0 ? subArtFor(i) : artFor(major?.id || "");
+  };
+
+  // Detail description: verbatim from version.html DESC.
+  const DESC =
+    "The “Tricky Trials” update is the name given to the release of version 1.21 on June 13, 2024. This update introduces a variety of gameplay changes such as: new structures, new mobs, new weapons, and new items. Some of these new features include: Trial Chambers (Structure), Breeze & Bogged (Mobs), Mace (Weapon), Wind Charge (Item), and the Crafter (Block).";
+
+  // ---------- keyboard (version.html) ----------
+  function onPickerKeydown(e) {
+    if (!open) return;
+    if (e.key === "Escape") { e.preventDefault(); goBack(); return; }
+    if (view === "subs" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const n = focus + (e.key === "ArrowRight" ? 1 : -1);
+      if (major && n >= 0 && n < major.subs.length) focus = n;
+    }
+  }
+  function onLaunchKeydown(e) {
+    if (e.key === "ArrowDown") { e.preventDefault(); openPicker(); }
+  }
+  // Outside click closes the loader menu.
+  $effect(() => {
+    if (!open) return;
+    const off = (e) => {
+      if (menu && !e.target.closest(".p-pill")) { menu = false; }
+    };
+    window.addEventListener("click", off);
+    return () => window.removeEventListener("click", off);
+  });
 
   // ---------- launch ----------
   const statusText = $derived(
     $launchState === "working"
-      ? "WORKING..."
+      ? "LAUNCHING..."
       : $launchState === "running"
         ? "GAME RUNNING"
         : $launchState === "error"
@@ -151,16 +203,20 @@
   // ---------- news + recents ----------
   const newsEntry = $derived($news?.news?.[0] || null);
   const changelog = $derived($news?.changelog || null);
+  // Changelog: the note line (from the backend) renders before the list.
+  const changelogNote = $derived(changelog?.body?.find((b) => b.startsWith("Not an official")) || "");
+  const changelogItems = $derived((changelog?.body || []).filter((b) => !b.startsWith("Not an official")));
 </script>
 
+<div class="playpage">
 <section class="hero" class:picking={open} aria-label="Launch">
-  <div class="launch" id="launch" role="group" aria-label="Launch">
-    <button type="button" class="launch-go" id="launch-go" onclick={launch}>
+  <div class="launch" id="launch" aria-label="Launch">
+    <button type="button" class="launch-go" id="launch-go" onclick={launch} onkeydown={onLaunchKeydown}>
       <span class="launch-main">
         <strong>LAUNCH {$selectedVersion}</strong>
         <span>
           <Icon name="Play" />
-          <em style="font-style:normal">{$launchState === "working" ? "LAUNCHING..." : statusText}</em>
+          <em style="font-style:normal" id="launch-status">{$launchState === "working" ? "LAUNCHING..." : statusText}</em>
         </span>
       </span>
     </button>
@@ -171,6 +227,7 @@
       id="launch-caret"
       aria-label="Choose version"
       aria-haspopup="dialog"
+      aria-expanded={open}
       onclick={openPicker}
     >
       <Icon name="Chooseversion" />
@@ -179,7 +236,14 @@
 
   <!-- ================= Version picker ================= -->
   {#if open}
-    <div class="picker" role="dialog" aria-label="Choose a version">
+    <div
+      class="picker"
+      bind:this={pickerEl}
+      tabindex="-1"
+      role="dialog"
+      aria-label="Choose a version"
+      onkeydown={onPickerKeydown}
+    >
       <div class="p-top">
         {#if view === "majors"}
           <div class="p-pill">
@@ -191,7 +255,7 @@
               aria-expanded={menu}
               onclick={() => (menu = !menu)}
             >
-              <span class="ico"><img src={LOADER_IMG[loader?.id] || LOADER_IMG.crest} alt="" /></span>
+              <span class="ico">{@html loaderIcon(loader?.name || "Crest")}</span>
               {loader?.name || "Crest"}
               <span class="chev"><Icon name="ChevDown" /></span>
             </button>
@@ -200,7 +264,7 @@
               class="p-search"
               id="ps"
               type="search"
-              placeholder="Search your versions..."
+              placeholder="Search your {loader?.name || 'Crest'} versions..."
               autocomplete="off"
               bind:value={query}
               aria-label="Search versions"
@@ -215,7 +279,7 @@
                     onclick={() => { selectedLoader.set(l.name); menu = false; query = ""; }}
                     onkeydown={(e) => { if (e.key === "Enter") { selectedLoader.set(l.name); menu = false; query = ""; } }}
                   >
-                    <span class="ico"><img src={LOADER_IMG[l.id] || LOADER_IMG.crest} alt="" />{l.name}</span>
+                    <span class="ico">{@html loaderIcon(l.name)}</span>{l.name}
                   </li>
                 {/each}
               </ul>
@@ -231,7 +295,7 @@
               : `Selected subversion ${loader?.name} ${sub}`}
           </div>
           <button class="p-close" type="button" onclick={goBack}>
-            <Icon name="Newer" style="transform:rotate(180deg)" /> Back
+            <Icon name="Newer" /> Back
           </button>
         {/if}
       </div>
@@ -243,7 +307,7 @@
               {#each filteredMajors as m (m.id)}
                 <button
                   class="vcard"
-                  style={artFor(m.id) ? `background-image:url('${artFor(m.id)}')` : ""}
+                  style={`background-image:url('${artFor(m.id)}')`}
                   onclick={() => { pickMajorId = m.id; focus = Math.min(1, m.subs.length - 1); view = "subs"; }}
                 >
                   <span class="t">{loader.name} {m.id}</span>
@@ -259,7 +323,7 @@
               {#each [focus - 1, focus, focus + 1] as i (i)}
                 {#if i >= 0 && i < major.subs.length}
                   <button
-                    class="vcard sub {i === focus ? "mid" : "side"}"
+                    class="vcard sub {i === focus ? 'mid' : 'side'}"
                     data-focus={i}
                     style={`background-image:url('${subArtFor(i)}')`}
                     onclick={() => (i === focus ? pickSub(major.subs[i].v) : (focus = i))}
@@ -275,26 +339,25 @@
                 disabled={focus <= 0}
                 aria-label="Previous version"
                 onclick={() => (focus -= 1)}
-              ><Icon name="Newer" /></button>
+              ><Icon name="Left" /></button>
               <button
                 class="arrow r"
                 disabled={focus >= major.subs.length - 1}
                 aria-label="Next version"
                 onclick={() => (focus += 1)}
-              ><Icon name="Older" /></button>
+              ><Icon name="Right" /></button>
             {/if}
           </div>
         {:else if view === "detail"}
           <div class="detail">
-            <div class="vcard" style={`background-image:url('${artFor(major?.id || "")}')`}><span class="t" style="font-size:clamp(34px,20cqw,62px)">{sub}</span></div>
+            <div class="vcard" style={`background-image:url('${detailArtFor()}')`}>
+              <span class="t" style="font-size:clamp(34px,20cqw,62px)">{sub}</span>
+            </div>
             <div class="d-info">
-              <p>
-                Launch <b>{loader?.name} {sub}</b> with the selected addon. Files are verified
-                with SHA-1 on download; missing pieces are fetched automatically on launch.
-              </p>
+              <p>{DESC}</p>
               <div class="d-addons">
                 <h3>Addons</h3>
-                {#each ADDONS as a (a.id)}
+                {#each addonList as a (a.id)}
                   <button
                     class="tile"
                     type="button"
@@ -303,10 +366,14 @@
                     aria-label={a.name}
                     aria-pressed={addon === a.id}
                     onclick={() => (addon = a.id)}
-                  ><img src={a.img} alt="" /></button>
+                  >
+                    {#if a.svg}<Icon name={a.svg} />{:else}<img src={a.img} alt="" />{/if}
+                  </button>
                 {/each}
               </div>
-              <button class="pick" type="button" onclick={confirmPick}>SELECT VERSION</button>
+              <button class="pick" type="button" class:done={picked} onclick={confirmPick}>
+                {picked ? "SELECTED" : "SELECT VERSION"}
+              </button>
               <div class="d-note" aria-live="polite">{note}</div>
             </div>
           </div>
@@ -352,13 +419,10 @@
           </div>
         </div>
         <h3 class="entry-title">{changelog.title}</h3>
+        {#if changelogNote}<div class="note">{changelogNote}</div>{/if}
         <ul class="changes">
-          {#each changelog.body as li (li)}
-            {#if li.startsWith("Not an official")}
-              <div class="note">{li}</div>
-            {:else}
-              <li>{li}</li>
-            {/if}
+          {#each changelogItems as li (li)}
+            <li>{@html li}</li>
           {/each}
         </ul>
       {/if}
@@ -386,12 +450,68 @@
     </div>
   </section>
 </div>
+</div>
 
 <style>
+  /* main.html content column: hero on top, three columns below. */
+  .playpage { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 22px; }
+  .playpage :global(.hero) {
+    position: relative; flex: 0 0 38%; min-height: 200px;
+    border-radius: var(--r-panel); overflow: hidden;
+    background: #02060f url("/img/hero.jpg") center 70% / cover no-repeat;
+  }
+  .playpage .hero {
+    position: relative; flex: 0 0 38%; min-height: 200px;
+    border-radius: var(--r-panel); overflow: hidden;
+    background: #02060f url("/img/hero.jpg") center 70% / cover no-repeat;
+  }
+  .playpage .columns {
+    flex: 1; min-height: 0;
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px;
+  }
+  .playpage .col { display: flex; flex-direction: column; min-height: 0; }
+  .playpage .col > h2 {
+    font-size: 24px; font-weight: 700; line-height: 1; letter-spacing: .3px;
+    margin-bottom: 14px; text-transform: uppercase;
+  }
+  .playpage .panel {
+    flex: 1; min-height: 0; overflow: auto;
+    background: var(--panel); border-radius: var(--r-panel); padding: 14px;
+    scrollbar-width: thin; scrollbar-color: #333 transparent;
+  }
+  .playpage .entry-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .playpage .entry-date { font-size: 13px; font-weight: 600; color: var(--text-dim); letter-spacing: .3px; }
+  .playpage .pager { display: flex; gap: 12px; }
+  .playpage .pager button { width: 22px; height: 22px; color: var(--text); }
+  .playpage .pager button:disabled { color: #444; cursor: default; }
+  .playpage .pager :global(svg) { width: 22px; height: 22px; }
+  .playpage .entry-title { font-size: 22px; font-weight: 600; line-height: 1.1; margin: 4px 0 8px 12px; }
+  .playpage .panel.changelog .entry-title { margin-left: 0; font-size: 20px; font-weight: 500; }
+  .playpage .body p { font-size: 13px; line-height: 1.4; font-weight: 500; margin-bottom: 14px; }
+  .playpage .body a { color: var(--link); }
+  .playpage .note {
+    margin: 8px 0 14px; padding: 8px 12px;
+    background: var(--accent-soft); border-left: 3px solid var(--accent);
+    font-size: 12px; line-height: 1.4; font-style: italic; color: #cfc6b6;
+    border-radius: 0 6px 6px 0;
+  }
+  .playpage .note a { color: var(--link); }
+  .playpage .changes { list-style: none; }
+  .playpage .changes li {
+    position: relative; padding-left: 16px; margin-bottom: 12px;
+    font-size: 12px; line-height: 1.4; font-weight: 500;
+  }
+  .playpage .changes li::before {
+    content: ""; position: absolute; left: 3px; top: .55em;
+    width: 3px; height: 3px; border-radius: 50%; background: var(--text);
+  }
+  .playpage .changes b { font-weight: 700; }
+
   /* ================= Version picker (from version.html) ================= */
   :global(:root) { --pill: rgba(6, 6, 6, .72); --tile: #282a2e; --on: #39df52; }
   .hero.picking :global(.launch) { display: none; }
 
+  .picker:focus { outline: 0; }
   .picker {
     position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; gap: 14px;
     padding: 24px 14px 14px; background: rgba(0, 0, 0, .55);
@@ -405,13 +525,12 @@
   .p-close { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px; font: 600 22px var(--font-display); color: var(--text); border-radius: 8px; white-space: nowrap; }
   .p-close:hover { color: var(--accent); }
   .p-close :global(svg) { width: 17px; height: 17px; }
+
   .loader-btn { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 4px; font: 600 19px var(--font-display); border-radius: 6px; }
   .loader-btn:hover { background: rgba(255,255,255,.07); }
   .loader-btn .ico { width: 26px; height: 26px; display: grid; place-items: center; }
-  .loader-btn .ico :global(img) { width: 22px; height: 22px; }
-  .p-menu .ico :global(img) { width: 20px; height: 20px; }
-  .tile :global(img) { width: 20px; height: 20px; }
-  .vcard { background-position: center; background-size: cover; }
+  .loader-btn .ico :global(img) { width: 24px; height: 24px; image-rendering: pixelated; }
+  .loader-btn .ico :global(svg) { width: 22px; height: 22px; }
   .loader-btn .chev { width: 10px; height: 10px; color: #bbb; transition: transform .15s; }
   .loader-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
   .p-divider { width: 1px; height: 22px; background: #2a2a2a; margin: 0 10px 0 2px; flex: none; }
@@ -425,6 +544,9 @@
   .p-menu li { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 4px; border-radius: 5px; font: 600 16px var(--font-display); cursor: pointer; color: #bdbdbd; }
   .p-menu li:hover, .p-menu li[aria-selected="true"] { background: #1b1b1b; color: var(--text); }
   .p-menu .ico { width: 24px; height: 24px; display: grid; place-items: center; }
+  .p-menu :global(img) { width: 22px; height: 22px; image-rendering: pixelated; }
+  .p-menu :global(svg) { width: 20px; height: 20px; }
+
   .p-body { flex: 1; min-height: 0; }
   .cards { height: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
   .vcard {
@@ -434,7 +556,6 @@
     color: #fff; min-height: 0; text-align: center;
     transition: transform .15s, box-shadow .15s, filter .18s, opacity .18s;
   }
-  /* card art: themed gradient per major id via inline style below */
   .vcard::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.32)); }
   .vcard:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
   .vcard.side { filter: blur(3px) brightness(.75); opacity: .75; }
@@ -443,6 +564,7 @@
   .vcard .t { position: relative; font: 700 clamp(26px, 14cqw, 52px)/1 var(--font-display); letter-spacing: -.5px; text-transform: uppercase; text-shadow: 0 2px 14px rgba(0,0,0,.45); padding: 0 6px; }
   .vcard.sub .t { font-size: clamp(30px, 19cqw, 62px); }
   .empty-note { height: 100%; display: grid; place-items: center; color: #8a8a8a; font: 500 15px var(--font-display); }
+
   .car { height: 100%; display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1fr) minmax(0, .82fr); gap: clamp(40px, 7%, 76px); position: relative; }
   .car .ghost { visibility: hidden; }
   .car .arrow {
@@ -454,6 +576,7 @@
   .car .arrow :global(svg) { width: 22px; height: 22px; }
   .car .arrow.l { left: calc((100% - 2 * clamp(40px, 7%, 76px)) * .82 / 2.64 + clamp(40px, 7%, 76px) / 2); }
   .car .arrow.r { right: auto; left: calc(100% - ((100% - 2 * clamp(40px, 7%, 76px)) * .82 / 2.64) - clamp(40px, 7%, 76px) / 2); }
+
   .detail { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr); gap: 8px 8px; align-items: stretch; padding: 0 0 0 10px; }
   .detail .vcard { cursor: default; }
   .detail .vcard:hover { transform: none; box-shadow: none; }
@@ -461,11 +584,15 @@
   .d-info p { font: 400 12.5px/1.45 var(--font-display); color: var(--text); }
   .d-addons { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; }
   .d-addons h3 { font: 600 20px var(--font-display); margin-right: 4px; }
-  .tile { position: relative; width: 32px; height: 32px; border-radius: 7px; background: var(--tile); display: grid; place-items: center; font-size: 16px; }
+  .tile { position: relative; width: 32px; height: 32px; border-radius: 7px; background: var(--tile); display: grid; place-items: center; }
+  .tile :global(img) { width: 26px; height: 26px; image-rendering: pixelated; }
+  .tile :global(svg) { width: 24px; height: 24px; color: #e8e8e8; }
   .tile:hover { background: #34373c; }
   .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .tile[aria-pressed="true"]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--on); box-shadow: 0 0 0 2px #0c0c0c; }
   .pick { align-self: flex-start; margin-top: auto; height: 32px; padding: 0 12px; background: var(--accent); color: #fff; border-radius: 6px; font: 700 14px var(--font-display); letter-spacing: .2px; transition: filter .15s; }
   .pick:hover { filter: brightness(1.1); }
+  .pick.done { background: #1f9d55; }
   .d-note { margin-top: 6px; min-height: 14px; font: 500 11px var(--font-display); color: #9a9a9a; }
+  @media (prefers-reduced-motion: reduce) { .vcard, .loader-btn .chev { transition: none; } }
 </style>

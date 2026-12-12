@@ -1,4 +1,4 @@
-//! Settings: get/set, Java detection, log folder, cache clearing.
+//! Settings: get/set/reset, Java detection, log folder, cache clearing.
 
 use crate::events::{self, ConsoleLineKind};
 use crate::http;
@@ -250,6 +250,17 @@ fn open_path(p: &std::path::Path) -> bool {
     {
         std::process::Command::new("explorer").arg(p).spawn().is_ok()
     }
+}
+
+/// Reset settings to the defaults (settings.html "Reset to defaults").
+#[tauri::command]
+pub async fn reset_settings(app: AppHandle) -> Result<Settings, String> {
+    let state = state::State::global();
+    let fresh = Settings::default();
+    *state.settings.write().await = fresh.clone();
+    state::save_settings(&app, &fresh).await?;
+    events::log(&app, ConsoleLineKind::Info, "[Settings] Reset to defaults");
+    Ok(fresh)
 }
 
 #[cfg(test)]

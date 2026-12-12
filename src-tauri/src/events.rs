@@ -54,7 +54,8 @@ struct LineEvent {
     ts: String,
 }
 
-/// Emit a 0..100 progress for the current operation.
+/// Emit a 0..100 progress for the current operation. Also mirrors a
+/// "[PROGRESS] n" line into the console like the mockups show.
 pub fn progress(app: &AppHandle, value: u8, note: &str) {
     let _ = app.emit(
         "console://progress",
@@ -63,6 +64,7 @@ pub fn progress(app: &AppHandle, value: u8, note: &str) {
             note: note.to_string(),
         },
     );
+    log(app, ConsoleLineKind::Info, &format!("[PROGRESS] {value}"));
 }
 
 #[derive(Serialize, Clone)]

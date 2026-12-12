@@ -213,11 +213,11 @@ pub async fn install_version(
     events::log(
         &handle,
         ConsoleLineKind::Info,
-        &format!("[Crest] Checking game files for {version_id}..."),
+        &format!("[Crest Launcher JAR] Checking game files for {version_id}..."),
     );
 
     // 1. manifest
-    events::log(&handle, ConsoleLineKind::Info, "[Crest] Fetching version manifest...");
+    events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher JAR] Fetching version manifest...");
     events::progress(&handle, 2, "");
     let manifest = refresh_manifest(&handle).await?;
     let mv = manifest
@@ -226,10 +226,10 @@ pub async fn install_version(
         .find(|v| v.id == version_id)
         .ok_or_else(|| format!("Version {version_id} not found in the Mojang manifest"))?;
     events::progress(&handle, 5, "");
-    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest] Found: {}", mv.id));
+    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest Launcher JAR] Found: {}", mv.id));
 
     // 2. version detail
-    events::log(&handle, ConsoleLineKind::Info, "[Crest] Fetching version details...");
+    events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher JAR] Fetching version details...");
     events::progress(&handle, 8, "");
     let detail: Value = http::get_json(&mv.url).await?;
 
@@ -245,7 +245,7 @@ pub async fn install_version(
         &handle,
         ConsoleLineKind::Info,
         &format!(
-            "[Crest] Downloading client JAR ({:.1} MB)...",
+            "[Crest Launcher JAR] Downloading client JAR ({:.1} MB)...",
             client_size.unwrap_or(0) as f64 / 1048576.0
         ),
     );
@@ -256,10 +256,10 @@ pub async fn install_version(
         events::progress(&h, p as u8, "");
     })
     .await?;
-    events::log(&handle, ConsoleLineKind::Ok, "[Crest] Client verified successfully");
+    events::log(&handle, ConsoleLineKind::Ok, "[Crest Launcher JAR] Client verified successfully");
 
     // 4. libraries (jars + natives)
-    events::log(&handle, ConsoleLineKind::Info, "[Crest] Checking libraries...");
+    events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher JAR] Checking libraries...");
     events::progress(&handle, 25, "");
     let libs = detail["libraries"].as_array().cloned().unwrap_or_default();
     let n_libs = libs.len().max(1) as u64;
@@ -283,10 +283,10 @@ pub async fn install_version(
         done_libs += 1;
         events::progress(&handle, (25 + done_libs * 20 / n_libs) as u8, "");
     }
-    events::log(&handle, ConsoleLineKind::Ok, "[Crest] Libraries ready");
+    events::log(&handle, ConsoleLineKind::Ok, "[Crest Launcher JAR] Libraries ready");
 
     // 5. asset index + objects (parallel, 16 at a time)
-    events::log(&handle, ConsoleLineKind::Info, "[Crest] Checking assets...");
+    events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher JAR] Checking assets...");
     events::progress(&handle, 50, "");
     let asset_id = detail["assetIndex"]["id"].as_str().unwrap_or("legacy").to_string();
     let asset_url = detail["assetIndex"]["url"].as_str().unwrap_or_default().to_string();
@@ -319,7 +319,7 @@ pub async fn install_version(
                 let url = format!("https://resources.download.minecraft.net/{}/{}", &hash[..2], hash);
                 let dest = paths::asset_object_path(&handle, &hash);
                 if let Err(e) = http::download_file(&url, &dest, Some(&hash), Some(size), &|_d, _t| {}).await {
-                    events::log(&handle, ConsoleLineKind::Warn, &format!("[Crest] Asset {name} failed: {e}"));
+                    events::log(&handle, ConsoleLineKind::Warn, &format!("[Crest Launcher JAR] Asset {name} failed: {e}"));
                 }
             }
         })
@@ -331,7 +331,7 @@ pub async fn install_version(
             events::progress(&handle, (50 + done_assets * 30 / n_assets) as u8, "");
         }
     }
-    events::log(&handle, ConsoleLineKind::Ok, "[Crest] Assets download complete");
+    events::log(&handle, ConsoleLineKind::Ok, "[Crest Launcher JAR] Assets download complete");
 
     // 6. persist version.json + .installed marker
     tokio::fs::write(
@@ -346,7 +346,7 @@ pub async fn install_version(
 
     events::progress(&handle, 100, "");
     events::state(&handle, "ready");
-    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest] {version_id} installed"));
+    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest Launcher JAR] {version_id} installed"));
     Ok(serde_json::json!({ "installed": version_id }))
 }
 
@@ -356,7 +356,7 @@ pub async fn delete_instance(app: AppHandle, version_id: String) -> Result<bool,
     let dir = paths::instance_dir(&app, &version_id);
     if dir.exists() {
         tokio::fs::remove_dir_all(dir).await.map_err(|e| e.to_string())?;
-        events::log(&app, ConsoleLineKind::Warn, &format!("[Crest] Deleted instance {version_id}"));
+        events::log(&app, ConsoleLineKind::Warn, &format!("[Crest Launcher JAR] Deleted instance {version_id}"));
         Ok(true)
     } else {
         Ok(false)

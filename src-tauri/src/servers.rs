@@ -27,9 +27,16 @@ pub async fn recent_servers(_app: AppHandle) -> Result<Vec<RecentServer>, String
     Ok(state.recent_servers.read().await.clone())
 }
 
-/// Remember a server the player joined.
+/// Remember a server the player joined. `players` ("50/200") and `tags`
+/// (mode line) are stored so the home-page recents panel can show them.
 #[tauri::command]
-pub async fn add_recent_server(app: AppHandle, name: String, address: String) -> Result<bool, String> {
+pub async fn add_recent_server(
+    app: AppHandle,
+    name: String,
+    address: String,
+    players: Option<String>,
+    tags: Option<String>,
+) -> Result<bool, String> {
     let state = state::State::global();
     let mut list = state.recent_servers.write().await;
     list.retain(|s| s.address != address);
@@ -38,8 +45,8 @@ pub async fn add_recent_server(app: AppHandle, name: String, address: String) ->
         RecentServer {
             name,
             address,
-            tags: String::new(),
-            players: String::new(),
+            tags: tags.unwrap_or_default(),
+            players: players.unwrap_or_default(),
             last_used: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
         },
     );

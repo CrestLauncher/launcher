@@ -132,13 +132,13 @@ pub async fn kill_game() -> Result<bool, String> {
 pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_json::Value, String> {
     let handle = app.clone();
     events::state(&handle, "working");
-    events::log(&handle, ConsoleLineKind::Info, &format!("[Crest] Preparing to launch {version_id}..."));
+    events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher JAR] Preparing to launch {version_id}..."));
 
     // If the version is not installed yet, install it first.
     let inst_dir = paths::instance_dir(&handle, &version_id);
     let marker = inst_dir.join(".installed");
     if !marker.exists() {
-        events::log(&handle, ConsoleLineKind::Info, &format!("[Crest] {version_id} is not installed yet — installing first. This can take a while."));
+        events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher JAR] {version_id} is not installed yet — installing first. This can take a while."));
         crate::versions::install_version(handle.clone(), version_id.clone()).await?;
     }
 
@@ -160,7 +160,7 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
     let java = find_java(&settings)?;
     let major = java_major(&java);
     if let Some(m) = major {
-        events::log(&handle, ConsoleLineKind::Info, &format!("[Crest] Java {m} detected."));
+        events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher JAR] Java {m} detected."));
     }
 
     // ---- version detail ----
@@ -304,7 +304,7 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
         .stderr(std::process::Stdio::piped())
         .current_dir(&game_dir);
 
-    events::log(&handle, ConsoleLineKind::Info, &format!("[Crest] Launching Minecraft {version_id}..."));
+    events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher JAR] Launching Minecraft {version_id}..."));
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Failed to start java: {e}\nTried: {java}"))?;
@@ -321,7 +321,8 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
         while let Ok(Some(line)) = out.next_line().await {
             let l = line.trim();
             if l.is_empty() { continue; }
-            events::log(&h2, ConsoleLineKind::Game, l);
+            // Game output is prefixed like the mockup console ([GAME] …).
+            events::log(&h2, ConsoleLineKind::Game, &format!("[GAME] {l}"));
             // Some game builds print "[PROGRESS] n" lines; forward them.
             if let Some(p) = l.strip_prefix("[PROGRESS] ").and_then(|s| s.trim().parse::<u8>().ok()) {
                 events::progress(&h2, p, "");
@@ -363,7 +364,7 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
                 Ok(Some(status)) => {
                     let lock = GAME.get_or_init(|| Mutex::new(None));
                     *lock.lock().await = None;
-                    events::log(&h4, ConsoleLineKind::Ok, &format!("[Crest] {v4} exited (code {status})."));
+                    events::log(&h4, ConsoleLineKind::Ok, &format!("[Crest Launcher JAR] {v4} exited (code {status})."));
                     events::state(&h4, "ready");
                     events::progress(&h4, 0, "");
                     return;
@@ -372,7 +373,7 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
                 Err(e) => {
                     let lock = GAME.get_or_init(|| Mutex::new(None));
                     *lock.lock().await = None;
-                    events::log(&h4, ConsoleLineKind::Error, &format!("[Crest] Game process error: {e}"));
+                    events::log(&h4, ConsoleLineKind::Error, &format!("[Crest Launcher JAR] Game process error: {e}"));
                     events::state(&h4, "error");
                     return;
                 }
@@ -383,7 +384,7 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
 
     events::progress(&handle, 100, "");
     events::state(&handle, "running");
-    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest] Game launched successfully (pid {pid:?})"));
+    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest Launcher JAR] Game launched successfully (pid {pid:?})"));
     Ok(serde_json::json!({ "launched": version_id, "pid": pid }))
 }
 

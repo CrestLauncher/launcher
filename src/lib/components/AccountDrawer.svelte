@@ -11,6 +11,9 @@
   let msg = $state("");
   let msgInfo = $state(false);
   let sureTimers = {}; // account id -> timeout
+  let sureId = $state(null); // account currently asking "Sure?"
+  let drawerEl = $state(null);
+  let userBtnEl = $state(null);
 
   // Microsoft device-code login state
   let ms = $state({ handle: null, userCode: "", uri: "", status: "idle", error: "" });
@@ -89,24 +92,25 @@
     }
   }
 
-  function del(id, ev) {
-    const btn = ev.currentTarget;
-    if (!btn.classList.contains("sure")) {
-      btn.classList.add("sure");
-      btn.textContent = "Sure?";
-      sureTimers[id] = setTimeout(() => {
-        if (btn.isConnected) {
-          btn.classList.remove("sure");
-          btn.textContent = "Delete";
-        }
-      }, 2500);
+  // Two-step delete: first click asks "Sure?", second click (within 2.5s) deletes.
+  // After deleting the active account the chip falls back to Guest
+  // (account.html: paintUser shows Guest when nothing is selected).
+  function del(id) {
+    if (sureId !== id) {
+      sureId = id;
+      clearTimeout(sureTimers[id]);
+      sureTimers[id] = setTimeout(() => (sureId = null), 2500);
       return;
     }
+    sureId = null;
     clearTimeout(sureTimers[id]);
     api
       .deleteAccount(id)
-      .then(() => refreshAccounts())
-      .then(() => toast("Account deleted", "info"))
+      .then(async () => {
+        if ($activeAccountId === id) activeAccountId.set(null);
+        await refreshAccounts();
+        toast("Account deleted", "info");
+      })
       .catch((e) => toast(e?.message || String(e), "error"));
   }
 
@@ -115,18 +119,38 @@
     dispatch("close");
   }
 
+  // Reference focus handling: drawer gets focus on open, the chip regains it
+  // on close; Escape closes.
   $effect(() => {
+    requestAnimationFrame(() => drawerEl?.focus({ preventScroll: true }));
+    userBtnEl = document.getElementById("user-btn");
     const off = (e) => e.key === "Escape" && close();
     window.addEventListener("keydown", off);
-    return () => window.removeEventListener("keydown", off);
+    return () => {
+      window.removeEventListener("keydown", off);
+      userBtnEl?.focus({ preventScroll: true });
+    };
   });
+
+  // account.html fmt(): d/m/yyyy h:mm<AM|PM> with the meridiem in <small>.
+  function fmt(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return iso;
+    const p = (n) => String(n).padStart(2, "0");
+    let h = d.getHours();
+    const ap = h >= 12 ? "PM" : "AM";
+    h = h % 12 || 12;
+    return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${h}:${p(d.getMinutes())}<small>${ap}</small>`;
+  }
 </script>
 
 <div class="drawer-root" role="presentation" onmousedown={(e) => e.target === e.currentTarget && close()}>
-  <div class="drawer" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="d-title">
+  <div class="drawer" bind:this={drawerEl} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="d-title">
     <div class="d-head">
       <h2 id="d-title">Accounts List</h2>
-      <button class="d-close" onclick={close}><Icon name="X" />Close</button>
+      <button class="d-close" onclick={close}>
+        <Icon name="X" />Close
+      </button>
     </div>
 
     <div class="d-list">
@@ -139,21 +163,23 @@
             {#if a.skinUrl}
               <img src={a.skinUrl} alt="" />
             {:else}
-              <img src="/img/icon.png" alt="" style="height:96px;border-radius:8px" />
+              <img src="/assets/avatars/pixel.png" alt="" />
             {/if}
           </div>
           <div class="info">
             <div class="nm" title={a.name}>{a.name}</div>
             <div class="kind">{a.kind}</div>
-            <div class="when">Created: {a.created}</div>
-            <div class="when">Last Used: {a.used}</div>
+            <div class="when">Created: {@html fmt(a.created)}</div>
+            <div class="when">Last Used: {@html fmt(a.used)}</div>
             <div class="btns">
               <button
                 class="sel"
                 aria-pressed={a.id === $activeAccountId}
                 onclick={() => select(a.id)}
-              >{a.id === $activeAccountId ? "Selected" : "Select"}</button>
-              <button class="del" onclick={(e) => del(a.id, e)}>Delete</button>
+                >{a.id === $activeAccountId ? "Selected" : "Select"}</button>
+              <button class="del" class:sure={sureId === a.id} onclick={() => del(a.id)}>
+                {sureId === a.id ? "Sure?" : "Delete"}
+              </button>
             </div>
           </div>
         </article>
@@ -208,13 +234,14 @@
     background: #060606; box-shadow: -14px 0 40px rgba(0,0,0,.6);
     animation: slide-in .18s ease-out;
   }
-  @keyframes slide-in { from { transform: translateX(24px); opacity: 0; } }
+  @keyframes slide-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
   .drawer:focus { outline: 0; }
   .d-head { display: flex; align-items: center; justify-content: space-between; min-height: 52px; }
   .d-head h2 { font: 600 27px var(--font-ui); letter-spacing: -.2px; }
-  .d-close { display: flex; align-items: center; gap: 6px; font: 600 16px var(--font-ui); color: #a7a7a7; }
-  .d-close:hover { color: var(--text); }
-  .d-close :global(svg) { width: 17px; height: 17px; }
+  .d-close { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; background: var(--card2); border-radius: 8px; font: 600 19px var(--font-ui); }
+  .d-close:hover { background: #1a1a1a; }
+  .d-close :global(svg) { width: 16px; height: 16px; }
 
   .d-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 8px; scrollbar-width: thin; scrollbar-color: #303030 transparent; }
   .acct { flex: none; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; background: var(--card2); border-radius: 8px; padding: 6px 8px 8px 6px; min-height: 142px; }
@@ -224,14 +251,14 @@
   .acct .nm { font: 600 20px/1.25 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .acct .kind { font: 500 14px/1.45 var(--font-ui); }
   .acct .when { font: 500 13px/1.5 var(--font-ui); color: var(--text); }
+  .acct .when :global(small) { font-size: 9px; }
   .acct .btns { margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding-top: 6px; }
   .acct .btns button { height: 22px; padding: 0 9px; border-radius: 4px; font: 600 12px var(--font-ui); color: var(--text); background: var(--btn); }
   .acct .btns .sel:hover { background: #2a2a2a; }
   .acct .btns .sel[aria-pressed="true"] { font-weight: 500; background: var(--ok-dim); color: #d9d9d9; cursor: default; }
   .acct .btns .del { background: var(--danger); padding: 0 14px; font-size: 13px; }
   .acct .btns .del:hover { filter: brightness(1.12); }
-  /* .sure is toggled at runtime via classList in del(); :global keeps the selector alive. */
-  .acct .btns .del:global(.sure) { background: #8f2d2a; box-shadow: 0 0 0 2px var(--danger); }
+  .acct .btns .del.sure { background: #8f2d2a; box-shadow: 0 0 0 2px var(--danger); }
   .d-empty { padding: 30px 8px; text-align: center; color: var(--text-mute); font: 500 14px var(--font-ui); }
 
   .d-add { display: flex; flex-direction: column; gap: 8px; }

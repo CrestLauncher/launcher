@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
-  import { recent, toast, patchSettings, page } from "../stores.js";
+  import { recent, toast, patchSettings } from "../stores.js";
 
   // ---------- mode menu ----------
   const MODES = ["Cracked", "No Cracked", "All"];
@@ -65,15 +65,25 @@
   const top = $derived(results.slice(0, 2));
   const rest = $derived(results.slice(2));
 
+  // Card meta: two lines like server.html (name, description). Use the
+  // MOTD as the description; fall back to version, then players · latency.
+  const descOf = (r) =>
+    r.motd || r.version || (r.players ? `${r.players} · ${r.latencyMs ? r.latencyMs + "ms" : ""}` : "");
+
   // Ping display helpers
   const latency = (r) => (r.latencyMs ? `${r.latencyMs}ms` : "—");
   const players = (r) => r.players || "—";
 
-  // Join a server: remember it in recents, toast, (a real launcher would
-  // pass --server to the game).
+  // Join a server: remember it in recents (with live players/latency info),
+  // toast, and let the game connect from there.
   async function join(r) {
     try {
-      await api.addRecentServer(r.address.split(":")[0], r.address);
+      await api.addRecentServer(
+        r.address.split(":")[0],
+        r.address,
+        r.players || "",
+        `${r.online ? "Online" : "Offline"}${r.latencyMs ? " • " + r.latencyMs + "ms" : ""}`
+      );
       toast(`Joining ${r.address}… launch the game to connect.`, "ok");
       recent.set(await api.recentServers());
     } catch (e) {
@@ -113,11 +123,11 @@
 
   <div class="pager">
     <button disabled={pageNum === 1} onclick={() => (pageNum = Math.max(1, pageNum - 1))} aria-label="Previous page">
-      <Icon name="Newer" />
+      <Icon name="Previouspage" />
     </button>
     <span>Page {pageNum}</span>
     <button onclick={() => (pageNum += 1)} aria-label="Next page">
-      <Icon name="Older" />
+      <Icon name="Nextpage" />
     </button>
   </div>
 
@@ -130,15 +140,14 @@
       {#if top.length}
         <div class="top">
           {#each top as r, i (r.address)}
-            <button class="server" onclick={() => join(r)}>
+            <button class="server" onclick={() => join(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{i === 0 ? "#1" : "#2"} Played Server</div>
               <div class="banner">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</div>
               <div class="row">
                 <span class="logo">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</span>
                 <span class="meta">
                   <span>{r.address.split(":")[0]}</span>
-                  <span>{r.motd || r.version || ""}</span>
-                  <span>{players(r)} · {latency(r)}</span>
+                  <span>{descOf(r)}</span>
                 </span>
               </div>
             </button>
@@ -148,15 +157,14 @@
       {#if rest.length}
         <div class="rest">
           {#each rest as r (r.address)}
-            <button class="server" onclick={() => join(r)}>
+            <button class="server" onclick={() => join(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank"></div>
               <div class="banner">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</div>
               <div class="row">
                 <span class="logo">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</span>
                 <span class="meta">
                   <span>{r.address.split(":")[0]}</span>
-                  <span>{r.motd || r.version || ""}</span>
-                  <span>{players(r)} · {latency(r)}</span>
+                  <span>{descOf(r)}</span>
                 </span>
               </div>
             </button>
