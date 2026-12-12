@@ -11,6 +11,20 @@ use serde_json::json;
 use tauri::AppHandle;
 
 pub const MS_CLIENT_ID: &str = "00000000-0000-0000-0000-000000000000"; // placeholder; user must supply their Azure app id
+/// Require a signed-in Microsoft account that owns Minecraft before offline
+/// accounts (and Guest) can be used. Set to `false` to undo.
+pub const REQUIRE_MS_FOR_OFFLINE: bool = true;
+const NEEDS_MS: &str = "Sign in with a Microsoft account that owns Minecraft first.";
+
+/// "Authenticated" is what sign-in saves; "Microsoft" is accepted too.
+pub fn is_microsoft(a: &Account) -> bool {
+    a.kind == "Authenticated" || a.kind == "Microsoft"
+}
+
+pub fn offline_allowed(accounts: &[Account]) -> bool {
+    !REQUIRE_MS_FOR_OFFLINE || accounts.iter().any(is_microsoft)
+}
+
 pub const MS_DEVICE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
 
 /// What the UI renders for an account row.
@@ -56,6 +70,9 @@ pub async fn add_offline(app: AppHandle, name: String) -> Result<AccountView, St
     }
     let state = state::State::global();
     let mut list = state.accounts.write().await;
+    if !offline_allowed(&list) {
+        return Err(NEEDS_MS.into());
+    }
     if list.iter().any(|a| a.name.eq_ignore_ascii_case(n)) {
         return Err("That username is already in the list.".into());
     }
@@ -99,16 +116,17 @@ pub async fn select_account(app: AppHandle, id: u32) -> Result<bool, String> {
     let state = state::State::global();
     let mut list = state.accounts.write().await;
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
-    let mut found = false;
-    for a in list.iter_mut() {
-        if a.id == id {
-            a.used = now.clone();
-            found = true;
+    // The selected account is kept at the front of the list; launch uses it.
+    let found = match list.iter().position(|a| a.id == id) {
+        Some(i) => {
+            let mut a = list.remove(i);
+            a.used = now;
+            list.insert(0, a);
+            state::save_accounts(&app, &list).await?;
+            true
         }
-    }
-    if found {
-        state::save_accounts(&app, &list).await?;
-    }
+        None => false,
+    };
     Ok(found)
 }
 
@@ -199,42 +217,17 @@ pub async fn poll_microsoft(app: AppHandle, handle: String) -> Result<serde_json
     let refresh = v["refresh_token"].as_str().unwrap_or_default().to_string();
     let expires_in = v["expires_in"].as_i64().unwrap_or(3600);
 
-    // Xbox Live: user token
-    let xbl = http::post_json(
-        "https://user.auth.xboxlive.com/user/auth",
-        &json!({
-            "Properties": { "AuthMethod": "RPS", "SiteName": "user.auth.xboxlive.com", "RpsTicket": format!("d={ms_token}") },
-            "RelyingParty": "http://auth.xboxlive.com",
-            "TokenType": "JWT"
-        }),
-    )
-    .await?;
-    let xbl_token = xbl["Token"].as_str().unwrap_or_default().to_string();
+    let (mc_token, profile) = match minecraft_login(&ms_token).await {
+        Ok(r) => r,
+        Err(e) => {
+            if let Some(l) = state.ms_logins.write().await.get_mut(&handle) {
+                l.status = "error".into();
+                l.error = Some(e.clone());
+            }
+            return Ok(json!({ "status": "error", "error": e }));
+        }
+    };
 
-    // XSTS
-    let xsts = http::post_json(
-        "https://xsts.auth.xboxlive.com/xsts/authorize",
-        &json!({
-            "Properties": { "SandboxId": "RETAIL", "UserTokens": [xbl_token] },
-            "RelyingParty": "rp://api.minecraftservices.com/",
-            "TokenType": "JWT"
-        }),
-    )
-    .await?;
-    let xsts_token = xsts["Token"].as_str().unwrap_or_default().to_string();
-    let uhs = xsts["DisplayClaims"]["xui"][0]["uhs"].as_str().unwrap_or_default().to_string();
-
-    // Minecraft loginermeta
-    let mc = http::post_json(
-        "https://api.minecraftservices.com/authentication/login_with_xbox",
-        &json!({ "identityToken": format!("XBL3.0 x={uhs};{xsts_token}") }),
-    )
-    .await?;
-    let mc_token = mc["access_token"].as_str().unwrap_or_default().to_string();
-
-    // Profile
-    let profile_url = "https://api.minecraftservices.com/minecraft/profile";
-    let profile = http::get_json_auth(profile_url, &mc_token).await?;
     let name = profile["name"].as_str().unwrap_or("Player").to_string();
     let mc_uuid = profile["id"].as_str().unwrap_or_default().to_string();
     let skin = profile["skins"]
@@ -270,6 +263,50 @@ pub async fn poll_microsoft(app: AppHandle, handle: String) -> Result<serde_json
     }
     events::log(&app, ConsoleLineKind::Ok, &format!("[Accounts] Microsoft sign-in complete: welcome {}!", view.name));
     Ok(json!({ "status": "done", "account": view }))
+}
+
+/// Microsoft token -> Xbox Live -> XSTS -> Minecraft token and profile.
+async fn minecraft_login(ms_token: &str) -> Result<(String, serde_json::Value), String> {
+    // Xbox Live: user token
+    let xbl = http::post_json(
+        "https://user.auth.xboxlive.com/user/auth",
+        &json!({
+            "Properties": { "AuthMethod": "RPS", "SiteName": "user.auth.xboxlive.com", "RpsTicket": format!("d={ms_token}") },
+            "RelyingParty": "http://auth.xboxlive.com",
+            "TokenType": "JWT"
+        }),
+    )
+    .await?;
+    let xbl_token = xbl["Token"].as_str().unwrap_or_default().to_string();
+
+    // XSTS
+    let xsts = http::post_json(
+        "https://xsts.auth.xboxlive.com/xsts/authorize",
+        &json!({
+            "Properties": { "SandboxId": "RETAIL", "UserTokens": [xbl_token] },
+            "RelyingParty": "rp://api.minecraftservices.com/",
+            "TokenType": "JWT"
+        }),
+    )
+    .await?;
+    let xsts_token = xsts["Token"].as_str().unwrap_or_default().to_string();
+    let uhs = xsts["DisplayClaims"]["xui"][0]["uhs"].as_str().unwrap_or_default().to_string();
+
+    // Minecraft loginermeta
+    let mc = http::post_json(
+        "https://api.minecraftservices.com/authentication/login_with_xbox",
+        &json!({ "identityToken": format!("XBL3.0 x={uhs};{xsts_token}") }),
+    )
+    .await?;
+    let mc_token = mc["access_token"].as_str().unwrap_or_default().to_string();
+
+    // Profile (fails if the account does not own Minecraft)
+    let profile_url = "https://api.minecraftservices.com/minecraft/profile";
+    let profile = http::get_json_auth(profile_url, &mc_token).await?;
+    if profile["id"].as_str().map_or(true, str::is_empty) {
+        return Err("This account has no Minecraft: Java Edition profile.".into());
+    }
+    Ok((mc_token, profile))
 }
 
 /// Abort a pending login.

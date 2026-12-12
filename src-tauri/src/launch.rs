@@ -146,10 +146,13 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
 
     // ---- account ----
     let accounts = state::State::global().accounts.read().await.clone();
-    let selected = accounts.iter().find(|a| a.kind != "__deleted__" && a.id != 0)
-        .and_then(|_| accounts.iter().max_by_key(|a| a.id)); // last selected
+    let selected = accounts.first(); // select_account keeps it at the front
+    let is_ms = selected.map_or(false, crate::accounts::is_microsoft);
+    if !is_ms && !crate::accounts::offline_allowed(&accounts) {
+        return Err("Sign in with a Microsoft account that owns Minecraft first.".into());
+    }
     let (username, uuid, access_token) = match selected {
-        Some(a) if a.kind == "Microsoft" => {
+        Some(a) if is_ms => {
             (a.name.clone(), a.uuid.clone(), a.ms_access_token.clone().unwrap_or_default())
         }
         Some(a) => (a.name.clone(), a.uuid.clone(), "0".to_string()),
