@@ -142,9 +142,9 @@
       { id: "fabric", name: "Fabric", img: "/assets/addons/fabric.png" },
     ],
     Vanilla: [
-      { id: "vanilla", name: "Vanilla", img: "/assets/addons/grass.png" },
-      { id: "fabric", name: "Fabric", img: "/assets/addons/fabric_off.png" },
-      { id: "forge", name: "Forge", svg: "Anvil" },
+      { id: "vanilla", name: "Vanilla", img: "/assets/addons/vanilla.png" },
+      { id: "fabric", name: "Fabric", img: "/assets/addons/fabric.png" },
+      { id: "forge", name: "Forge", img: "/assets/addons/forge-anvil.svg" },
       { id: "neoforge", name: "NeoForge", img: "/assets/addons/neo.png" },
     ],
   };
@@ -152,10 +152,10 @@
   const addonList = $derived(ADDONS[loader?.name || "Crest"] || ADDONS.Crest);
   const defaultAddonOf = (l) => DEFAULT_ADDON[l?.name || "Crest"] || "fabric";
 
-  // Loader icons: Crest = moon (inline svg), Vanilla = grass image.
+  // Loader icons: Crest = moon (inline svg), Vanilla = stone (vanilla.png).
   const loaderIcon = (name) =>
     name === "Vanilla"
-      ? `<img src="/assets/addons/grass.png" alt="">`
+      ? `<img src="/assets/addons/vanilla.png" alt="">`
       : `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 2.3A10.2 10.2 0 1 0 21.7 16 8.3 8.3 0 0 1 15.5 2.3Z"/></svg>`;
 
   // ---------- version art (convention registry — see lib/versionArt.js) ----------
@@ -766,11 +766,22 @@ aria-expanded={menu}
   .d-addons { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; }
   .d-addons h3 { font: 600 20px var(--font-display); margin-right: 4px; }
   .tile { position: relative; width: 32px; height: 32px; border-radius: 7px; background: var(--tile); display: grid; place-items: center; }
+  .tile :global(img), .tile :global(svg) { filter: grayscale(1) brightness(.65); opacity: .55; transition: filter .15s, opacity .15s; }
   .tile :global(img) { width: 26px; height: 26px; image-rendering: pixelated; }
   .tile :global(svg) { width: 24px; height: 24px; color: #e8e8e8; }
+  .tile[aria-pressed="true"] :global(img),
+  .tile[aria-pressed="true"] :global(svg) { filter: none; opacity: 1; }
   .tile:hover { background: #34373c; }
   .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .tile[aria-pressed="true"]::after { content: ""; position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--on); box-shadow: 0 0 0 2px #0c0c0c; }
+  .tile[aria-pressed="true"]::after {
+    content: "✓";
+    position: absolute; top: -4px; right: -4px; z-index: 1;
+    width: 14px; height: 14px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: var(--on); color: #06140a;
+    font: 700 10px/1 var(--font-ui);
+    box-shadow: 0 0 0 2px #0c0c0c;
+  }
   .pick { align-self: flex-start; margin-top: auto; height: 32px; padding: 0 12px; background: var(--accent); color: #fff; border-radius: 6px; font: 700 14px var(--font-display); letter-spacing: .2px; transition: filter .15s; }
   .pick:hover { filter: brightness(1.1); }
   .pick.done { background: #1f9d55; }

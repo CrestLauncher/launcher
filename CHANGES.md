@@ -42,6 +42,15 @@
     Oversized 1920×1080 art was downscaled to the reference **700×394**
     (9.3 MB → 1.4 MB) so WebKitGTK stops dropping tiles (black cards) while
     images load or the carousel scrolls.
+- Text and image selection/dragging is disabled globally. Text fields keep
+  normal selection so search still works.
+- Addon (mod loader) tiles match the reference selection behaviour:
+  - unselected icons are grayscale/dimmed, the selected one returns to full
+    colour;
+  - the selected badge is now a **check mark inside the green circle**
+    instead of an empty circle;
+  - Vanilla uses the stone icon as `vanilla.png` in both the loader picker
+    and the addon row, and Forge uses the shipped `forge-anvil.svg`.
 
 ## Shell (all pages)
 - Brand logo is now the reference 40x40 crescent path (inline SVG).
