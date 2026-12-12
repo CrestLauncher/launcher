@@ -2,6 +2,36 @@
 
 ## This revision
 
+- Performance pass for opening UI (pages, picker, settings, drawer):
+  the stutter/black flashes came from full-screen `backdrop-filter` blur,
+  animating `filter: blur()` on carousel cards, the layout-animating hero
+  `flex-basis` transition, and stacked transform/fade entrance animations
+  on pages/panels/images. Entrances are now short opacity fades, overlays
+  use solid scrims, carousel card `filter` is no longer transitioned, and
+  the hero size change is instant instead of layout-animated.
+- Settings close button: hover rotation removed; hover is now a soft red
+  (`--danger-soft` background) instead of grey.
+- Window sizing: minimum stays 1180×700, maximum is now 1920×1200. The
+  webview zoom scales with the window relative to the 1280×800 design
+  baseline, clamped to 0.9×–1.3× in 0.05 steps, so the UI stays readable
+  at small sizes and stops growing at large ones.
+- External links: every http(s) anchor — GitHub buttons, footer links,
+  linkified bare URLs in news/changelog text, and the Microsoft sign-in
+  URI — opens in the user's default browser via the opener plugin and
+  never navigates the webview.
+- Changelog fetching: the backend now actually consumes the GitHub
+  releases feed it was already requesting. The newest non-draft release
+  is mapped to the existing changelog viewer (tag/name title, formatted
+  publish date, escaped markdown lines with links), cached, and pushed
+  to the UI over `news://updated`. Offline/failure falls back to the
+  built-in changelog entry.
+- Browser chrome is suppressed in the webview:
+  - The native right-click menu (Reload, Inspect, etc.) is disabled globally.
+  - Built-in devtools shortcuts are blocked in the frontend and denied in
+    capabilities (`core:webview:deny-internal-toggle-devtools`).
+  - DevTools only toggles with **F12** when the launcher is started with
+    `--dev` (or via `tauri dev`); the backend command refuses otherwise.
+    The old debug auto-open / `CREST_DEVTOOLS` behavior is gone.
 - Animation pass:
   - Version picker screens ease between majors/subs/detail; centre cards
     scale in while side cards shrink, blur and dim, and incoming cards fade.

@@ -48,18 +48,20 @@ img {
   display: block;
   -webkit-user-drag: none;
   user-select: none;
-  animation: img-in .22s ease-out backwards;
 }
 input, textarea { -webkit-user-select: text; user-select: text; }
 
 /* ---------------- Motion + loading primitives ---------------- */
+/* Keep entrance motion opacity-only. Transform/filter animations on whole
+   pages, panels, and images forced expensive repaints (and black flashes)
+   in WebKitGTK whenever a page, picker, modal, or drawer opened. */
 @keyframes page-in {
-  from { opacity: 0; transform: translateY(7px); }
-  to   { opacity: 1; transform: none; }
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 @keyframes panel-in {
-  from { opacity: 0; transform: translateY(5px); }
-  to   { opacity: 1; transform: none; }
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 @keyframes img-in {
   from { opacity: 0; }
@@ -74,8 +76,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   to   { opacity: 1; transform: none; }
 }
 @keyframes list-in {
-  from { opacity: 0; transform: translateY(6px); }
-  to   { opacity: 1; transform: none; }
+  from { opacity: 0; }
+  to   { opacity: 1; }
 }
 @keyframes pop-in {
   0%   { transform: scale(.4); opacity: 0; }
@@ -86,16 +88,16 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   100% { transform: translateX(100%); }
 }
 @keyframes launch-busy {
-  0%, 100% { box-shadow: 0 6px 24px rgba(0,0,0,.45), 0 0 0 0 rgba(249,149,1,.28); }
-  50%      { box-shadow: 0 6px 24px rgba(0,0,0,.45), 0 0 0 7px rgba(249,149,1,0); }
+  0%, 100% { filter: brightness(1); }
+  50%      { filter: brightness(1.07); }
 }
 
 /* Page swaps: each page child (and both columns on skins/mods) eases in. */
-.content > * { animation: page-in .26s cubic-bezier(.2,.8,.2,1) both; }
+.content > * { animation: page-in .18s ease-out backwards; }
 .content.transparent > :nth-child(2) { animation-delay: .035s; }
-.console { animation: page-in .26s cubic-bezier(.2,.8,.2,1) both; }
-.panel { animation: panel-in .3s ease-out both; }
-.list-in { animation: list-in .3s ease-out backwards; }
+.console { animation: page-in .18s ease-out backwards; }
+.panel { animation: panel-in .18s ease-out backwards; }
+.list-in { animation: list-in .24s ease-out backwards; }
 .pop-in { animation: pop-in .18s ease-out backwards; }
 
 /* :where keeps this at zero specificity so page-local button transitions

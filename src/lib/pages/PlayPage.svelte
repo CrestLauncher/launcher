@@ -1,6 +1,6 @@
 <script>
   import { onMount } from "svelte";
-  import { fade, fly } from "svelte/transition";
+  import { fade } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
   import {
@@ -300,6 +300,18 @@
   // Changelog: the note line (from the backend) renders before the list.
   const changelogNote = $derived(changelog?.body?.find((b) => b.startsWith("Not an official")) || "");
   const changelogItems = $derived((changelog?.body || []).filter((b) => !b.startsWith("Not an official")));
+
+  // Plain-text news/changelog lines may contain bare URLs. Escape the text,
+  // then wrap http(s) URLs in anchors (App.svelte routes them to the
+  // system browser). Already-HTML changelog items are left as-is.
+  const escapeHtml = (s) =>
+    String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const linkifyText = (text) =>
+    escapeHtml(text).replace(/(https?:\/\/[^\s<]+)/g, (url) => {
+      const clean = url.replace(/[.,;:!?]+$/, "");
+      const trailing = url.slice(clean.length);
+      return `<a href="${clean}" target="_blank" rel="noreferrer">${clean}</a>${trailing}`;
+    });
 </script>
 
 <div class="playpage">
@@ -391,7 +403,7 @@ aria-expanded={menu}
 
       <div class="p-body">
         {#key view}
-          <div class="p-screen" in:fly={{ y: reduceMotion ? 0 : 8, duration: reduceMotion ? 0 : 200 }}>
+          <div class="p-screen" in:fade={{ duration: reduceMotion ? 0 : 120 }}>
         {#if view === "majors"}
           {#if loading}
             <div class="car sk-car" role="status" aria-label="Loading versions">
@@ -421,7 +433,6 @@ aria-expanded={menu}
                   <button
                     class="vcard {i === majorFocusSafe ? 'mid' : 'side'}"
                     data-focus={i}
-                    in:fade={{ duration: reduceMotion ? 0 : 150 }}
                     onclick={() => (i === majorFocusSafe ? openMajor(m) : (majorFocus = i))}
                   >
                     <img class="art" src={artFor(m.id)} alt="" draggable="false" decoding="async" onerror={onArtError} />
@@ -455,7 +466,6 @@ aria-expanded={menu}
                   <button
                     class="vcard sub {i === focus ? 'mid' : 'side'}"
                     data-focus={i}
-                    in:fade={{ duration: reduceMotion ? 0 : 150 }}
                     onclick={() => (i === focus ? pickSub(major.subs[i].v) : (focus = i))}
                   >
                     <img class="art" src={subArtFor(major.subs[i].v, major.id)} data-fallback={familyArt(major.id)} alt="" draggable="false" decoding="async" onerror={onArtError} />
@@ -541,7 +551,7 @@ aria-expanded={menu}
         </div>
         <h3 class="entry-title">{newsEntry.title}</h3>
         <div class="body">
-          {#each newsEntry.body as p (p)}<p>{p}</p>{/each}
+          {#each newsEntry.body as p (p)}<p>{@html linkifyText(p)}</p>{/each}
         </div>
       {:else}
         <div class="sk-lines" aria-hidden="true">
@@ -569,7 +579,7 @@ aria-expanded={menu}
           </div>
         </div>
         <h3 class="entry-title">{changelog.title}</h3>
-        {#if changelogNote}<div class="note">{changelogNote}</div>{/if}
+        {#if changelogNote}<div class="note">{@html linkifyText(changelogNote)}</div>{/if}
         <ul class="changes">
           {#each changelogItems as li (li)}
             <li>{@html li}</li>
@@ -622,7 +632,6 @@ aria-expanded={menu}
     position: relative; flex: 0 0 38%; min-height: 200px;
     border-radius: var(--r-panel); overflow: hidden;
     background: #02060f url("/img/hero.jpg") center 70% / cover no-repeat;
-    transition: flex-basis .3s cubic-bezier(.2,.8,.2,1);
   }
   .playpage .columns {
     flex: 1; min-height: 0;
@@ -675,11 +684,11 @@ aria-expanded={menu}
   .picker {
     position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; gap: 14px;
     padding: 24px 14px 14px; background: rgba(0, 0, 0, .55);
-    animation: picker-in .2s ease-out both;
+    animation: picker-in .14s ease-out backwards;
   }
   @keyframes picker-in {
-    from { opacity: 0; transform: scale(.992); }
-    to   { opacity: 1; transform: none; }
+    from { opacity: 0; }
+    to   { opacity: 1; }
   }
   .p-top { display: flex; align-items: center; gap: 56px; padding-left: 16.5%; min-height: 40px; flex: none; }
   .p-pill {
@@ -723,7 +732,7 @@ aria-expanded={menu}
     border-radius: 12px;
     background: #15181d;
     color: #fff; min-height: 0; text-align: center;
-    transition: transform .28s cubic-bezier(.2,.8,.2,1), box-shadow .2s, opacity .2s, filter .2s;
+    transition: transform .18s ease-out, box-shadow .18s, opacity .18s;
   }
   /* Art as a real <img>: CSS background images on a scrolling grid made
      WebKitGTK drop tiles (black cards) while decoding/scrolling. */
@@ -736,7 +745,9 @@ aria-expanded={menu}
   .vcard.mid:hover { transform: translateY(-2px) scale(1.006); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
   .vcard:active { transform: scale(.985); }
   /* Unselected side cards get the reference blur. The art is only 700x394
-     now, so filtering two small <img> cards no longer causes black tiles. */
+     now, so filtering two small <img> cards no longer causes black tiles.
+     Filter is deliberately not transitioned: interpolating blur radius on
+     every frame is what flashed black in WebKitGTK while scrolling. */
   .vcard.side { filter: blur(3px) brightness(.75); opacity: .75; transform: scale(.93); }
   .vcard.side:hover { filter: blur(3px) brightness(.85); opacity: .85; transform: scale(.95); }
   .vcard:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
@@ -805,10 +816,10 @@ aria-expanded={menu}
   }
   .detail .vcard:hover { transform: none; box-shadow: none; }
   .detail .vcard:active { transform: none; }
-  .d-info { display: flex; align-self: center; flex-direction: column; min-width: 0; padding: 0 6px 0 0; overflow-y: auto; scrollbar-width: thin; animation: detail-in .26s .04s ease-out both; }
+  .d-info { display: flex; align-self: center; flex-direction: column; min-width: 0; padding: 0 6px 0 0; overflow-y: auto; scrollbar-width: thin; animation: detail-in .16s ease-out backwards; }
   @keyframes detail-in {
-    from { opacity: 0; transform: translateX(7px); }
-    to   { opacity: 1; transform: none; }
+    from { opacity: 0; }
+    to   { opacity: 1; }
   }
   .d-info p { color: var(--text); }
   .d-info .d-date { font-weight: 700; color: #fff; }

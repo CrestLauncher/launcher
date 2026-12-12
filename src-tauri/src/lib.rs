@@ -22,6 +22,61 @@ pub fn crest_root(app: &tauri::AppHandle) -> std::path::PathBuf {
     paths::crest_root(app)
 }
 
+fn args_include_dev_flag<I>(args: I) -> bool
+where
+    I: IntoIterator,
+    I::Item: AsRef<str>,
+{
+    args.into_iter().any(|arg| arg.as_ref() == "--dev")
+}
+
+fn dev_mode_enabled() -> bool {
+    tauri::is_dev()
+        || args_include_dev_flag(
+            std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()),
+        )
+}
+
+/// Responsive UI scale: the webview zoom follows the window size relative
+/// to the 1280x800 design baseline, clamped so the UI never gets squeezed
+/// unreadable on small windows or blown up on huge ones. Quantized to
+/// 0.05 steps so dragging the window doesn't repaint on every pixel.
+fn zoom_for_logical_size(width: f64, height: f64) -> f64 {
+    let raw = (width / 1280.0).min(height / 800.0).clamp(0.9, 1.3);
+    (raw * 20.0).round() / 20.0
+}
+
+/// Toggle WebView devtools, but only for a `--dev` launch (or `tauri dev`).
+/// The frontend suppresses the native context menu and the default
+/// devtools shortcuts; F12 is the only path in.
+#[cfg(any(debug_assertions, feature = "devtools"))]
+#[tauri::command]
+fn toggle_devtools(app: tauri::AppHandle) -> bool {
+    if !dev_mode_enabled() {
+        return false;
+    }
+
+    use tauri::Manager;
+
+    let Some(window) = app.get_webview_window("main") else {
+        return false;
+    };
+
+    if window.is_devtools_open() {
+        window.close_devtools();
+        false
+    } else {
+        window.open_devtools();
+        true
+    }
+}
+
+#[cfg(not(any(debug_assertions, feature = "devtools")))]
+#[tauri::command]
+fn toggle_devtools(_app: tauri::AppHandle) -> bool {
+    false
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -38,17 +93,39 @@ pub fn run() {
                 let _ = versions::refresh_manifest(&h2).await;
                 let _ = news::refresh(&h2).await;
             });
-            // DevTools: always open in debug builds; in release builds set
-            // CREST_DEVTOOLS=1 to get them (for inspecting the webview).
-            #[cfg(debug_assertions)]
-            let open_devtools = true;
-            #[cfg(not(debug_assertions))]
-            let open_devtools = std::env::var("CREST_DEVTOOLS").ok().as_deref() == Some("1");
-            if open_devtools {
-                use tauri::Manager;
-                if let Some(w) = app.get_webview_window("main") {
-                    w.open_devtools();
+            // Responsive UI zoom: scale the webview with the window size
+            // (clamped in zoom_for_logical_size) so layouts stay readable
+            // at the minimum window size and don't balloon when maximized.
+            use tauri::Manager;
+            if let Some(window) = app.get_webview_window("main") {
+                let apply_zoom = |window: &tauri::WebviewWindow, width: u32, height: u32| {
+                    let scale_factor = window.scale_factor().unwrap_or(1.0).max(0.01);
+                    let _ = window.set_zoom(zoom_for_logical_size(
+                        width as f64 / scale_factor,
+                        height as f64 / scale_factor,
+                    ));
+                };
+                if let Ok(size) = window.inner_size() {
+                    apply_zoom(&window, size.width, size.height);
                 }
+                let event_window = window.clone();
+                let mut last_zoom = -1.0;
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::Resized(size) = event {
+                        let zoom = {
+                            let scale_factor =
+                                event_window.scale_factor().unwrap_or(1.0).max(0.01);
+                            zoom_for_logical_size(
+                                size.width as f64 / scale_factor,
+                                size.height as f64 / scale_factor,
+                            )
+                        };
+                        if (zoom - last_zoom).abs() > f64::EPSILON {
+                            last_zoom = zoom;
+                            let _ = event_window.set_zoom(zoom);
+                        }
+                    }
+                });
             }
             Ok(())
         })
@@ -94,8 +171,32 @@ pub fn run() {
             settings::detect_java,
             settings::open_logs_folder,
             settings::clear_cache,
-            news::get_news
+            news::get_news,
+            // devtools (F12; only active with --dev / tauri dev)
+            toggle_devtools
         ])
         .run(tauri::generate_context!())
         .expect("error while running Crest Launcher");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{args_include_dev_flag, zoom_for_logical_size};
+
+    #[test]
+    fn detects_dev_flag() {
+        assert!(args_include_dev_flag(["crest-launcher", "--dev"]));
+        assert!(args_include_dev_flag(["crest-launcher", "--other", "--dev"]));
+        assert!(!args_include_dev_flag(["crest-launcher"]));
+        assert!(!args_include_dev_flag(["crest-launcher", "--devtools"]));
+        assert!(!args_include_dev_flag(["crest-launcher", "--dev=1"]));
+    }
+
+    #[test]
+    fn zoom_is_clamped_and_quantized() {
+        assert_eq!(zoom_for_logical_size(1280.0, 800.0), 1.0);
+        assert_eq!(zoom_for_logical_size(1180.0, 700.0), 0.9);
+        assert_eq!(zoom_for_logical_size(3840.0, 2160.0), 1.3);
+        assert_eq!(zoom_for_logical_size(1600.0, 1000.0), 1.25);
+    }
 }

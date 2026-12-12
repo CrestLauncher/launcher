@@ -1,7 +1,7 @@
 <script>
   import Icon from "./Icon.svelte";
   import * as api from "../api.js";
-  import { openPath } from "@tauri-apps/plugin-opener";
+  import { openPath, openUrl } from "@tauri-apps/plugin-opener";
   import { settings, refreshSettings, patchSettings, toast } from "../stores.js";
 
   let { open = $bindable(false) } = $props();
@@ -151,7 +151,7 @@
           {/each}
         </div>
         <div class="m-foot">
-          <a href="https://github.com/corecommit" aria-label="GitHub" onclick={(e) => { e.preventDefault(); window.open("https://github.com/corecommit", "_blank"); }}><Icon name="GitHub" /></a>
+          <a href="https://github.com/corecommit" aria-label="GitHub" onclick={(e) => { e.preventDefault(); openUrl("https://github.com/corecommit").catch(() => window.open("https://github.com/corecommit", "_blank")); }}><Icon name="GitHub" /></a>
           <span>v1.0.0</span>
         </div>
       </aside>
@@ -389,10 +389,8 @@
 
   .modal-root {
     position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding-top: 10px;
-    background: rgba(0, 0, 0, .45);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
-    animation: settings-fade-in .18s ease-out both;
+    background: rgba(0, 0, 0, .55);
+    animation: settings-fade-in .14s ease-out backwards;
   }
   @keyframes settings-fade-in {
     from { opacity: 0; }
@@ -402,11 +400,11 @@
     width: min(940px, calc(100vw - 40px)); height: min(650px, calc(100vh - 40px));
     display: grid; grid-template-columns: 296px 1fr; overflow: hidden;
     background: var(--panel); border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.55);
-    animation: settings-modal-in .22s cubic-bezier(.2,.8,.2,1) both;
+    animation: settings-modal-in .16s ease-out backwards;
   }
   @keyframes settings-modal-in {
-    from { opacity: 0; transform: translateY(8px) scale(.985); }
-    to   { opacity: 1; transform: none; }
+    from { opacity: 0; }
+    to   { opacity: 1; }
   }
   .m-side { background: var(--side); display: flex; flex-direction: column; padding: 14px 13px 18px; min-height: 0; }
   .m-search {
@@ -433,15 +431,15 @@
 
   .m-main { position: relative; display: flex; flex-direction: column; min-height: 0; padding: 18px 23px 21px 23px; }
   .m-title { font: 600 29px var(--font-ui); line-height: 1.3; margin: 0 0 16px; }
-  .m-close { position: absolute; top: 18px; right: 21px; width: 34px; height: 34px; display: grid; place-items: center; color: var(--text); border-radius: 6px; transition: background .15s, transform .15s; }
-  .m-close:hover { background: var(--track); transform: rotate(45deg); }
+  .m-close { position: absolute; top: 18px; right: 21px; width: 34px; height: 34px; display: grid; place-items: center; color: var(--text); border-radius: 6px; transition: background .15s, color .15s; }
+  .m-close:hover { background: var(--danger-soft); color: #f0b7b4; }
   .m-close :global(svg) { width: 23px; height: 23px; }
 
   .panel-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: none; flex-direction: column; gap: 20px; }
-  .panel-body.on { display: flex; animation: settings-panel-in .2s ease-out both; }
+  .panel-body.on { display: flex; animation: settings-panel-in .14s ease-out backwards; }
   @keyframes settings-panel-in {
-    from { opacity: 0; transform: translateY(5px); }
-    to   { opacity: 1; transform: none; }
+    from { opacity: 0; }
+    to   { opacity: 1; }
   }
   .sk-settings { display: flex; flex-direction: column; gap: 18px; padding-top: 8px; }
   .s-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 21px; min-height: 47px; }

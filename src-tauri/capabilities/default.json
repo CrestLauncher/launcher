@@ -15,6 +15,7 @@
     "core:app:default",
     "core:event:default",
     "core:webview:default",
+    "core:webview:deny-internal-toggle-devtools",
     "opener:default",
     "opener:allow-open-url",
     "opener:allow-open-path",

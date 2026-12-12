@@ -106,11 +106,53 @@
   }
 
   onMount(async () => {
-    // No tab navigation: swallow Tab (and Shift+Tab) globally.
-    const noTab = (e) => {
-      if (e.key === "Tab") e.preventDefault();
+    // Native-feel guards: no browser context menu (Reload/Inspect/...),
+    // no Tab traversal, and no built-in devtools shortcuts. F12 asks the
+    // backend to toggle devtools; Rust only honors it for `--dev` launches
+    // (or `tauri dev`), so the inspector stays unavailable in normal runs.
+    const noContextMenu = (e) => e.preventDefault();
+    const onKeyDown = (e) => {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        return;
+      }
+      const code = e.code || "";
+      const key = (e.key || "").toLowerCase();
+      const devtoolKey =
+        code === "KeyI" || code === "KeyJ" || code === "KeyC" ||
+        key === "i" || key === "j" || key === "c";
+      const isDevShortcut =
+        (((e.ctrlKey || e.metaKey) && e.shiftKey) || (e.metaKey && e.altKey)) && devtoolKey;
+      const isViewSource = (e.ctrlKey || e.metaKey) && key === "u";
+
+      if (e.key === "F12" || code === "F12") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) api.toggleDevtools().catch(() => {});
+        return;
+      }
+      if (isDevShortcut || isViewSource) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
     };
-    window.addEventListener("keydown", noTab);
+    // Every http(s) link opens in the user's default browser, never in the
+    // webview. Capture phase + stopPropagation also wins over inline
+    // onclick handlers (e.g. the Settings GitHub footer link).
+    const onLinkClick = (e) => {
+      const a =
+        e.target instanceof Element
+          ? e.target.closest('a[href^="http://"], a[href^="https://"]')
+          : null;
+      if (!a) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const url = a.getAttribute("href");
+      if (url) openUrl(url).catch(() => window.open(url, "_blank"));
+    };
+    window.addEventListener("contextmenu", noContextMenu, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("click", onLinkClick, true);
 
     const unsubs = [
       await listen("console://line", (e) => {
@@ -122,6 +164,10 @@
       await listen("console://state", (e) => launchState.set(e.payload)),
       await listen("console://toast", (e) => {
         toasts.update((t) => [...t, { ...e.payload, id: Math.random() }]);
+      }),
+      // Background GitHub release fetch finished (see news.rs refresh).
+      await listen("news://updated", (e) => {
+        if (e.payload) news.set(e.payload);
       }),
     ];
 
@@ -145,7 +191,9 @@
     api.recentServers().then((r) => recent.set(r)).catch(() => {});
 
     return () => {
-      window.removeEventListener("keydown", noTab);
+      window.removeEventListener("contextmenu", noContextMenu, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("click", onLinkClick, true);
       unsubs.forEach((u) => u());
     };
   });
@@ -262,7 +310,7 @@
 
 <SettingsModal bind:open={settingsOpen} />
 {#if drawerOpen}
-  <div class="drawer-layer" transition:fade={{ duration: reduceMotion ? 0 : 150 }}>
+  <div class="drawer-layer">
     <AccountDrawer onclose={() => (drawerOpen = false)} />
   </div>
 {/if}

@@ -124,3 +124,6 @@ export async function clearCache() {
 export async function getNews() {
   return invoke("get_news");
 }
+export async function toggleDevtools() {
+  return invoke("toggle_devtools");
+}

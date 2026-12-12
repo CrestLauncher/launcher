@@ -203,7 +203,7 @@
       {#if ms.status === "pending"}
         <div class="ms-box">
           <div class="ms-code">{ms.userCode}</div>
-          <div class="ms-uri">{ms.uri}</div>
+          <a class="ms-uri" href={ms.uri} target="_blank" rel="noreferrer">{ms.uri}</a>
           <button onclick={cancelMs}>Cancel sign-in</button>
         </div>
       {:else}
@@ -219,19 +219,17 @@
 
   .drawer-root {
     position: fixed; inset: 0; z-index: 60;
-    background: rgba(0, 0, 0, .35);
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
+    background: rgba(0, 0, 0, .45);
   }
   .drawer {
     position: absolute; top: 0; right: 0; bottom: 0; width: min(405px, 100vw);
     display: flex; flex-direction: column; gap: 10px; padding: 8px 10px 12px 14px;
     background: #060606; box-shadow: -14px 0 40px rgba(0,0,0,.6);
-    animation: slide-in .24s cubic-bezier(.2,.8,.2,1);
+    animation: slide-in .16s ease-out backwards;
   }
   @keyframes slide-in {
-    from { transform: translateX(32px); opacity: 0; }
-    to   { transform: none; opacity: 1; }
+    from { opacity: 0; }
+    to   { opacity: 1; }
   }
   @media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
   .drawer:focus { outline: 0; }
@@ -245,13 +243,13 @@
   .acct {
     flex: none; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px;
     background: var(--card2); border-radius: 8px; padding: 6px 8px 8px 6px; min-height: 142px;
-    animation: acct-in .24s ease-out backwards;
+    animation: acct-in .16s ease-out backwards;
     transition: background .15s, transform .15s;
   }
   .acct:hover { background: #151515; transform: translateY(-1px); }
   @keyframes acct-in {
-    from { opacity: 0; transform: translateX(10px); }
-    to   { opacity: 1; transform: none; }
+    from { opacity: 0; }
+    to   { opacity: 1; }
   }
   .acct .skin { align-self: stretch; display: grid; place-items: center; overflow: hidden; }
   .acct .skin img { height: 100%; max-height: 134px; width: auto; max-width: 100%; object-fit: contain; image-rendering: pixelated; }
@@ -278,10 +276,10 @@
   .d-add > button { display: flex; align-items: center; justify-content: center; gap: 10px; height: 46px; background: var(--card2); border-radius: 10px; font: 600 22px var(--font-ui); transition: background .15s, transform .15s; }
   .d-add > button:hover { background: #1a1a1a; transform: translateY(-1px); }
   .d-add :global(svg) { width: 28px; height: 28px; }
-  .offline-form { display: flex; gap: 6px; padding: 6px; background: var(--card2); border-radius: 10px; animation: form-in .18s ease-out both; }
+  .offline-form { display: flex; gap: 6px; padding: 6px; background: var(--card2); border-radius: 10px; animation: form-in .14s ease-out backwards; }
   @keyframes form-in {
-    from { opacity: 0; transform: translateY(-4px); }
-    to   { opacity: 1; transform: none; }
+    from { opacity: 0; }
+    to   { opacity: 1; }
   }
   .offline-form input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; background: var(--btn); border: 0; border-radius: 6px; outline: 0; font: 500 16px var(--font-ui); color: var(--text); }
   .offline-form input:focus { box-shadow: 0 0 0 2px var(--accent); }
@@ -291,13 +289,14 @@
   .form-msg { min-height: 16px; padding: 0 6px; font: 500 12px var(--font-ui); color: var(--danger); }
   .form-msg.info { color: var(--text-dim); }
 
-  .ms-box { background: var(--card2); border-radius: 10px; padding: 14px; text-align: center; display: grid; gap: 8px; animation: form-in .2s ease-out both; }
+  .ms-box { background: var(--card2); border-radius: 10px; padding: 14px; text-align: center; display: grid; gap: 8px; animation: form-in .14s ease-out backwards; }
   .ms-code { font: 700 24px var(--font-mono); letter-spacing: 4px; color: var(--accent); animation: ms-pulse 1.6s ease-in-out infinite; }
   @keyframes ms-pulse {
     0%, 100% { opacity: 1; }
     50% { opacity: .62; }
   }
-  .ms-uri { font: 500 13px var(--font-ui); color: var(--text-dim); }
+  .ms-uri { font: 500 13px var(--font-ui); color: var(--text-dim); text-decoration: none; word-break: break-all; }
+  .ms-uri:hover { color: var(--link); text-decoration: underline; }
   .ms-box button { height: 30px; border-radius: 6px; background: var(--btn); font: 600 13px var(--font-ui); }
   .ms-box button:hover { background: #2a2a2a; }
 </style>
