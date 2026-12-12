@@ -151,7 +151,7 @@ fn format_release_date(published: &str) -> String {
         (Some(y), Some(m), Some(d)) => (y, m, d),
         _ => return published.trim().to_uppercase(),
     };
-    let month_idx: usize = match month.parse() {
+    let month_idx: usize = match month.parse::<usize>() {
         Ok(n) if (1..=12).contains(&n) => n - 1,
         _ => return date_part.trim().to_uppercase(),
     };
@@ -259,7 +259,7 @@ fn markdown_line_to_html(line: &str) -> String {
         }
     }
     let text = text.replace('`', "");
-    let html = bold_escaped(&linkify_escaped(&escape_html(text)));
+    let html = bold_escaped(&linkify_escaped(&escape_html(&text)));
     if heading {
         format!("<b>{html}</b>")
     } else {

@@ -48,8 +48,9 @@ fn zoom_for_logical_size(width: f64, height: f64) -> f64 {
 
 /// Toggle WebView devtools, but only for a `--dev` launch (or `tauri dev`).
 /// The frontend suppresses the native context menu and the default
-/// devtools shortcuts; F12 is the only path in.
-#[cfg(any(debug_assertions, feature = "devtools"))]
+/// devtools shortcuts; F12 is the only path in. The Tauri `devtools`
+/// feature is always enabled in Cargo.toml, so the API exists in release
+/// builds too — the runtime `--dev` check above is the real gate.
 #[tauri::command]
 fn toggle_devtools(app: tauri::AppHandle) -> bool {
     if !dev_mode_enabled() {
@@ -69,12 +70,6 @@ fn toggle_devtools(app: tauri::AppHandle) -> bool {
         window.open_devtools();
         true
     }
-}
-
-#[cfg(not(any(debug_assertions, feature = "devtools")))]
-#[tauri::command]
-fn toggle_devtools(_app: tauri::AppHandle) -> bool {
-    false
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -109,7 +104,7 @@ pub fn run() {
                     apply_zoom(&window, size.width, size.height);
                 }
                 let event_window = window.clone();
-                let mut last_zoom = -1.0;
+                let last_zoom = std::sync::Arc::new(std::sync::Mutex::new(-1.0));
                 window.on_window_event(move |event| {
                     if let tauri::WindowEvent::Resized(size) = event {
                         let zoom = {
@@ -120,8 +115,10 @@ pub fn run() {
                                 size.height as f64 / scale_factor,
                             )
                         };
-                        if (zoom - last_zoom).abs() > f64::EPSILON {
-                            last_zoom = zoom;
+                        let mut last = last_zoom.lock().unwrap_or_else(|e| e.into_inner());
+                        if (*last - zoom).abs() > f64::EPSILON {
+                            *last = zoom;
+                            drop(last);
                             let _ = event_window.set_zoom(zoom);
                         }
                     }
