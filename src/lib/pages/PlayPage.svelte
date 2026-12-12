@@ -162,6 +162,7 @@
   // Family cards use a<family>.jpg, subs use s<version>.jpg; adding art is
   // just dropping a file into static/assets/art/versions/.
   import { familyArt, subArt, PLACEHOLDER } from "../versionArt.js";
+  import { getVersionInfo } from "../versionInfo.js";
 
   const artFor = (familyId) => familyArt(familyId);
   const subArtFor = (versionId, familyId = null) => subArt(versionId, familyId);
@@ -180,21 +181,11 @@
   // The sub's own art for the detail view (falls back to family art).
   const detailArtFor = () => subArt(sub, major?.id || null);
 
-  // Detail description: verbatim from version.html DESC.
-  const DESC =
-    "The “Tricky Trials” update is the name given to the release of version 1.21 on June 13, 2024. This update introduces a variety of gameplay changes such as: new structures, new mobs, new weapons, and new items. Some of these new features include: Trial Chambers (Structure), Breeze & Bogged (Mobs), Mace (Weapon), Wind Charge (Item), and the Crafter (Block).";
-
-  // ---------- release time (from the manifest, e.g. 2024-06-13) ----------
-  // "RELEASED JUNE 13 2024" (the list is releases only now).
+  // ---------- detail description ----------
+  // Each version gets its own update text; the release date is rendered as
+  // the opening sentence of the description (not a separate box).
   const subOf = (v) => major?.subs.find((s) => s.v === v) || null;
-  const releaseLine = $derived.by(() => {
-    const s = subOf(sub);
-    if (!s?.releaseTime) return null;
-    const d = new Date(s.releaseTime);
-    if (isNaN(d)) return null;
-    const text = `RELEASED ${d.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }).toUpperCase()}`;
-    return { text, title: `Release time: ${s.releaseTime}` };
-  });
+  const detailInfo = $derived(getVersionInfo(sub, subOf(sub)?.releaseTime, major?.id));
 
   // ---------- "new version out" notification (checkGameUpdates setting) ----------
   // When the manifest contains a release newer than the last one we knew
@@ -481,10 +472,10 @@ aria-expanded={menu}
               <span class="t" style="font-size:clamp(34px,20cqw,62px)">{sub}</span>
             </div>
             <div class="d-info">
-              <p>{DESC}</p>
-              {#if releaseLine}
-                <div class="d-release" title={releaseLine.title}>{releaseLine.text}</div>
-              {/if}
+              <p class="d-desc">
+                {#if detailInfo.released}<span class="d-date">Released {detailInfo.released}.</span>{/if}
+                {detailInfo.description}
+              </p>
               <div class="d-addons">
                 <h3>Addons</h3>
                 {#each addonList as a (a.id)}
@@ -712,16 +703,11 @@ aria-expanded={menu}
   .empty-note { height: 100%; display: grid; place-items: center; color: #8a8a8a; font: 500 15px var(--font-display); }
   .empty-note p { margin: 4px 0; }
   .empty-note .err { color: #6f6f6f; font-size: 11px; max-width: 420px; }
-  .empty-note .retry, .d-release {
+  .empty-note .retry {
     margin-top: 10px; height: 26px; padding: 0 14px; border-radius: 6px;
     background: var(--accent); color: #fff; font: 700 12px var(--font-display); letter-spacing: .2px;
   }
   .empty-note .retry:hover { filter: brightness(1.1); }
-  /* Release-time line under the detail description. */
-  .d-release {
-    display: inline-block; margin: 6px 0 0; align-self: flex-start; cursor: default;
-    background: #1a1a1a; color: #cfcfcf; font-weight: 600;
-  }
   /* "New version out" banner at the top of the news panel. */
   .release-note {
     display: flex; align-items: center; gap: 8px; margin-bottom: 10px; padding: 8px 10px;
@@ -754,15 +740,19 @@ aria-expanded={menu}
   .detail { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr); gap: 8px 8px; align-items: stretch; padding: 0 0 0 10px; container-type: size; }
   .detail .vcard {
     cursor: default;
-    width: min(100%, calc(100cqh * 16 / 9));
+    /* Keep the detail artwork at the source 700x394 size; it used to keep
+       growing with the fullscreen window until it dominated the screen. */
+    width: min(700px, 100%, calc(100cqh * 16 / 9));
+    max-height: 394px;
     height: auto;
     aspect-ratio: 16 / 9;
     justify-self: center;
     align-self: center;
   }
   .detail .vcard:hover { transform: none; box-shadow: none; }
-  .d-info { display: flex; flex-direction: column; min-width: 0; padding: 0 6px 0 0; }
+  .d-info { display: flex; flex-direction: column; min-width: 0; padding: 0 6px 0 0; overflow-y: auto; scrollbar-width: thin; }
   .d-info p { font: 400 12.5px/1.45 var(--font-display); color: var(--text); }
+  .d-info .d-date { font-weight: 700; color: #fff; }
   .d-addons { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; }
   .d-addons h3 { font: 600 20px var(--font-display); margin-right: 4px; }
   .tile { position: relative; width: 32px; height: 32px; border-radius: 7px; background: var(--tile); display: grid; place-items: center; }
@@ -775,12 +765,11 @@ aria-expanded={menu}
   .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .tile[aria-pressed="true"]::after {
     content: "✓";
-    position: absolute; top: -4px; right: -4px; z-index: 1;
+    position: absolute; top: -6px; right: -6px; z-index: 1;
     width: 14px; height: 14px; border-radius: 50%;
     display: grid; place-items: center;
-    background: var(--on); color: #06140a;
+    background: var(--on);
     font: 700 10px/1 var(--font-ui);
-    box-shadow: 0 0 0 2px #0c0c0c;
   }
   .pick { align-self: flex-start; margin-top: auto; height: 32px; padding: 0 12px; background: var(--accent); color: #fff; border-radius: 6px; font: 700 14px var(--font-display); letter-spacing: .2px; transition: filter .15s; }
   .pick:hover { filter: brightness(1.1); }

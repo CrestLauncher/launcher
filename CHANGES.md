@@ -7,7 +7,14 @@
     manifest to `type == release` server-side; the `snapshots` setting, the
     "Show snapshot builds" settings row and the `Major.isSnapshot` flag are
     gone.
-  - The detail card's release line is always "RELEASED <date>".
+  - The detail view uses the manifest's release date inside the description
+    instead of a separate "RELEASED …" box.
+- Version picker detail view:
+  - Artwork is capped at its source **700×394** size, so fullscreening the
+    launcher no longer stretches the selected-version image across the hero.
+  - Every game drop (26.x and 1.21.x) has its own description and update
+    name; older versions use their family's update text. The release date is
+    the opening sentence of each description.
 - Version picker is now a carousel on **both** screens, like the reference:
   the family screen keeps the current family in the centre with the
   neighbouring families dimmed at the sides, and the sub-version screen does
@@ -70,10 +77,11 @@
 ## Play page (main.html + version.html)
 - Launch button: status text matches the mockups (READY TO LAUNCH /
   LAUNCHING... / GAME RUNNING / ERROR — SEE CONSOLE); id="launch-status".
-- Version picker 1:1: loader button with moon/grass icons, per-loader search
+- Version picker 1:1: loader button with moon/stone icons, per-loader search
   placeholder ("Search your Crest versions..."), Close/Back buttons, majors
-  grid with reference art, sub carousel (side/mid, arrows, ghost cells,
-  keyboard Left/Right), detail view with the reference "Tricky Trials" text.
+  card carousel with reference art, sub carousel (side/mid, arrows, ghost
+  cells, keyboard Left/Right), detail view with per-version descriptions and
+  release dates.
 - Addons per loader exactly as version.html: Crest -> base(stone)+fabric
   (default fabric); Vanilla -> vanilla(grass)+fabric_off+forge(anvil)+
   neoforge (default vanilla).
