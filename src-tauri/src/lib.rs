@@ -42,7 +42,7 @@ fn dev_mode_enabled() -> bool {
 /// unreadable on small windows or blown up on huge ones. Quantized to
 /// 0.05 steps so dragging the window doesn't repaint on every pixel.
 fn zoom_for_logical_size(width: f64, height: f64) -> f64 {
-    let raw = (width / 1280.0).min(height / 800.0).clamp(0.9, 1.3);
+    let raw = (width / 1280.0).min(height / 800.0).clamp(0.9, 1.0);
     (raw * 20.0).round() / 20.0
 }
 
@@ -193,7 +193,7 @@ mod tests {
     fn zoom_is_clamped_and_quantized() {
         assert_eq!(zoom_for_logical_size(1280.0, 800.0), 1.0);
         assert_eq!(zoom_for_logical_size(1180.0, 700.0), 0.9);
-        assert_eq!(zoom_for_logical_size(3840.0, 2160.0), 1.3);
-        assert_eq!(zoom_for_logical_size(1600.0, 1000.0), 1.25);
+        assert_eq!(zoom_for_logical_size(3840.0, 2160.0), 1.0);
+        assert_eq!(zoom_for_logical_size(1600.0, 1000.0), 1.0);
     }
 }

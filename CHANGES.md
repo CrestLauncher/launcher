@@ -13,18 +13,19 @@
   (`--danger-soft` background) instead of grey.
 - Window sizing: minimum stays 1180×700, maximum is now 1920×1200. The
   webview zoom scales with the window relative to the 1280×800 design
-  baseline, clamped to 0.9×–1.3× in 0.05 steps, so the UI stays readable
-  at small sizes and stops growing at large ones.
+  baseline, clamped to 0.9×–1.0× in 0.05 steps. It only ever shrinks on
+  small windows; fullscreen stays at design size instead of blowing up.
 - External links: every http(s) anchor — GitHub buttons, footer links,
   linkified bare URLs in news/changelog text, and the Microsoft sign-in
   URI — opens in the user's default browser via the opener plugin and
-  never navigates the webview.
+  never navigates the webview. Link text renders in `rgb(71, 140, 229)`.
 - Changelog fetching: the backend now actually consumes the GitHub
-  releases feed it was already requesting. The newest non-draft release
-  is mapped to the existing changelog viewer (tag/name title, formatted
+  releases feed it was already requesting. Non-draft releases (newest
+  first) are mapped to changelog entries (tag/name title, formatted
   publish date, escaped markdown lines with links), cached, and pushed
-  to the UI over `news://updated`. Offline/failure falls back to the
-  built-in changelog entry.
+  to the UI over `news://updated`. The Latest News and Changelog panel
+  Newer/Older pagers page through their entry lists and disable at each
+  end. Offline/failure falls back to the built-in changelog entry.
 - Browser chrome is suppressed in the webview:
   - The native right-click menu (Reload, Inspect, etc.) is disabled globally.
   - Built-in devtools shortcuts are blocked in the frontend and denied in

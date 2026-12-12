@@ -1,10 +1,11 @@
 //! Launcher news + changelog.
 //!
 //! The Latest News panel ships the fork announcement from the mockups.
-//! The Changelog panel is populated from the newest GitHub release of
+//! The Changelog panel is populated from GitHub releases of
 //! CrestLauncher/launcher when reachable (fetched in the background at
-//! startup, cached in memory, and pushed to the UI via "news://updated");
-//! offline or on any fetch/parse failure the built-in defaults stay.
+//! startup, cached in memory, newest first, and pushed to the UI via
+//! "news://updated" so the panel's Newer/Older pager can page through
+//! them); offline or on any fetch/parse failure the built-in defaults stay.
 
 use serde::Serialize;
 use std::sync::OnceLock;
@@ -13,7 +14,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::sync::RwLock;
 
 const RELEASES_URL: &str =
-    "https://api.github.com/repos/CrestLauncher/launcher/releases?per_page=5";
+    "https://api.github.com/repos/CrestLauncher/launcher/releases?per_page=10";
 
 /// One news entry (also used for the changelog panel).
 #[derive(Serialize, Clone, Debug, serde::Deserialize)]
@@ -24,10 +25,10 @@ pub struct NewsEntry {
     pub body: Vec<String>,
 }
 
-/// Latest fetched GitHub release, mapped to a changelog entry.
-fn release_cache() -> &'static RwLock<Option<NewsEntry>> {
-    static CACHE: OnceLock<RwLock<Option<NewsEntry>>> = OnceLock::new();
-    CACHE.get_or_init(|| RwLock::new(None))
+/// Fetched GitHub releases (newest first), mapped to changelog entries.
+fn release_cache() -> &'static RwLock<Vec<NewsEntry>> {
+    static CACHE: OnceLock<RwLock<Vec<NewsEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new(Vec::new()))
 }
 
 /// The launch announcement, verbatim from the mockups.
@@ -65,13 +66,21 @@ pub fn changelog() -> NewsEntry {
     }
 }
 
-/// Current payload for the frontend: default news + fetched changelog
-/// (or the built-in changelog when no release has been fetched yet).
+/// Current payload for the frontend: default news + fetched changelogs
+/// (newest first; falls back to the single built-in entry). `changelog`
+/// mirrors the first entry for older consumers.
 async fn payload() -> serde_json::Value {
     let fetched = release_cache().read().await.clone();
+    let changelogs = if fetched.is_empty() {
+        vec![changelog()]
+    } else {
+        fetched
+    };
+    let first = changelogs.first().cloned().unwrap_or_else(changelog);
     serde_json::json!({
         "news": default_news(),
-        "changelog": fetched.unwrap_or_else(changelog),
+        "changelog": first,
+        "changelogs": changelogs,
     })
 }
 
@@ -80,26 +89,38 @@ async fn payload() -> serde_json::Value {
 /// "news://updated" with the same payload `get_news` returns. Errors are
 /// reported to the caller (startup ignores them; defaults stay).
 pub async fn refresh(app: &AppHandle) -> Result<(), String> {
-    let entry = fetch_latest_changelog().await?;
-    *release_cache().write().await = Some(entry);
+    let entries = fetch_changelogs().await?;
+    *release_cache().write().await = entries;
     let _ = app.emit("news://updated", payload().await);
     Ok(())
 }
 
-/// Fetch + map the newest non-draft GitHub release.
-async fn fetch_latest_changelog() -> Result<NewsEntry, String> {
+/// Fetch + map every non-draft GitHub release (newest first, as returned
+/// by the API). Falls back to the first entry if filtering empties the list.
+async fn fetch_changelogs() -> Result<Vec<NewsEntry>, String> {
     let value = tokio::time::timeout(Duration::from_secs(10), crate::http::get_json(RELEASES_URL))
         .await
         .map_err(|_| format!("Timed out fetching {RELEASES_URL}"))??;
     let releases = value
         .as_array()
         .ok_or_else(|| "GitHub releases response was not a list".to_string())?;
-    let release = releases
+    if releases.is_empty() {
+        return Err("No GitHub releases found".to_string());
+    }
+    let mut entries: Vec<NewsEntry> = releases
         .iter()
-        .find(|r| r["draft"].as_bool() != Some(true))
-        .or_else(|| releases.first())
-        .ok_or_else(|| "No GitHub releases found".to_string())?;
+        .filter(|r| r["draft"].as_bool() != Some(true))
+        .map(release_to_entry)
+        .collect();
+    if entries.is_empty() {
+        if let Some(first) = releases.first() {
+            entries.push(release_to_entry(first));
+        }
+    }
+    Ok(entries)
+}
 
+fn release_to_entry(release: &serde_json::Value) -> NewsEntry {
     let tag = release["tag_name"].as_str().unwrap_or("").trim().to_string();
     let name = release["name"].as_str().unwrap_or("").trim().to_string();
     let title = if !name.is_empty() {
@@ -132,11 +153,11 @@ async fn fetch_latest_changelog() -> Result<NewsEntry, String> {
         body.push(format!("<a href=\"{escaped}\">{escaped}</a>"));
     }
 
-    Ok(NewsEntry {
+    NewsEntry {
         date: format_release_date(published),
         title,
         body,
-    })
+    }
 }
 
 /// "2026-12-08T..." -> "DECEMBER 8 2026" (the mockup date style).

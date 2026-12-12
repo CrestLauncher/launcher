@@ -295,8 +295,24 @@
   });
 
   // ---------- news + recents ----------
-  const newsEntry = $derived($news?.news?.[0] || null);
-  const changelog = $derived($news?.changelog || null);
+  // Pager state: index 0 is the newest entry; Newer/Older step through the
+  // fetched lists (clamped so a shrinking list can't strand the index).
+  const newsEntries = $derived($news?.news || []);
+  let newsIdx = $state(0);
+  const newsIndexSafe = $derived(
+    newsEntries.length ? Math.min(Math.max(newsIdx, 0), newsEntries.length - 1) : 0
+  );
+  const newsEntry = $derived(newsEntries[newsIndexSafe] || null);
+
+  const changelogs = $derived.by(() => {
+    if (Array.isArray($news?.changelogs) && $news.changelogs.length) return $news.changelogs;
+    return $news?.changelog ? [$news.changelog] : [];
+  });
+  let changelogIdx = $state(0);
+  const changelogIndexSafe = $derived(
+    changelogs.length ? Math.min(Math.max(changelogIdx, 0), changelogs.length - 1) : 0
+  );
+  const changelog = $derived(changelogs[changelogIndexSafe] || null);
   // Changelog: the note line (from the backend) renders before the list.
   const changelogNote = $derived(changelog?.body?.find((b) => b.startsWith("Not an official")) || "");
   const changelogItems = $derived((changelog?.body || []).filter((b) => !b.startsWith("Not an official")));
@@ -545,8 +561,8 @@ aria-expanded={menu}
         <div class="entry-head">
           <span class="entry-date">{newsEntry.date}</span>
           <div class="pager">
-            <button aria-label="Newer" disabled><Icon name="Newer" /></button>
-            <button aria-label="Older" disabled><Icon name="Older" /></button>
+            <button aria-label="Newer" disabled={newsIndexSafe <= 0} onclick={() => (newsIdx = Math.max(0, newsIndexSafe - 1))}><Icon name="Newer" /></button>
+            <button aria-label="Older" disabled={newsIndexSafe >= newsEntries.length - 1} onclick={() => (newsIdx = Math.min(newsEntries.length - 1, newsIndexSafe + 1))}><Icon name="Older" /></button>
           </div>
         </div>
         <h3 class="entry-title">{newsEntry.title}</h3>
@@ -574,8 +590,8 @@ aria-expanded={menu}
         <div class="entry-head">
           <span class="entry-date">{changelog.date}</span>
           <div class="pager">
-            <button aria-label="Newer" disabled><Icon name="Newer" /></button>
-            <button aria-label="Older" disabled><Icon name="Older" /></button>
+            <button aria-label="Newer" disabled={changelogIndexSafe <= 0} onclick={() => (changelogIdx = Math.max(0, changelogIndexSafe - 1))}><Icon name="Newer" /></button>
+            <button aria-label="Older" disabled={changelogIndexSafe >= changelogs.length - 1} onclick={() => (changelogIdx = Math.min(changelogs.length - 1, changelogIndexSafe + 1))}><Icon name="Older" /></button>
           </div>
         </div>
         <h3 class="entry-title">{changelog.title}</h3>

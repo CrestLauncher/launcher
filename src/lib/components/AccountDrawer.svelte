@@ -295,8 +295,8 @@
     0%, 100% { opacity: 1; }
     50% { opacity: .62; }
   }
-  .ms-uri { font: 500 13px var(--font-ui); color: var(--text-dim); text-decoration: none; word-break: break-all; }
-  .ms-uri:hover { color: var(--link); text-decoration: underline; }
+  .ms-uri { font: 500 13px var(--font-ui); color: rgb(71, 140, 229); text-decoration: none; word-break: break-all; }
+  .ms-uri:hover { color: rgb(71, 140, 229); text-decoration: underline; }
   .ms-box button { height: 30px; border-radius: 6px; background: var(--btn); font: 600 13px var(--font-ui); }
   .ms-box button:hover { background: #2a2a2a; }
 </style>
