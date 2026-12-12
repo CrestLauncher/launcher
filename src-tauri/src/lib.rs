@@ -38,6 +38,18 @@ pub fn run() {
                 let _ = versions::refresh_manifest(&h2).await;
                 let _ = news::refresh(&h2).await;
             });
+            // DevTools: always open in debug builds; in release builds set
+            // CREST_DEVTOOLS=1 to get them (for inspecting the webview).
+            #[cfg(debug_assertions)]
+            let open_devtools = true;
+            #[cfg(not(debug_assertions))]
+            let open_devtools = std::env::var("CREST_DEVTOOLS").ok().as_deref() == Some("1");
+            if open_devtools {
+                use tauri::Manager;
+                if let Some(w) = app.get_webview_window("main") {
+                    w.open_devtools();
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

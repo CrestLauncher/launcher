@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
-  import { recent, toast, patchSettings } from "../stores.js";
+  import { recent, toast } from "../stores.js";
 
   // ---------- mode menu ----------
   const MODES = ["Cracked", "No Cracked", "All"];
@@ -49,15 +49,12 @@
 
   onMount(() => {
     load();
-    // Close the mode menu on outside click / Escape.
+    // Close the mode menu on outside click.
     const off1 = () => closeMenu();
     window.addEventListener("click", off1);
-    const off2 = (e) => e.key === "Escape" && closeMenu();
-    window.addEventListener("keydown", off2);
-    patchSettings({ lastPage: "servers" }).catch(() => {});
     return () => {
       window.removeEventListener("click", off1);
-      window.removeEventListener("keydown", off2);
+
     };
   });
 
@@ -104,9 +101,9 @@
       <Icon name="ChevDown" />
     </button>
     {#if menuOpen}
-      <div class="menu" role="menu">
+      <div class="menu">
         {#each MODES as m (m)}
-          <button role="menuitemradio" aria-checked={m === mode} onclick={() => pickMode(m)}>{m}</button>
+          <button aria-checked={m === mode} onclick={() => pickMode(m)}>{m}</button>
         {/each}
       </div>
     {/if}

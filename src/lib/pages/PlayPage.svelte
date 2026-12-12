@@ -66,7 +66,6 @@
   let menu = $state(false);
   let note = $state("");
   let picked = $state(false); // SELECT VERSION button shows SELECTED
-  let pickerEl = $state(null);
 
   function openPicker() {
     open = true;
@@ -75,12 +74,10 @@
     query = "";
     picked = false;
     note = "";
-    requestAnimationFrame(() => pickerEl?.focus({ preventScroll: true }));
   }
   function closePicker() {
     open = false;
     menu = false;
-    document.getElementById("launch-caret")?.focus({ preventScroll: true });
   }
   function goBack() {
     if (menu) { menu = false; return; }
@@ -194,17 +191,11 @@
     } catch { /* offline */ }
   }
 
-  // ---------- keyboard (version.html) ----------
+  // ---------- keyboard ----------
+  // No tab navigation (per user request): Escape is the only key handled.
   function onPickerKeydown(e) {
     if (!open) return;
-    if (e.key === "Escape") { e.preventDefault(); goBack(); return; }
-    if (view === "subs" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-      const n = focus + (e.key === "ArrowRight" ? 1 : -1);
-      if (major && n >= 0 && n < major.subs.length) focus = n;
-    }
-  }
-  function onLaunchKeydown(e) {
-    if (e.key === "ArrowDown") { e.preventDefault(); openPicker(); }
+    if (e.key === "Escape") { e.preventDefault(); goBack(); }
   }
   // Outside click closes the loader menu.
   $effect(() => {
@@ -263,7 +254,7 @@
 <div class="playpage">
 <section class="hero" class:picking={open} aria-label="Launch">
   <div class="launch" id="launch" aria-label="Launch">
-    <button type="button" class="launch-go" id="launch-go" onclick={launch} onkeydown={onLaunchKeydown}>
+    <button type="button" class="launch-go" id="launch-go" onclick={launch}>
       <span class="launch-main">
         <strong>LAUNCH {$selectedVersion}</strong>
         <span>
@@ -278,8 +269,7 @@
       class="launch-caret"
       id="launch-caret"
       aria-label="Choose version"
-      aria-haspopup="dialog"
-      aria-expanded={open}
+aria-expanded={open}
       onclick={openPicker}
     >
       <Icon name="Chooseversion" />
@@ -288,14 +278,7 @@
 
   <!-- ================= Version picker ================= -->
   {#if open}
-    <div
-      class="picker"
-      bind:this={pickerEl}
-      tabindex="-1"
-      role="dialog"
-      aria-label="Choose a version"
-      onkeydown={onPickerKeydown}
-    >
+    <div class="picker" aria-label="Choose a version" onkeydown={onPickerKeydown}>
       <div class="p-top">
         {#if view === "majors"}
           <div class="p-pill">
@@ -303,8 +286,7 @@
               class="loader-btn"
               id="lb"
               type="button"
-              aria-haspopup="listbox"
-              aria-expanded={menu}
+aria-expanded={menu}
               onclick={() => (menu = !menu)}
             >
               <span class="ico">{@html loaderIcon(loader?.name || "Crest")}</span>
@@ -322,14 +304,11 @@
               aria-label="Search versions"
             />
             {#if menu}
-              <ul class="p-menu" id="pm" role="listbox">
+              <ul class="p-menu" id="pm">
                 {#each loaders as l (l.id)}
-                  <li
-                    role="option"
-                    data-l={l.id}
+                  <li data-l={l.id}
                     aria-selected={l.id === loader?.id}
                     onclick={() => { selectedLoader.set(l.name); menu = false; query = ""; }}
-                    onkeydown={(e) => { if (e.key === "Enter") { selectedLoader.set(l.name); menu = false; query = ""; } }}
                   >
                     <span class="ico">{@html loaderIcon(l.name)}</span>{l.name}
                   </li>

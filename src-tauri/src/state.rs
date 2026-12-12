@@ -121,6 +121,7 @@ pub struct RecentServer {
 
 /// Cached Mojang version manifest (cache/version-manifest.json).
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Manifest {
     pub latest: ManifestLatest,
     pub versions: Vec<ManifestVersion>,
@@ -135,12 +136,19 @@ pub struct ManifestLatest {
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+// camelCase: the real Mojang manifest sends releaseTime/time (and our own
+// cache round-trips in the same shape). Every field defaults so a partial
+// or older cache file still deserializes instead of erroring out.
+#[serde(rename_all = "camelCase")]
 pub struct ManifestVersion {
     pub id: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", default)]
     pub kind: String, // "release" | "snapshot" | "old_beta" | "old_alpha"
+    #[serde(default)]
     pub url: String,
+    #[serde(default)]
     pub time: String,
+    #[serde(default)]
     pub release_time: String,
     #[serde(default)]
     pub compliance_level: u8,
@@ -202,7 +210,8 @@ pub fn init(app: &AppHandle) {
         }
     }
 
-    // cache/version-manifest.json
+    // cache/version-manifest.json (tolerant: a partially written or older
+    // file must not break the whole cache — keep what parses, drop the rest)
     if let Ok(v) = read_json(&root.join("cache").join("version-manifest.json")) {
         if let Ok(m) = serde_json::from_value::<Manifest>(v) {
             *state.manifest.blocking_write() = Some(m);

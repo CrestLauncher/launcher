@@ -15,8 +15,6 @@
   let msgInfo = $state(false);
   let sureTimers = {}; // account id -> timeout
   let sureId = $state(null); // account currently asking "Sure?"
-  let drawerEl = $state(null);
-  let userBtnEl = $state(null);
 
   // Microsoft device-code login state
   let ms = $state({ handle: null, userCode: "", uri: "", status: "idle", error: "" });
@@ -122,17 +120,11 @@
     onclose();
   }
 
-  // Reference focus handling: drawer gets focus on open, the chip regains it
-  // on close; Escape closes. Runs once (not per state change).
+  // Escape closes the drawer (not keyboard navigation).
   onMount(() => {
-    requestAnimationFrame(() => drawerEl?.focus({ preventScroll: true }));
-    userBtnEl = document.getElementById("user-btn");
     const off = (e) => e.key === "Escape" && close();
     window.addEventListener("keydown", off);
-    return () => {
-      window.removeEventListener("keydown", off);
-      userBtnEl?.focus({ preventScroll: true });
-    };
+    return () => window.removeEventListener("keydown", off);
   });
 
   // account.html fmt(): d/m/yyyy h:mm<AM|PM> with the meridiem in <small>.
@@ -147,8 +139,8 @@
   }
 </script>
 
-<div class="drawer-root" role="presentation" onmousedown={(e) => e.target === e.currentTarget && close()}>
-  <div class="drawer" bind:this={drawerEl} tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="d-title">
+<div class="drawer-root" onmousedown={(e) => e.target === e.currentTarget && close()}>
+  <div class="drawer" aria-label="Accounts">
     <div class="d-head">
       <h2 id="d-title">Accounts List</h2>
       <button class="d-close" onclick={close}>
@@ -190,7 +182,7 @@
     </div>
 
     <div class="d-add">
-      <div class="form-msg" class:info={msgInfo} role="status">{msg}</div>
+      <div class="form-msg" class:info={msgInfo}>{msg}</div>
 
       {#if formOpen}
         <form class="offline-form" onsubmit={submitOffline}>

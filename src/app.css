@@ -90,11 +90,9 @@ img { display: block; }
     "content";
 }
 
-/* Console open on skins/mods: side panel + console side by side. */
+/* Console open on skins/mods: not possible anymore (console is Play-only),
+   but keep the side panel rules for the page itself. */
 .window.on-skins, .window.on-mods { --gap: 18px; }
-.window.on-skins { grid-template-columns: minmax(0, 1fr) 350px 400px; grid-template-areas: "top top top" "content side console"; }
-.window.on-mods { grid-template-columns: minmax(0, 1fr) 330px 400px; grid-template-areas: "top top top" "content side console"; }
-.window.on-skins .side, .window.on-mods .side { grid-area: side; }
 
 /* ---------------- Top bar ---------------- */
 .topbar {

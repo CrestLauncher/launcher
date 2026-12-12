@@ -92,15 +92,10 @@
     open = false;
   }
 
-  // Escape: close dropdowns first, then the modal (settings.html).
+  // Escape closes the modal (not keyboard navigation).
   $effect(() => {
     if (!open) return;
-    const off = (e) => {
-      if (e.key === "Escape") {
-        if (javaMenu) { javaMenu = null; return; }
-        close();
-      }
-    };
+    const off = (e) => e.key === "Escape" && close();
     window.addEventListener("keydown", off);
     return () => window.removeEventListener("keydown", off);
   });
@@ -141,16 +136,16 @@
 </script>
 
 {#if open}
-  <div class="modal-root" role="presentation" onmousedown={(e) => e.target === e.currentTarget && close()}>
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
+  <div class="modal-root" onmousedown={(e) => e.target === e.currentTarget && close()}>
+    <div class="modal" aria-label="Settings">
       <aside class="m-side">
         <label class="m-search">
           <Icon name="Search" />
           <input value={q} oninput={onSearchInput} type="search" placeholder="Search settings..." autocomplete="off" />
         </label>
-        <div class="m-nav" role="tablist" aria-orientation="vertical">
+        <div class="m-nav">
           {#each TABS as t (t.id)}
-            <button role="tab" aria-selected={t.id === tab} class:dim={qq && !tabHits[t.id]} onclick={() => navClick(t.id)}>
+            <button aria-selected={t.id === tab} class:dim={qq && !tabHits[t.id]} onclick={() => navClick(t.id)}>
               <Icon name={t.icon} />{t.label}
             </button>
           {/each}
@@ -263,9 +258,9 @@
                   <span>{s.java}</span><Icon name="ChevDown" />
                 </button>
                 {#if javaMenu === "java"}
-                  <ul role="listbox">
+                  <ul>
                     {#each javaOptions as jo (jo)}
-                      <li role="option" aria-selected={jo === s.java} onclick={() => { set({ java: jo }); javaMenu = null; }} onkeydown={(e) => { if (e.key === "Enter") { set({ java: jo }); javaMenu = null; } }}>{jo}</li>
+                      <li aria-selected={jo === s.java} onclick={() => { set({ java: jo }); javaMenu = null; }}>{jo}</li>
                     {/each}
                   </ul>
                 {/if}
@@ -292,9 +287,9 @@
                   <span>{s.installer}</span><Icon name="ChevDown" />
                 </button>
                 {#if javaMenu === "installer"}
-                  <ul role="listbox">
+                  <ul>
                     {#each ["Modrinth", "CurseForge"] as i (i)}
-                      <li role="option" aria-selected={i === s.installer} onclick={() => { set({ installer: i }); javaMenu = null; }} onkeydown={(e) => { if (e.key === "Enter") { set({ installer: i }); javaMenu = null; } }}>{i}</li>
+                      <li aria-selected={i === s.installer} onclick={() => { set({ installer: i }); javaMenu = null; }}>{i}</li>
                     {/each}
                   </ul>
                 {/if}

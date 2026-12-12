@@ -116,3 +116,29 @@
    (sub -> family art; family -> shared rotation). Adding art = dropping a
    file in `static/assets/art/versions/`, no code change. Documented in
    `docs/version-art.md`.
+
+# Round 3 — follow-ups
+
+1. **`missing field release_time` / empty version dropdown** — the manifest
+   structs in `src-tauri/src/state.rs` were deserialized with snake_case
+   fields while the real Mojang manifest (and our own cache) uses camelCase
+   (`releaseTime`). `ManifestVersion` now has `rename_all = "camelCase"` and
+   `#[serde(default)]` on every field, and `Manifest` a whole-struct default,
+   so partial or old caches parse too. Verified against the live manifest
+   (932 versions, 104 releases).
+2. **DevTools** — enabled the `devtools` cargo feature (tauri + tauri-build)
+   and added a hook in `lib.rs`: devtools open automatically in debug builds
+   (`npm run tauri dev`), and in release builds set `CREST_DEVTOOLS=1` in the
+   environment before launching. Then use the webview inspector like a
+   browser (Console / Network / Elements).
+3. **Console column is Play-only** — the console aside renders only on the
+   Play page now. On skins/mods/servers the page layout fills the window
+   (their side panels stay as-is). The Console toolbar button still toggles
+   the (Play-page) console and its state persists.
+4. **Keyboard/tab navigation removed app-wide** — dropped all `tabindex`
+   attributes, `role=tablist/menu/listbox/dialog` semantics, Enter/Space/
+   Arrow key handlers and programmatic focus handoffs. A global keydown
+   listener swallows Tab/Shift+Tab so nothing can be tabbed to. Escape still
+   closes the picker, the account drawer and the settings modal (it is a
+   close action, not navigation). `lastPage` persistence also removed
+   (startup is always Play).

@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
-  import { toast, patchSettings } from "../stores.js";
+  import { toast } from "../stores.js";
 
   const TABS = ["Trending", "Tagged", "New", "Random"];
   let tab = $state("Trending");
@@ -49,7 +49,6 @@
 
   onMount(() => {
     load();
-    patchSettings({ lastPage: "skins" }).catch(() => {});
   });
 
   function setTab(t) {
@@ -88,9 +87,9 @@
     </label>
   </div>
 
-  <div class="tabs" role="tablist">
+  <div class="tabs">
     {#each TABS as t (t)}
-      <button role="tab" aria-selected={t === tab} onclick={() => setTab(t)}>{t}</button>
+      <button aria-selected={t === tab} onclick={() => setTab(t)}>{t}</button>
     {/each}
   </div>
 

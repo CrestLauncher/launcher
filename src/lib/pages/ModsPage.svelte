@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
-  import { toast, patchSettings, selectedVersion } from "../stores.js";
+  import { toast, selectedVersion } from "../stores.js";
 
   const SORTS = ["Relevance", "Downloads", "Follows", "Recently updated", "Newest"];
   const VIEWS = [10, 20, 40];
@@ -63,15 +63,11 @@
       /* offline: keep empty groups */
     }
     load();
-    patchSettings({ lastPage: "mods" }).catch(() => {});
-    // Close dropdowns on outside click / Escape.
+    // Close dropdowns on outside click.
     const off1 = () => { sortMenu = false; viewMenu = false; };
     window.addEventListener("click", off1);
-    const off2 = (e) => e.key === "Escape" && off1();
-    window.addEventListener("keydown", off2);
     return () => {
       window.removeEventListener("click", off1);
-      window.removeEventListener("keydown", off2);
     };
   });
 
@@ -153,9 +149,9 @@
         Sort by: {sort} <Icon name="ChevDown" />
       </button>
       {#if sortMenu}
-        <div class="menu" role="menu">
+        <div class="menu">
           {#each SORTS as s (s)}
-            <button role="menuitemradio" aria-checked={s === sort} onclick={() => setSort(s)}>{s}</button>
+            <button aria-checked={s === sort} onclick={() => setSort(s)}>{s}</button>
           {/each}
         </div>
       {/if}
@@ -165,9 +161,9 @@
         <b>View:</b> {viewCount} <Icon name="ChevDown" />
       </button>
       {#if viewMenu}
-        <div class="menu" role="menu">
+        <div class="menu">
           {#each VIEWS as v (v)}
-            <button role="menuitemradio" aria-checked={v === viewCount} onclick={() => setView(v)}>{v}</button>
+            <button aria-checked={v === viewCount} onclick={() => setView(v)}>{v}</button>
           {/each}
         </div>
       {/if}
@@ -217,7 +213,7 @@
       <button class="head" onclick={() => toggleGroup("gv")}>Game Version <Icon name="ChevDown" /></button>
       <div class="items">
         {#each facets.gameVersions || [] as v (v)}
-          <div class="item" class:on={v === gvSel} role="button" tabindex="0" onclick={() => pickGv(v)} onkeydown={(e) => (e.key === "Enter" || e.key === " ") && pickGv(v)}>
+          <div class="item" class:on={v === gvSel} onclick={() => pickGv(v)}>
             <span>{v}</span>
             <span class="marks"><span class="inc"><Icon name="Check" /></span></span>
           </div>
@@ -233,16 +229,11 @@
           <div
             class="item"
             class:on={loadersOn.includes(l)}
-            class:off={loadersOff.includes(l)}
-            role="button"
-            tabindex="0"
-            onclick={() => toggleLoader(l)}
-            onkeydown={(e) => (e.key === "Enter" || e.key === " ") && toggleLoader(l)}
-          >
+            class:off={loadersOff.includes(l)} onclick={() => toggleLoader(l)} >
             <span>{l}</span>
             <span class="marks">
               <span class="inc"><Icon name="Check" /></span>
-              <span class="exc" role="button" tabindex="0" title="Exclude" onclick={(e) => { e.stopPropagation(); toggleLoader(l, true); }} onkeydown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); toggleLoader(l, true); } }}>
+              <span class="exc" title="Exclude" onclick={(e) => { e.stopPropagation(); toggleLoader(l, true); }}>
                 <Icon name="Ban" />
               </span>
             </span>
@@ -260,16 +251,11 @@
           <div
             class="item"
             class:on={catsOn.includes(c)}
-            class:off={catsOff.includes(c)}
-            role="button"
-            tabindex="0"
-            onclick={() => toggleCat(c)}
-            onkeydown={(e) => (e.key === "Enter" || e.key === " ") && toggleCat(c)}
-          >
+            class:off={catsOff.includes(c)} onclick={() => toggleCat(c)} >
             <span>{c}</span>
             <span class="marks">
               <span class="inc"><Icon name="Check" /></span>
-              <span class="exc" role="button" tabindex="0" title="Exclude" onclick={(e) => { e.stopPropagation(); toggleCat(c, true); }} onkeydown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); toggleCat(c, true); } }}>
+              <span class="exc" title="Exclude" onclick={(e) => { e.stopPropagation(); toggleCat(c, true); }}>
                 <Icon name="Ban" />
               </span>
             </span>
@@ -283,7 +269,7 @@
       <button class="head" onclick={() => toggleGroup("env")}>Environment <Icon name="ChevDown" /></button>
       <div class="items">
         {#each facets.environments || [] as e (e)}
-          <div class="item" class:on={e === envSel} role="button" tabindex="0" onclick={() => pickEnv(e)} onkeydown={(e) => (e.key === "Enter" || e.key === " ") && pickEnv(e)}>
+          <div class="item" class:on={e === envSel} onclick={() => pickEnv(e)} >
             <span>{e}</span>
             <span class="marks"><span class="inc"><Icon name="Check" /></span></span>
           </div>

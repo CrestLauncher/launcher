@@ -53,8 +53,9 @@
 
   // ---------------- console column ----------------
   // The Console tool button (next to the account chip, before GitHub) shows
-  // or hides the console column on any page. Persisted in settings
-  // (keepConsoleOpen) so it survives restarts.
+  // or hides the console. The console column itself only exists on the Play
+  // page (per the user's request); on skins/mods/servers the page's own side
+  // panel or main content fills the window instead.
   let consoleEl = $state(null);
 
   // Auto-scroll on new lines.
@@ -100,6 +101,12 @@
   }
 
   onMount(async () => {
+    // No tab navigation: swallow Tab (and Shift+Tab) globally.
+    const noTab = (e) => {
+      if (e.key === "Tab") e.preventDefault();
+    };
+    window.addEventListener("keydown", noTab);
+
     const unsubs = [
       await listen("console://line", (e) => {
         pushLine(e.payload.kind, e.payload.message, e.payload.ts);
@@ -132,13 +139,16 @@
     api.getNews().then((n) => news.set(n)).catch(() => {});
     api.recentServers().then((r) => recent.set(r)).catch(() => {});
 
-    return () => unsubs.forEach((u) => u());
+    return () => {
+      window.removeEventListener("keydown", noTab);
+      unsubs.forEach((u) => u());
+    };
   });
 </script>
 
 <div
   class="window"
-  class:no-console={!$consoleOpen}
+  class:no-console={!($consoleOpen && $page === "play")}
   class:on-servers={$page === "servers"}
   class:on-skins={$page === "skins"}
   class:on-mods={$page === "mods"}
@@ -235,12 +245,12 @@
   </main>
 
   <!-- ================= Console column =================
-       Toggled by the Console tool button; works on every page. On skins/mods
-       the page's side panel occupies the same column via .side grid-area. -->
-  {#if $consoleOpen}
+       Toggled by the Console tool button. Only rendered on the Play page —
+       on skins/mods/servers the page's own layout fills the window. -->
+  {#if $consoleOpen && $page === "play"}
     <aside class="console">
       <h2>Console</h2>
-      <pre bind:this={consoleEl} tabindex="-1" aria-label="Launcher console">{#each $consoleLines as ln, i (i)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>
+      <pre bind:this={consoleEl} aria-label="Launcher console">{#each $consoleLines as ln, i (i)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>
     </aside>
   {/if}
 </div>
