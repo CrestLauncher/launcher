@@ -15,7 +15,7 @@ name = "crest-launcher"
 path = "src/main.rs"
 
 [build-dependencies]
-tauri-build = { version = "2", features = ["devtools"] }
+tauri = { version = "2", features = ["devtools"] }
 
 [dependencies]
 tauri = { version = "2", features = ["devtools"] }
