@@ -101,7 +101,9 @@ pub fn loaders_from_manifest(manifest: &Manifest, include_snapshots: bool) -> Ve
     ]
 }
 
-/// Fetch the manifest if the cache is older than 6 hours.
+/// Fetch the manifest if the cache is older than 6 hours. Offline: serve the
+/// stale cache instead of failing (an unreachable network used to make
+/// list_versions error out, which left the picker's loader dropdown empty).
 pub async fn refresh_manifest(app: &AppHandle) -> Result<Manifest, String> {
     let state = state::State::global();
     if let Some(m) = state.manifest.read().await.clone() {
@@ -115,11 +117,33 @@ pub async fn refresh_manifest(app: &AppHandle) -> Result<Manifest, String> {
             return Ok(m);
         }
     }
-    let v: Value = http::get_json(PISTON_MANIFEST).await?;
-    let m: Manifest = serde_json::from_value(v).map_err(|e| e.to_string())?;
-    state::save_manifest(app, &m).await?;
-    *state.manifest.write().await = Some(m.clone());
-    Ok(m)
+
+    let fetch = async { http::get_json::<Value>(PISTON_MANIFEST).await };
+    match fetch.await {
+        Ok(v) => {
+            let m: Manifest = serde_json::from_value(v).map_err(|e| e.to_string())?;
+            state::save_manifest(app, &m).await?;
+            *state.manifest.write().await = Some(m.clone());
+            Ok(m)
+        }
+        Err(e) => {
+            // Network failed: fall back to whatever we already have (state or
+            // the on-disk cache), no matter its age.
+            if let Some(m) = state.manifest.read().await.clone() {
+                if !m.versions.is_empty() {
+                    events::log(
+                        app,
+                        ConsoleLineKind::Warn,
+                        &format!("[Crest Launcher JAR] Version manifest offline, using cached copy ({e})"),
+                    );
+                    return Ok(m);
+                }
+            }
+            Err(format!(
+                "Could not fetch the version manifest and no cache exists ({e}). Check your connection and retry."
+            ))
+        }
+    }
 }
 
 /// The command the picker calls: list loaders with majors/subs.

@@ -74,7 +74,8 @@ impl Default for Settings {
             selected_loader: "Crest".into(),
             selected_addon: "fabric".into(),
             last_page: "play".into(),
-            keep_console_open: false,
+            // Ship with the console visible (main.html default).
+            keep_console_open: true,
         }
     }
 }

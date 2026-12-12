@@ -44,13 +44,14 @@ svg { display: block; }
 img { display: block; }
 
 /* ---------------- Window ----------------
-   Column layout per page, 1:1 with the mockups:
-   - main/play + servers: 400px console column, gap 28px/18px
-   - skins: 350px side column, gap 18px
-   - mods: 330px side column, gap 18px */
+   The console column is toggled with the Console tool button and can appear
+   on every page. Pages with a side panel (skins/mods) put the panel in the
+   same right-hand column; when the console is open there, the panel sits
+   left of it (side 350/330px + console 400px) like the mockup grids. */
 .window {
   display: grid;
   grid-template-rows: 100px 1fr;
+  /* Base (play page with console open): 400px console column, main.html. */
   grid-template-columns: minmax(0, 1fr) 400px;
   grid-template-areas:
     "top     top"
@@ -64,19 +65,36 @@ img { display: block; }
   padding: 0 var(--pad) var(--pad);
   column-gap: var(--gap);
 }
-/* server.html uses an 18px gap with the console column */
+.window .content { grid-area: content; }
+.window .console { grid-area: console; }
+
+/* Console open: 400px (servers gap 18px per server.html) */
 .window.on-servers { --gap: 18px; }
-/* skins.html / modpage.html: side column instead of console */
-.window.no-console {
-  grid-template-columns: minmax(0, 1fr) 350px;
-  grid-template-areas:
-    "top top"
-    "content side";
-  --gap: 18px;
+
+/* Console hidden: the page's side panel takes the right column
+   (skins 350px / mods 330px, gap 18px); without a side panel the
+   main content spans the full width. */
+.window.no-console { grid-template-columns: minmax(0, 1fr) auto; }
+.window.no-console.on-skins {
+  grid-template-columns: minmax(0, 1fr) 350px; --gap: 18px;
+  grid-template-areas: "top top" "content side";
 }
 .window.no-console.on-mods {
-  grid-template-columns: minmax(0, 1fr) 330px;
+  grid-template-columns: minmax(0, 1fr) 330px; --gap: 18px;
+  grid-template-areas: "top top" "content side";
 }
+.window.no-console:not(.on-skins):not(.on-mods) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "top"
+    "content";
+}
+
+/* Console open on skins/mods: side panel + console side by side. */
+.window.on-skins, .window.on-mods { --gap: 18px; }
+.window.on-skins { grid-template-columns: minmax(0, 1fr) 350px 400px; grid-template-areas: "top top top" "content side console"; }
+.window.on-mods { grid-template-columns: minmax(0, 1fr) 330px 400px; grid-template-areas: "top top top" "content side console"; }
+.window.on-skins .side, .window.on-mods .side { grid-area: side; }
 
 /* ---------------- Top bar ---------------- */
 .topbar {

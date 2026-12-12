@@ -77,3 +77,42 @@
 - events: progress() also logs a "[PROGRESS] n" console line.
 - launch/versions: console prefixes "[Crest Launcher JAR]"; game output
   prefixed "[GAME]".
+
+# Round 2 — the 8 user-reported issues
+
+1. **Accounts drawer Close button** — the drawer used Svelte 4's
+   `createEventDispatcher`; in the Svelte 5 runes component the event never
+   fired, so Close (and Escape/backdrop) did nothing. Replaced with an
+   `onclose` callback prop; focus/Escape handling moved to a proper onMount
+   (was re-running on every state change).
+2. **Nav inconsistency** — the second nav slot was "Versions" on the play
+   page (opening the picker) and "Mods" elsewhere: same icon, two behaviors.
+   Nav is now one fixed set everywhere: Play / Mods / Skins / Servers. The
+   version picker stays reachable from the launch button's caret (as in
+   version.html).
+3. **First launch opened Mods** — the app restored `lastPage`, which was only
+   persisted by non-play pages, so "mods" stuck forever. Startup now always
+   opens Play; `lastPage` persistence removed.
+4. **Missing release-time notification** — the backend already sent
+   `releaseTime` per version but nothing used it. Now: the detail view shows
+   "RELEASED <date>" / "SNAPSHOT <date>", and when the manifest contains a
+   release newer than the last one seen, the News panel shows a banner + a
+   one-time toast ("New version out: Minecraft x.y.z"), persisted per version.
+5. **Loader dropdown empty** — when `list_versions` failed (or was still
+   loading) the picker fell straight into "No versions match" with an empty
+   menu. Now the picker has distinct Loading / Error+Retry / "No versions for
+   <loader>" states, and the backend serves a stale manifest cache instead of
+   erroring when offline.
+6. **Console toggle** — the Console tool button (next to the account chip,
+   before GitHub, as in the UI preview) now shows/hides the console column on
+   every page. Layouts: play/servers 400px console; skins/mods keep their side
+   panel and, with the console open, sit side-by-side (side+console columns).
+   Persisted as `keepConsoleOpen` (new installs default to open).
+7. **"No versions match"** — same root cause as 5 (see above): the empty-note
+   now only appears for a genuine no-match search.
+8. **Version art is now data-driven** — new convention registry
+   (`src/lib/versionArt.js`): family art `a<family>.jpg` (a121.jpg = 1.21),
+   sub art `s<version>.jpg` (s1215.jpg = 1.21.5), with automatic fallbacks
+   (sub -> family art; family -> shared rotation). Adding art = dropping a
+   file in `static/assets/art/versions/`, no code change. Documented in
+   `docs/version-art.md`.

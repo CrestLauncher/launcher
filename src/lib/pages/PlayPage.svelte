@@ -10,22 +10,44 @@
     selectedAddon,
     launchState,
     patchSettings,
+    settings,
     toast,
   } from "../stores.js";
 
   // ---------- data ----------
-  let loaders = $state([]); // [{id,name,majors:[{id,subs:[{v,kind}]}]}]
+  let loaders = $state([]); // [{id,name,majors:[{id,subs:[{v,kind,releaseTime}]}]}]
   let loading = $state(true);
+  let loadError = $state("");
 
-  onMount(async () => {
+  async function fetchVersions() {
+    loading = true;
+    loadError = "";
     try {
-      const ls = await api.listVersions();
-      loaders = ls;
+      loaders = await api.listVersions();
+      notifyIfNewRelease();
     } catch (e) {
-      toast(e?.message || String(e), "error");
+      loadError = e?.message || String(e);
+      loaders = [];
     } finally {
       loading = false;
     }
+  }
+
+  // One-time "new version out" toast + console line (checkGameUpdates).
+  let notifiedKey = "";
+  async function notifyIfNewRelease() {
+    const s = newestRelease;
+    if (!s?.releaseTime) return;
+    const seen = ($settings?.[LAST_SEEN_KEY] || "").toString();
+    const key = `${s.v}`;
+    if (seen === key || notifiedKey === key) return; // already known
+    notifiedKey = key;
+    toast(`New version out: Minecraft ${s.v}`, "ok");
+    markReleaseSeen();
+  }
+
+  onMount(() => {
+    fetchVersions();
     window.addEventListener("crest:open-picker", openPicker);
     return () => window.removeEventListener("crest:open-picker", openPicker);
   });
@@ -116,31 +138,61 @@
       ? `<img src="/assets/addons/grass.png" alt="">`
       : `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 2.3A10.2 10.2 0 1 0 21.7 16 8.3 8.3 0 0 1 15.5 2.3Z"/></svg>`;
 
-  // Version art by family id (from the mockup ART dict); subs rotate s4-s6.
-  const ART = {
-    "26.1": "/assets/art/versions/a26.jpg",
-    "26": "/assets/art/versions/a26.jpg",
-    "1.21": "/assets/art/versions/a121.jpg",
-    "1.20": "/assets/art/versions/a120.jpg",
-    "1.8": "/assets/art/versions/a18.jpg",
-  };
-  const SUBART = [
-    "/assets/art/versions/s4.jpg",
-    "/assets/art/versions/s5.jpg",
-    "/assets/art/versions/s6.jpg",
-  ];
-  const artFor = (familyId) => ART[familyId] || SUBART[familyId.length % 3];
-  const subArtFor = (idx) => SUBART[idx % 3];
-  // The sub's own art (version.html detail uses the sub's carousel art).
-  const subIndexOf = (v) => major?.subs.findIndex((s) => s.v === v) ?? 0;
-  const detailArtFor = () => {
-    const i = subIndexOf(sub);
-    return i >= 0 ? subArtFor(i) : artFor(major?.id || "");
-  };
+  // ---------- version art (convention registry — see lib/versionArt.js) ----------
+  // Family cards use a<family>.jpg, subs use s<version>.jpg; adding art is
+  // just dropping a file into static/assets/art/versions/.
+  import { familyArt, subArt } from "../versionArt.js";
+
+  const artFor = (familyId, idx = 0) => familyArt(familyId, idx);
+  const subArtFor = (versionId, idx = 0, familyId = null) => subArt(versionId, familyId);
+  // The sub's own art for the detail view (falls back to family art).
+  const detailArtFor = () => subArt(sub, major?.id || null);
 
   // Detail description: verbatim from version.html DESC.
   const DESC =
     "The “Tricky Trials” update is the name given to the release of version 1.21 on June 13, 2024. This update introduces a variety of gameplay changes such as: new structures, new mobs, new weapons, and new items. Some of these new features include: Trial Chambers (Structure), Breeze & Bogged (Mobs), Mace (Weapon), Wind Charge (Item), and the Crafter (Block).";
+
+  // ---------- release time (from the manifest, e.g. 2024-06-13) ----------
+  // "RELEASED JUNE 13 2024" for releases; snapshots keep their SNAPSHOT tag.
+  const subOf = (v) => major?.subs.find((s) => s.v === v) || null;
+  const releaseLine = $derived.by(() => {
+    const s = subOf(sub);
+    if (!s?.releaseTime) return null;
+    const d = new Date(s.releaseTime);
+    if (isNaN(d)) return null;
+    const text = `${s.kind === "release" ? "RELEASED" : "SNAPSHOT"} ${d.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }).toUpperCase()}`;
+    return { text, title: `Release time: ${s.releaseTime}` };
+  });
+
+  // ---------- "new version out" notification (checkGameUpdates setting) ----------
+  // When the manifest contains a release newer than the last one we knew
+  // about, tell the user once via the news panel + a console line.
+  const LAST_SEEN_KEY = "lastSeenRelease";
+  const newestRelease = $derived.by(() => {
+    let best = null;
+    let bestT = 0;
+    for (const l of loaders) {
+      for (const m of l.majors) {
+        for (const s of m.subs) {
+          if (s.kind !== "release") continue;
+          const t = Date.parse(s.releaseTime || "");
+          if (!isNaN(t) && t > bestT) { bestT = t; best = s; }
+        }
+      }
+    }
+    return best;
+  });
+  const newVersionNotice = $derived.by(() => {
+    if (!newestRelease?.releaseTime) return null;
+    return `Minecraft ${newestRelease.v} released on ${new Date(newestRelease.releaseTime).toLocaleDateString()} — pick it in the version selector.`;
+  });
+
+  async function markReleaseSeen() {
+    if (!newestRelease) return;
+    try {
+      await patchSettings({ [LAST_SEEN_KEY]: newestRelease.v });
+    } catch { /* offline */ }
+  }
 
   // ---------- keyboard (version.html) ----------
   function onPickerKeydown(e) {
@@ -302,12 +354,27 @@
 
       <div class="p-body">
         {#if view === "majors"}
-          {#if filteredMajors.length}
+          {#if loading}
+            <div class="empty-note">Loading versions…</div>
+          {:else if loadError}
+            <div class="empty-note">
+              <p>Couldn't load the version list.</p>
+              <p class="err">{loadError}</p>
+              <button class="retry" onclick={fetchVersions}>Retry</button>
+            </div>
+          {:else if !loader}
+            <div class="empty-note">No loaders available.</div>
+          {:else if !loader.majors.length}
+            <div class="empty-note">
+              <p>No versions for {loader.name} yet.</p>
+              <button class="retry" onclick={fetchVersions}>Refresh</button>
+            </div>
+          {:else if filteredMajors.length}
             <div class="cards">
-              {#each filteredMajors as m (m.id)}
+              {#each filteredMajors as m, mi (m.id)}
                 <button
                   class="vcard"
-                  style={`background-image:url('${artFor(m.id)}')`}
+                  style={`background-image:url('${artFor(m.id, mi)}')`}
                   onclick={() => { pickMajorId = m.id; focus = Math.min(1, m.subs.length - 1); view = "subs"; }}
                 >
                   <span class="t">{loader.name} {m.id}</span>
@@ -325,7 +392,7 @@
                   <button
                     class="vcard sub {i === focus ? 'mid' : 'side'}"
                     data-focus={i}
-                    style={`background-image:url('${subArtFor(i)}')`}
+                    style={`background-image:url('${subArtFor(major.subs[i].v, i, major.id)}')`}
                     onclick={() => (i === focus ? pickSub(major.subs[i].v) : (focus = i))}
                   >
                     <span class="t">{major.subs[i].v}</span>
@@ -355,6 +422,9 @@
             </div>
             <div class="d-info">
               <p>{DESC}</p>
+              {#if releaseLine}
+                <div class="d-release" title={releaseLine.title}>{releaseLine.text}</div>
+              {/if}
               <div class="d-addons">
                 <h3>Addons</h3>
                 {#each addonList as a (a.id)}
@@ -388,6 +458,12 @@
   <section class="col">
     <h2>Latest News</h2>
     <div class="panel">
+      {#if newVersionNotice}
+        <div class="release-note" role="status">
+          <Icon name="Play" />
+          <span>{newVersionNotice}</span>
+        </div>
+      {/if}
       {#if newsEntry}
         <div class="entry-head">
           <span class="entry-date">{newsEntry.date}</span>
@@ -564,6 +640,25 @@
   .vcard .t { position: relative; font: 700 clamp(26px, 14cqw, 52px)/1 var(--font-display); letter-spacing: -.5px; text-transform: uppercase; text-shadow: 0 2px 14px rgba(0,0,0,.45); padding: 0 6px; }
   .vcard.sub .t { font-size: clamp(30px, 19cqw, 62px); }
   .empty-note { height: 100%; display: grid; place-items: center; color: #8a8a8a; font: 500 15px var(--font-display); }
+  .empty-note p { margin: 4px 0; }
+  .empty-note .err { color: #6f6f6f; font-size: 11px; max-width: 420px; }
+  .empty-note .retry, .d-release {
+    margin-top: 10px; height: 26px; padding: 0 14px; border-radius: 6px;
+    background: var(--accent); color: #fff; font: 700 12px var(--font-display); letter-spacing: .2px;
+  }
+  .empty-note .retry:hover { filter: brightness(1.1); }
+  /* Release-time line under the detail description. */
+  .d-release {
+    display: inline-block; margin: 6px 0 0; align-self: flex-start; cursor: default;
+    background: #1a1a1a; color: #cfcfcf; font-weight: 600;
+  }
+  /* "New version out" banner at the top of the news panel. */
+  .release-note {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 10px; padding: 8px 10px;
+    background: var(--accent-soft); border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0;
+    font: 500 12.5px/1.4 var(--font-ui); color: var(--text);
+  }
+  .release-note :global(svg) { width: 14px; height: 14px; color: var(--accent); flex: none; }
 
   .car { height: 100%; display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1fr) minmax(0, .82fr); gap: clamp(40px, 7%, 76px); position: relative; }
   .car .ghost { visibility: hidden; }

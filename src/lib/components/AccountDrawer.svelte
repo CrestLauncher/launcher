@@ -1,10 +1,13 @@
 <script>
-  import { createEventDispatcher } from "svelte";
+  import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
   import * as api from "../api.js";
   import { accounts, activeAccountId, refreshAccounts, toast } from "../stores.js";
 
-  const dispatch = createEventDispatcher();
+  // The parent (App.svelte) closes the drawer by removing it from the DOM.
+  // (A callback prop, not createEventDispatcher: the old build never
+  // delivered the event, so the Close button did nothing.)
+  let { onclose = () => {} } = $props();
 
   let nameInput = $state("");
   let formOpen = $state(false);
@@ -116,12 +119,12 @@
 
   function close() {
     cancelMs();
-    dispatch("close");
+    onclose();
   }
 
   // Reference focus handling: drawer gets focus on open, the chip regains it
-  // on close; Escape closes.
-  $effect(() => {
+  // on close; Escape closes. Runs once (not per state change).
+  onMount(() => {
     requestAnimationFrame(() => drawerEl?.focus({ preventScroll: true }));
     userBtnEl = document.getElementById("user-btn");
     const off = (e) => e.key === "Escape" && close();

@@ -16,7 +16,6 @@
   import {
     page,
     consoleLines,
-    progress,
     launchState,
     toasts,
     pushLine,
@@ -29,43 +28,40 @@
     selectedVersion,
     selectedLoader,
     selectedAddon,
+    consoleOpen,
+    toggleConsole,
+    restoreConsoleOpen,
   } from "./lib/stores.js";
 
   const appWindow = getCurrentWindow();
 
   // ---------------- navigation ----------------
-  // Nav icon set per page, exactly like the mockups:
-  //   play pages (main/account/settings mockups): Play Versions Skins Servers
-  //   skins/mods/servers pages: Play Mods Skins Servers
-  // "Versions" keeps the version.html behaviour: it opens the picker on the
-  // Play page (that is what the version mockup shows).
-  const nav = $derived(
-    $page === "skins" || $page === "mods" || $page === "servers"
-      ? [
-          { id: "play", label: "Play", icon: "Play", target: "play" },
-          { id: "mods", label: "Mods", icon: "Versions", target: "mods" },
-          { id: "skins", label: "Skins", icon: "Skins", target: "skins" },
-          { id: "servers", label: "Servers", icon: "Servers", target: "servers" },
-        ]
-      : [
-          { id: "play", label: "Play", icon: "Play", target: "play" },
-          { id: "versions", label: "Versions", icon: "Versions", target: "play", picker: true },
-          { id: "skins", label: "Skins", icon: "Skins", target: "skins" },
-          { id: "servers", label: "Servers", icon: "Servers", target: "servers" },
-        ]
-  );
+  // One fixed nav everywhere: Play / Mods / Skins / Servers.
+  // (The old build showed "Versions" in the second slot on some pages and
+  // "Mods" on others — same icon, two different destinations. The Versions
+  // picker is reachable from the Play page's launch button, like version.html.)
+  const NAV = [
+    { id: "play", label: "Play", icon: "Play", target: "play" },
+    { id: "mods", label: "Mods", icon: "Versions", target: "mods" },
+    { id: "skins", label: "Skins", icon: "Skins", target: "skins" },
+    { id: "servers", label: "Servers", icon: "Servers", target: "servers" },
+  ];
 
   function navClick(item) {
-    if (item.picker) {
-      page.set("play");
-      window.dispatchEvent(new CustomEvent("crest:open-picker"));
-    } else {
-      page.set(item.target);
-    }
+    page.set(item.target);
   }
 
-  // The pages that show the console column (main + servers mockups).
-  const consoleVisible = $derived(["play", "servers"].includes($page));
+  // ---------------- console column ----------------
+  // The Console tool button (next to the account chip, before GitHub) shows
+  // or hides the console column on any page. Persisted in settings
+  // (keepConsoleOpen) so it survives restarts.
+  let consoleEl = $state(null);
+
+  // Auto-scroll on new lines.
+  $effect(() => {
+    $consoleLines;
+    if (consoleEl) consoleEl.scrollTop = consoleEl.scrollHeight;
+  });
 
   // ---------------- window controls ----------------
   const minimize = () => appWindow.minimize();
@@ -103,26 +99,14 @@
     }
   }
 
-  // Console tool: focuses the console panel (mockups show it as a plain
-  // button; this gives it a harmless, console-related action).
-  let consoleEl = $state(null);
-  function focusConsole() {
-    consoleEl?.focus({ preventScroll: false });
-    consoleEl?.scrollTo({ top: consoleEl.scrollHeight });
-  }
-
-  // Console auto-scroll. $state so binding updates trigger the effect.
-  $effect(() => {
-    $consoleLines;
-    if (consoleEl) consoleEl.scrollTop = consoleEl.scrollHeight;
-  });
-
   onMount(async () => {
     const unsubs = [
       await listen("console://line", (e) => {
         pushLine(e.payload.kind, e.payload.message, e.payload.ts);
       }),
-      await listen("console://progress", (e) => progress.set(e.payload)),
+      await listen("console://progress", () => {
+        /* progress renders as console lines */
+      }),
       await listen("console://state", (e) => launchState.set(e.payload)),
       await listen("console://toast", (e) => {
         toasts.update((t) => [...t, { ...e.payload, id: Math.random() }]);
@@ -134,12 +118,15 @@
       if (st.selectedVersion) selectedVersion.set(st.selectedVersion);
       if (st.selectedLoader) selectedLoader.set(st.selectedLoader);
       if (st.selectedAddon) selectedAddon.set(st.selectedAddon);
-      if (st.lastPage && ["play", "skins", "servers", "mods"].includes(st.lastPage)) {
-        page.set(st.lastPage);
-      }
+      // Restore the console column state (default: open).
+      restoreConsoleOpen(st.keepConsoleOpen);
     } catch (e) {
       console.error("settings load failed", e);
     }
+
+    // First launch always opens on Play. (The old build persisted lastPage
+    // and started on whatever page you last visited — e.g. Mods.)
+    page.set("play");
 
     refreshAccounts().catch(() => {});
     api.getNews().then((n) => news.set(n)).catch(() => {});
@@ -149,7 +136,13 @@
   });
 </script>
 
-<div class="window" class:no-console={!consoleVisible} class:on-servers={$page === "servers"} class:on-mods={$page === "mods"}>
+<div
+  class="window"
+  class:no-console={!$consoleOpen}
+  class:on-servers={$page === "servers"}
+  class:on-skins={$page === "skins"}
+  class:on-mods={$page === "mods"}
+>
   <!-- ================= Top bar ================= -->
   <header class="topbar">
     <div class="brand" data-tauri-drag-region>
@@ -161,11 +154,11 @@
     </div>
 
     <nav class="nav" aria-label="Main">
-      {#each nav as item (item.id)}
+      {#each NAV as item (item.id)}
         <button
           aria-label={item.label}
           title={item.label}
-          aria-current={item.target === $page && !item.picker ? "page" : undefined}
+          aria-current={item.target === $page ? "page" : undefined}
           onclick={() => navClick(item)}
         >
           <Icon name={item.icon} />
@@ -189,7 +182,13 @@
         </div>
       </button>
       <div class="tools">
-        <button class="tool" aria-label="Console" title="Console" onclick={focusConsole}>
+        <button
+          class="tool"
+          aria-label="Console"
+          title="Console"
+          aria-pressed={$consoleOpen}
+          onclick={() => toggleConsole()}
+        >
           <Icon name="Console" />
         </button>
         <button class="tool" aria-label="GitHub" title="GitHub" onclick={openGithub}>
@@ -235,8 +234,10 @@
     {/if}
   </main>
 
-  <!-- ================= Console column ================= -->
-  {#if consoleVisible}
+  <!-- ================= Console column =================
+       Toggled by the Console tool button; works on every page. On skins/mods
+       the page's side panel occupies the same column via .side grid-area. -->
+  {#if $consoleOpen}
     <aside class="console">
       <h2>Console</h2>
       <pre bind:this={consoleEl} tabindex="-1" aria-label="Launcher console">{#each $consoleLines as ln, i (i)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>

@@ -5,10 +5,30 @@ import { writable, derived } from "svelte/store";
 import { getSettings, setSettings, listAccounts } from "./api.js";
 
 // ---------------- Router ----------------
-export const page = writable("play"); // play | versions | skins | servers | mods | settings | account
+export const page = writable("play"); // play | skins | servers | mods
 
 export function goto(p) {
   page.set(p);
+}
+
+// ---------------- Console column ----------------
+// Shown/hidden with the Console tool button; persisted as keepConsoleOpen.
+export const consoleOpen = writable(true);
+let initialized = false;
+consoleOpen.subscribe((v) => {
+  // The first fire is the default (or the value restored from settings);
+  // only real user toggles are persisted.
+  if (!initialized) { initialized = true; return; }
+  import("./api.js").then(({ setSettings }) =>
+    setSettings({ keepConsoleOpen: v }).catch(() => {})
+  );
+});
+export function toggleConsole() {
+  consoleOpen.update((v) => !v);
+}
+/** Restore from settings without re-persisting. */
+export function restoreConsoleOpen(v) {
+  if (typeof v === "boolean") consoleOpen.set(v);
 }
 
 // ---------------- Console ----------------
