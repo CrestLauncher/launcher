@@ -76,7 +76,9 @@ pub fn state(app: &AppHandle, s: &str) {
     let _ = app.emit("console://state", s);
 }
 
-/// Small user-facing notification.
+/// Small user-facing notification. The frontend listens for "console://toast"
+/// (App.svelte); currently unused server-side but part of the event API.
+#[allow(dead_code)]
 pub fn toast(app: &AppHandle, message: &str, kind: &str) {
     let _ = app.emit(
         "console://toast",
@@ -88,6 +90,7 @@ pub fn toast(app: &AppHandle, message: &str, kind: &str) {
 }
 
 #[derive(Serialize, Clone)]
+#[allow(dead_code)] // payload of events::toast; kept with the emit API above
 struct ToastEvent {
     message: String,
     kind: String, // info | ok | error

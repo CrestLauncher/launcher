@@ -149,9 +149,12 @@ pub struct ManifestVersion {
 #[derive(Clone, Debug)]
 pub struct MsLogin {
     pub device_code: String,
+    // Mirrored into the start_microsoft response for the UI; not re-read here.
+    #[allow(dead_code)]
     pub interval: u64,
     pub expires_at: i64, // unix seconds
     pub user_code: String,
+    #[allow(dead_code)]
     pub verification_uri: String,
     pub status: String, // "pending" | "done" | "error" | "cancelled"
     pub error: Option<String>,

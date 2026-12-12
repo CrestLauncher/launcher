@@ -79,8 +79,8 @@
     }
   }
 
-  // Console auto-scroll
-  let consoleEl;
+  // Console auto-scroll. $state so binding updates trigger the effect.
+  let consoleEl = $state(null);
   $effect(() => {
     $consoleLines;
     if (consoleEl) consoleEl.scrollTop = consoleEl.scrollHeight;
@@ -206,7 +206,7 @@
   {#if consoleVisible}
     <aside class="console">
       <h2>Console</h2>
-      <pre bind:this={consoleEl} tabindex="0" aria-label="Launcher console">{#each $consoleLines as ln, i (i)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>
+      <pre bind:this={consoleEl} tabindex="-1" aria-label="Launcher console">{#each $consoleLines as ln, i (i)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>
       <div
         class="cprog"
         role="progressbar"

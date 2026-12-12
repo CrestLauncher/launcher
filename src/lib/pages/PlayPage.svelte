@@ -213,8 +213,9 @@
                     data-l={l.id}
                     aria-selected={l.id === loader?.id}
                     onclick={() => { selectedLoader.set(l.name); menu = false; query = ""; }}
+                    onkeydown={(e) => { if (e.key === "Enter") { selectedLoader.set(l.name); menu = false; query = ""; } }}
                   >
-                    <span class="ico"><img src={LOADER_IMG[l.id] || LOADER_IMG.crest} alt="" />{l.name}
+                    <span class="ico"><img src={LOADER_IMG[l.id] || LOADER_IMG.crest} alt="" />{l.name}</span>
                   </li>
                 {/each}
               </ul>

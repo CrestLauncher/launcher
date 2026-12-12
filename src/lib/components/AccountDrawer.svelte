@@ -123,7 +123,7 @@
 </script>
 
 <div class="drawer-root" role="presentation" onmousedown={(e) => e.target === e.currentTarget && close()}>
-  <aside class="drawer" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="d-title">
+  <div class="drawer" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="d-title">
     <div class="d-head">
       <h2 id="d-title">Accounts List</h2>
       <button class="d-close" onclick={close}><Icon name="X" />Close</button>
@@ -190,7 +190,7 @@
       {/if}
       <button id="add-offline" onclick={() => { formOpen = true; }}>Add Offline Account</button>
     </div>
-  </aside>
+  </div>
 </div>
 
 <style>
@@ -230,7 +230,8 @@
   .acct .btns .sel[aria-pressed="true"] { font-weight: 500; background: var(--ok-dim); color: #d9d9d9; cursor: default; }
   .acct .btns .del { background: var(--danger); padding: 0 14px; font-size: 13px; }
   .acct .btns .del:hover { filter: brightness(1.12); }
-  .acct .btns .del.sure { background: #8f2d2a; box-shadow: 0 0 0 2px var(--danger); }
+  /* .sure is toggled at runtime via classList in del(); :global keeps the selector alive. */
+  .acct .btns .del:global(.sure) { background: #8f2d2a; box-shadow: 0 0 0 2px var(--danger); }
   .d-empty { padding: 30px 8px; text-align: center; color: var(--text-mute); font: 500 14px var(--font-ui); }
 
   .d-add { display: flex; flex-direction: column; gap: 8px; }

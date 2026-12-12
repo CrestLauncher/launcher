@@ -2,6 +2,7 @@
 // Svelte 5 runes-based stores.
 
 import { writable, derived } from "svelte/store";
+import { getSettings, setSettings, listAccounts } from "./api.js";
 
 // ---------------- Router ----------------
 export const page = writable("play"); // play | versions | skins | servers | mods | settings | account
@@ -36,13 +37,11 @@ export function toast(message, kind = "info") {
 // ---------------- Settings ----------------
 export const settings = writable(null);
 export async function refreshSettings() {
-  const { getSettings } = await import("./api.js");
   const s = await getSettings();
   settings.set(s);
   return s;
 }
 export async function patchSettings(patch) {
-  const { setSettings } = await import("./api.js");
   const s = await setSettings(patch);
   settings.set(s);
   return s;
@@ -52,7 +51,6 @@ export async function patchSettings(patch) {
 export const accounts = writable([]);
 export const activeAccountId = writable(null); // set on select; backend "used" tracks it
 export async function refreshAccounts() {
-  const { listAccounts } = await import("./api.js");
   accounts.set(await listAccounts());
 }
 

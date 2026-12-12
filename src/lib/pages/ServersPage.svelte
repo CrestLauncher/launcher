@@ -75,10 +75,7 @@
     try {
       await api.addRecentServer(r.address.split(":")[0], r.address);
       toast(`Joining ${r.address}… launch the game to connect.`, "ok");
-      const { recentServers } = await import("../api.js");
-      // refresh the store
-      const { recent } = await import("../stores.js");
-      recent.set(await recentServers());
+      recent.set(await api.recentServers());
     } catch (e) {
       toast(e?.message || String(e), "error");
     }

@@ -164,7 +164,9 @@ fn sha1_matches(bytes: &[u8], expected: &str) -> bool {
     hex::encode(h.finalize()) == expected.to_lowercase()
 }
 
-/// Percent 0..=100 helper.
+/// Percent 0..=100 helper. Reserved for byte-exact download progress;
+/// current launch/install code emits coarse percentages directly.
+#[allow(dead_code)]
 pub fn pct(done: u64, total: u64) -> u8 {
     if total == 0 {
         100

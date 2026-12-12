@@ -14,7 +14,10 @@ static GAME: std::sync::OnceLock<Mutex<Option<GameHandle>>> = std::sync::OnceLoc
 
 struct GameHandle {
     child: Arc<tokio::sync::Mutex<tokio::process::Child>>,
+    // Recorded for diagnostics; the runtime paths only read `child`.
+    #[allow(dead_code)]
     started: chrono::DateTime<chrono::Local>,
+    #[allow(dead_code)]
     version: String,
 }
 

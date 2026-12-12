@@ -1,7 +1,7 @@
 <script>
   import Icon from "./Icon.svelte";
   import * as api from "../api.js";
-  import { settings, refreshSettings, toast } from "../stores.js";
+  import { settings, refreshSettings, patchSettings, toast } from "../stores.js";
 
   let { open = $bindable(false) } = $props();
 
@@ -40,7 +40,7 @@
     // Sliders keep min<=max consistent like the mockup.
     if (patch.minRam && s && patch.minRam > s.maxRam) patch.maxRam = patch.minRam;
     if (patch.maxRam && s && patch.minRam > patch.maxRam) patch.minRam = patch.maxRam;
-    import("../stores.js").then((m) => m.patchSettings(patch)).catch(() => {});
+    patchSettings(patch).catch(() => {});
   }
 
   // Slider percentage for the track fill + output position.
@@ -91,20 +91,20 @@
 </script>
 
 {#if open}
-  <div class="modal-root" onmousedown={(e) => e.target === e.currentTarget && close()}>
+  <div class="modal-root" role="presentation" onmousedown={(e) => e.target === e.currentTarget && close()}>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="m-title">
       <aside class="m-side">
         <label class="m-search">
           <Icon name="Search" />
           <input bind:value={q} type="search" placeholder="Search settings..." autocomplete="off" />
         </label>
-        <nav class="m-nav" role="tablist" aria-orientation="vertical">
+        <div class="m-nav" role="tablist" aria-orientation="vertical">
           {#each TABS as t (t.id)}
             <button role="tab" aria-selected={t.id === tab} onclick={() => (tab = t.id)}>
               <Icon name={t.icon} />{t.label}
             </button>
           {/each}
-        </nav>
+        </div>
         <div class="m-foot">
           <a href="https://github.com/CrestLauncher/launcher" aria-label="GitHub" onclick={(e) => { e.preventDefault(); window.open("https://github.com/CrestLauncher/launcher", "_blank"); }}><Icon name="GitHub" /></a>
           <span>v1.0.0</span>
@@ -216,7 +216,7 @@
                   {#if javaMenu === "java"}
                     <ul role="listbox">
                       {#each javaOptions as jo (jo)}
-                        <li role="option" aria-selected={jo === s.java} onclick={() => { set({ java: jo }); javaMenu = null; }}>{jo}</li>
+                        <li role="option" aria-selected={jo === s.java} onclick={() => { set({ java: jo }); javaMenu = null; }} onkeydown={(e) => { if (e.key === "Enter") { set({ java: jo }); javaMenu = null; } }}>{jo}</li>
                       {/each}
                     </ul>
                   {/if}
@@ -248,7 +248,7 @@
                   {#if javaMenu === "installer"}
                     <ul role="listbox">
                       {#each ["Modrinth", "CurseForge"] as i (i)}
-                        <li role="option" aria-selected={i === s.installer} onclick={() => { set({ installer: i }); javaMenu = null; }}>{i}</li>
+                        <li role="option" aria-selected={i === s.installer} onclick={() => { set({ installer: i }); javaMenu = null; }} onkeydown={(e) => { if (e.key === "Enter") { set({ installer: i }); javaMenu = null; } }}>{i}</li>
                       {/each}
                     </ul>
                   {/if}

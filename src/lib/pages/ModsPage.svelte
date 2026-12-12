@@ -174,7 +174,7 @@
       <button class="head" onclick={() => toggleGroup("gv")}>Game Version <Icon name="ChevDown" /></button>
       <div class="items">
         {#each facets.gameVersions || [] as v (v)}
-          <div class="item" class:on={v === gvSel} role="button" tabindex="0" onclick={() => pickGv(v)}>
+          <div class="item" class:on={v === gvSel} role="button" tabindex="0" onclick={() => pickGv(v)} onkeydown={(e) => (e.key === "Enter" || e.key === " ") && pickGv(v)}>
             <span>{v}</span>
             <span class="marks"><span class="inc"><Icon name="Check" /></span></span>
           </div>
@@ -194,11 +194,12 @@
             role="button"
             tabindex="0"
             onclick={() => toggleLoader(l)}
+            onkeydown={(e) => (e.key === "Enter" || e.key === " ") && toggleLoader(l)}
           >
             <span>{l}</span>
             <span class="marks">
               <span class="inc"><Icon name="Check" /></span>
-              <span class="exc" title="Exclude" onclick={(e) => { e.stopPropagation(); toggleLoader(l, true); }}>
+              <span class="exc" role="button" tabindex="0" title="Exclude" onclick={(e) => { e.stopPropagation(); toggleLoader(l, true); }} onkeydown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); toggleLoader(l, true); } }}>
                 <Icon name="Ban" />
               </span>
             </span>
@@ -212,7 +213,7 @@
       <button class="head" onclick={() => toggleGroup("cat")}>Categories <Icon name="ChevDown" /></button>
       <div class="items">
         {#each facets.categories || [] as c (c)}
-          <div class="item" class:on={catsOn.includes(c)} role="button" tabindex="0" onclick={() => toggleCat(c)}>
+          <div class="item" class:on={catsOn.includes(c)} role="button" tabindex="0" onclick={() => toggleCat(c)} onkeydown={(e) => (e.key === "Enter" || e.key === " ") && toggleCat(c)}>
             <span>{c}</span>
             <span class="marks"><span class="inc"><Icon name="Check" /></span></span>
           </div>
@@ -225,7 +226,7 @@
       <button class="head" onclick={() => toggleGroup("env")}>Environment <Icon name="ChevDown" /></button>
       <div class="items">
         {#each facets.environments || [] as e (e)}
-          <div class="item" class:on={e === envSel} role="button" tabindex="0" onclick={() => pickEnv(e)}>
+          <div class="item" class:on={e === envSel} role="button" tabindex="0" onclick={() => pickEnv(e)} onkeydown={(e) => (e.key === "Enter" || e.key === " ") && pickEnv(e)}>
             <span>{e}</span>
             <span class="marks"><span class="inc"><Icon name="Check" /></span></span>
           </div>
