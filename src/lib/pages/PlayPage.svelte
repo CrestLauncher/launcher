@@ -59,6 +59,7 @@
   let open = $state(false);
   let view = $state("majors"); // majors | subs | detail
   let pickMajorId = $state("");
+  let majorFocus = $state(0); // focused family card in the majors carousel
   let focus = $state(1);
   let sub = $state("");
   let addon = $state("");
@@ -74,6 +75,11 @@
     query = "";
     picked = false;
     note = "";
+    // Centre the carousel on the family that owns the current selection.
+    const idx = loader
+      ? loader.majors.findIndex((m) => m.subs.some((s) => s.v === $selectedVersion))
+      : -1;
+    majorFocus = idx >= 0 ? idx : 0;
   }
   function closePicker() {
     open = false;
@@ -82,15 +88,25 @@
   function goBack() {
     if (menu) { menu = false; return; }
     if (view === "detail") { view = "subs"; picked = false; }
-    else if (view === "subs") view = "majors";
+    else if (view === "subs") {
+      view = "majors";
+      majorFocus = Math.max(0, filteredMajors.findIndex((m) => m.id === pickMajorId));
+    }
     else closePicker();
   }
+  function openMajor(m) {
+    if (!m?.subs?.length) return;
+    pickMajorId = m.id;
+    focus = Math.min(1, m.subs.length - 1);
+    view = "subs";
+  }
 
-  // Focus the picker container when it opens so Left/Right reach the
-  // carousel without clicking first (the div needs tabindex for .focus()).
+  // Focus the picker container when it opens (and after each screen change)
+  // so Left/Right reach the carousel without clicking first. The clicked
+  // card is removed from the DOM, which would otherwise drop focus to <body>.
   let pickerEl = $state(null);
   $effect(() => {
-    if (open && pickerEl) pickerEl.focus({ preventScroll: true });
+    if (open && pickerEl && view) pickerEl.focus({ preventScroll: true });
   });
 
   function pickSub(v) {
@@ -145,10 +161,22 @@
   // ---------- version art (convention registry — see lib/versionArt.js) ----------
   // Family cards use a<family>.jpg, subs use s<version>.jpg; adding art is
   // just dropping a file into static/assets/art/versions/.
-  import { familyArt, subArt } from "../versionArt.js";
+  import { familyArt, subArt, PLACEHOLDER } from "../versionArt.js";
 
-  const artFor = (familyId, idx = 0) => familyArt(familyId, idx);
-  const subArtFor = (versionId, idx = 0, familyId = null) => subArt(versionId, familyId);
+  const artFor = (familyId) => familyArt(familyId);
+  const subArtFor = (versionId, familyId = null) => subArt(versionId, familyId);
+  // A KNOWN stem can point at a file that was never committed (or a new sub
+  // version can rely on its family art): try family art, then the neutral
+  // placeholder instead of leaving a broken image.
+  const onArtError = (e) => {
+    const img = e.currentTarget;
+    const fallback = img.dataset.fallback;
+    if (fallback && !img.dataset.fallbackTried) {
+      img.dataset.fallbackTried = "1";
+      if (!img.src.endsWith(fallback)) { img.src = fallback; return; }
+    }
+    if (!img.src.endsWith("/placeholder.svg")) img.src = PLACEHOLDER;
+  };
   // The sub's own art for the detail view (falls back to family art).
   const detailArtFor = () => subArt(sub, major?.id || null);
 
@@ -199,15 +227,22 @@
   }
 
   // ---------- keyboard ----------
-  // No tab navigation (per user request): Escape goes back and, in the sub
+  // No tab navigation (per user request): Escape goes back and, in either
   // carousel, Left/Right move the focus — same as version.html.
   function onPickerKeydown(e) {
     if (!open) return;
-    if (e.key === "Escape") { e.preventDefault(); goBack(); }
-    if (view === "subs" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-      if (!major) return;
-      const next = focus + (e.key === "ArrowRight" ? 1 : -1);
-      if (next >= 0 && next < major.subs.length) { e.preventDefault(); focus = next; }
+    if (e.key === "Escape") { e.preventDefault(); goBack(); return; }
+    // Don't steal Left/Right from the version search field.
+    if (e.target?.closest?.("input, textarea")) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      const delta = e.key === "ArrowRight" ? 1 : -1;
+      if (view === "majors") {
+        const next = majorFocusSafe + delta;
+        if (next >= 0 && next < filteredMajors.length) { e.preventDefault(); majorFocus = next; }
+      } else if (view === "subs" && major) {
+        const next = focus + delta;
+        if (next >= 0 && next < major.subs.length) { e.preventDefault(); focus = next; }
+      }
     }
   }
   // Outside click closes the loader menu.
@@ -256,6 +291,13 @@
     );
   });
 
+  // Clamp the carousel focus when search/loader changes the list length.
+  const majorFocusSafe = $derived.by(() => {
+    const n = filteredMajors.length;
+    if (!n) return 0;
+    return Math.min(Math.max(majorFocus, 0), n - 1);
+  });
+
   // ---------- news + recents ----------
   const newsEntry = $derived($news?.news?.[0] || null);
   const changelog = $derived($news?.changelog || null);
@@ -291,7 +333,7 @@ aria-expanded={open}
 
   <!-- ================= Version picker ================= -->
   {#if open}
-    <div class="picker" aria-label="Choose a version" bind:this={pickerEl} onkeydown={onPickerKeydown} tabindex="-1">
+    <div class="picker" role="dialog" aria-label="Choose a version" bind:this={pickerEl} onkeydown={onPickerKeydown} tabindex="-1">
       <div class="p-top">
         {#if view === "majors"}
           <div class="p-pill">
@@ -314,6 +356,7 @@ aria-expanded={menu}
               placeholder="Search your {loader?.name || 'Crest'} versions..."
               autocomplete="off"
               bind:value={query}
+              oninput={() => (majorFocus = 0)}
               aria-label="Search versions"
             />
             {#if menu}
@@ -321,7 +364,13 @@ aria-expanded={menu}
                 {#each loaders as l (l.id)}
                   <li data-l={l.id}
                     aria-selected={l.id === loader?.id}
-                    onclick={() => { selectedLoader.set(l.name); menu = false; query = ""; }}
+                    onclick={() => {
+                      selectedLoader.set(l.name);
+                      menu = false;
+                      query = "";
+                      const idx = l.majors.findIndex((m) => m.subs.some((s) => s.v === $selectedVersion));
+                      majorFocus = idx >= 0 ? idx : 0;
+                    }}
                   >
                     <span class="ico">{@html loaderIcon(l.name)}</span>{l.name}
                   </li>
@@ -362,16 +411,34 @@ aria-expanded={menu}
               <button class="retry" onclick={fetchVersions}>Refresh</button>
             </div>
           {:else if filteredMajors.length}
-            <div class="cards">
-              {#each filteredMajors as m, mi (m.id)}
-                <button
-                  class="vcard"
-                  style={`background-image:url('${artFor(m.id, mi)}')`}
-                  onclick={() => { pickMajorId = m.id; focus = Math.min(1, m.subs.length - 1); view = "subs"; }}
-                >
-                  <span class="t">{loader.name} {m.id}</span>
-                </button>
+            <div class="car majors">
+              {#each [majorFocusSafe - 1, majorFocusSafe, majorFocusSafe + 1] as i (i)}
+                {#if i >= 0 && i < filteredMajors.length}
+                  {@const m = filteredMajors[i]}
+                  <button
+                    class="vcard {i === majorFocusSafe ? 'mid' : 'side'}"
+                    data-focus={i}
+                    onclick={() => (i === majorFocusSafe ? openMajor(m) : (majorFocus = i))}
+                  >
+                    <img class="art" src={artFor(m.id)} alt="" draggable="false" decoding="async" onerror={onArtError} />
+                    <span class="t">{loader.name} {m.id}</span>
+                  </button>
+                {:else}
+                  <div class="ghost"></div>
+                {/if}
               {/each}
+              <button
+                class="arrow l"
+                disabled={majorFocusSafe <= 0}
+                aria-label="Previous version"
+                onclick={() => (majorFocus = Math.max(0, majorFocusSafe - 1))}
+              ><Icon name="Left" /></button>
+              <button
+                class="arrow r"
+                disabled={majorFocusSafe >= filteredMajors.length - 1}
+                aria-label="Next version"
+                onclick={() => (majorFocus = Math.min(filteredMajors.length - 1, majorFocusSafe + 1))}
+              ><Icon name="Right" /></button>
             </div>
           {:else}
             <div class="empty-note">No versions match “{query}”.</div>
@@ -384,9 +451,9 @@ aria-expanded={menu}
                   <button
                     class="vcard sub {i === focus ? 'mid' : 'side'}"
                     data-focus={i}
-                    style={`background-image:url('${subArtFor(major.subs[i].v, i, major.id)}')`}
                     onclick={() => (i === focus ? pickSub(major.subs[i].v) : (focus = i))}
                   >
+                    <img class="art" src={subArtFor(major.subs[i].v, major.id)} data-fallback={familyArt(major.id)} alt="" draggable="false" decoding="async" onerror={onArtError} />
                     <span class="t">{major.subs[i].v}</span>
                   </button>
                 {:else}
@@ -409,7 +476,8 @@ aria-expanded={menu}
           </div>
         {:else if view === "detail"}
           <div class="detail">
-            <div class="vcard" style={`background-image:url('${detailArtFor()}')`}>
+            <div class="vcard">
+              <img class="art" src={detailArtFor()} data-fallback={familyArt(major?.id || "")} alt="" draggable="false" decoding="async" onerror={onArtError} />
               <span class="t" style="font-size:clamp(34px,20cqw,62px)">{sub}</span>
             </div>
             <div class="d-info">
@@ -616,27 +684,29 @@ aria-expanded={menu}
   .p-menu :global(svg) { width: 20px; height: 20px; }
 
   .p-body { flex: 1; min-height: 0; }
-  /* Rows get a real height (they used to collapse to the label's height, so
-     the grid looked empty) and the grid scrolls when there are many families. */
-  .cards {
-    height: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
-    grid-auto-rows: max(96px, calc((100% - 14px) / 2)); align-content: start;
-    overflow-y: auto; padding-right: 4px; scrollbar-width: thin; scrollbar-color: #444 transparent;
-  }
   .playpage .hero.picking { flex-basis: 56%; }
   .vcard {
-    position: relative; container-type: inline-size; display: grid; place-items: center; overflow: hidden;
+    position: relative; isolation: isolate; container-type: inline-size; display: grid; place-items: center; overflow: hidden;
     border-radius: 12px;
-    background: #111 center / cover no-repeat;
+    background: #15181d;
     color: #fff; min-height: 0; text-align: center;
-    transition: transform .15s, box-shadow .15s, filter .18s, opacity .18s;
+    transition: transform .15s, box-shadow .15s, opacity .18s;
   }
-  .vcard::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.32)); }
+  /* Art as a real <img>: CSS background images on a scrolling grid made
+     WebKitGTK drop tiles (black cards) while decoding/scrolling. */
+  .vcard .art {
+    position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%;
+    object-fit: cover; object-position: center; pointer-events: none;
+  }
+  .vcard::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.32)); }
   .vcard:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
-  .vcard.side { filter: blur(3px) brightness(.75); opacity: .75; }
-  .vcard.side:hover { filter: blur(3px) brightness(.85); opacity: .85; }
+  /* Dim side cards with an overlay instead of filter: blur(). Blurring a
+     large background forced an offscreen pass and flashed black in WebKit. */
+  .vcard.side { opacity: .8; }
+  .vcard.side::before { background: linear-gradient(180deg, rgba(0,0,0,.2), rgba(0,0,0,.58)); }
+  .vcard.side:hover { opacity: .9; }
   .vcard:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
-  .vcard .t { position: relative; font: 700 clamp(26px, 14cqw, 52px)/1 var(--font-display); letter-spacing: -.5px; text-transform: uppercase; text-shadow: 0 2px 14px rgba(0,0,0,.45); padding: 0 6px; }
+  .vcard .t { position: relative; z-index: 2; font: 700 clamp(26px, 14cqw, 52px)/1 var(--font-display); letter-spacing: -.5px; text-transform: uppercase; text-shadow: 0 2px 14px rgba(0,0,0,.45); padding: 0 6px; }
   .vcard.sub .t { font-size: clamp(30px, 19cqw, 62px); }
   .empty-note { height: 100%; display: grid; place-items: center; color: #8a8a8a; font: 500 15px var(--font-display); }
   .empty-note p { margin: 4px 0; }

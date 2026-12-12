@@ -8,17 +8,34 @@
     "Show snapshot builds" settings row and the `Major.isSnapshot` flag are
     gone.
   - The detail card's release line is always "RELEASED <date>".
-- Version picker carousel is fully wired like version.html: the picker
-  container takes focus when it opens, and **ArrowLeft / ArrowRight** move
-  the carousel (in addition to clicking side cards and the side arrows).
-- Version art fixed — versions were showing wrong artwork:
-  - `s262.jpg` / `s263.jpg` / `s264.jpg` were shipped but missing from the
-    `KNOWN` list in `src/lib/versionArt.js`, so 26.2 / 26.3 / 26.4 fell back
-    to the shared 1.20.3 art instead of their own images.
-  - The backend groups 26.x versions into families "26.1", "26.2", …, which
-    resolve to `a261.jpg`, `a262.jpg`, … — files that don't exist. New
-    series fallback: a 26.x family without its own image uses the series art
-    `a26.jpg` before falling back to the shared rotation.
+- Version picker is now a carousel on **both** screens, like the reference:
+  the family screen keeps the current family in the centre with the
+  neighbouring families dimmed at the sides, and the sub-version screen does
+  the same for sub-versions. Arrows, side-card clicks and **Left/Right**
+  move the focus; opening the picker centres it on the current selection.
+  The picker container takes focus when it opens, so the keyboard works
+  without clicking first.
+- Version grouping fixed — modern year releases now live under one **26**
+  family instead of each 26.x becoming a main card of its own:
+  - Backend `family_of` treats the first number of a modern id as the family,
+    so 26.1 / 26.1.1 / 26.1.2 / 26.2 / 26.3 / 26.4 are sub-versions of the
+    single 26 card. `versionArt.js` mirrors the same rule.
+  - Version art fixed — versions were showing wrong artwork:
+    - `s262.jpg` / `s263.jpg` / `s264.jpg` were shipped but missing from the
+      `KNOWN` list in `src/lib/versionArt.js`, so 26.2 / 26.3 / 26.4 fell back
+      to the shared 1.20.3 art instead of their own images. `s261.jpg` was
+      also missing from `KNOWN`; it is listed now.
+    - The 26 family card uses `a26.jpg` (subs 26.1…26.4 use
+      `s261.jpg`…`s264.jpg`; patch releases without art fall back to `a26`).
+  - Old versions no longer borrow modern art: the shared rotation
+    (`s1203`/`s1205`/`s12111`) is gone. Anything without its own art now
+    shows the neutral `placeholder.svg` (previously 1.0 showed 1.20.5 art,
+    etc.).
+  - Version cards draw art with an `<img>` instead of a CSS background and
+    side cards dim with an overlay instead of `filter: blur()`. Oversized
+    1920×1080 art was downscaled to the reference **700×394** (9.3 MB →
+    1.4 MB) so WebKitGTK stops dropping tiles (black cards) while images
+    load or the carousel scrolls.
 
 ## Shell (all pages)
 - Brand logo is now the reference 40x40 crescent path (inline SVG).

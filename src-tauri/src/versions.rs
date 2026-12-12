@@ -43,10 +43,11 @@ fn leading_digits(s: &str) -> Option<&str> {
 }
 
 /// Group manifest versions into families (the major cards in the picker).
-/// 1.x.y -> "1.x" (1.21.5 -> "1.21", 1.8.9 -> "1.8"); 26.1.2 -> "26.1".
+/// 1.x.y -> "1.x" (1.21.5 -> "1.21", 1.8.9 -> "1.8"); 26.x -> "26"
+/// (26.1, 26.1.2, 26.4 all live under the single "26" card).
 /// Pre-releases/RCs/snapshots collapse into the family they belong to
 /// ("1.21.5-pre3" -> "1.21", "1.21-rc1" -> "1.21", "26.4-snapshot-1" ->
-/// "26.4") instead of each becoming a one-version card of their own, which
+/// "26") instead of each becoming a one-version card of their own, which
 /// used to produce hundreds of cards. Old betas/alphas get one card each.
 fn family_of(version_id: &str, kind: &str) -> String {
     match kind {
@@ -60,11 +61,9 @@ fn family_of(version_id: &str, kind: &str) -> String {
             Some(d) => format!("1.{d}"),
             None => version_id.to_string(),
         },
-        // "26.1"-style modern ids: family "26.1"
-        [a, b, ..] if a.parse::<u32>().is_ok() => match leading_digits(b) {
-            Some(d) => format!("{a}.{d}"),
-            None => version_id.to_string(),
-        },
+        // Modern year-based ids ("26.1", "26.1.2"): family is the year "26",
+        // so 26.1/26.2/… become sub-versions instead of separate major cards.
+        [a, ..] if a.parse::<u32>().is_ok() => (*a).to_string(),
         // "25w14a" snapshots: family "25w" (year+week prefix)
         [one] if one.len() >= 4
             && one.is_ascii()
@@ -407,14 +406,17 @@ mod tests {
         assert_eq!(family_of("1.21.5", "release"), "1.21");
         assert_eq!(family_of("1.8.9", "release"), "1.8");
         assert_eq!(family_of("1.21", "release"), "1.21");
-        assert_eq!(family_of("26.1", "release"), "26.1");
+        assert_eq!(family_of("26", "release"), "26");
+        assert_eq!(family_of("26.1", "release"), "26");
+        assert_eq!(family_of("26.1.2", "release"), "26");
+        assert_eq!(family_of("26.4", "release"), "26");
         assert_eq!(family_of("25w14a", "snapshot"), "25w");
         assert_eq!(family_of("1.16.5", "release"), "1.16");
         // pre-releases / RCs / snapshots fold into their family
         assert_eq!(family_of("1.21.5-pre3", "snapshot"), "1.21");
         assert_eq!(family_of("1.21-rc1", "snapshot"), "1.21");
         assert_eq!(family_of("1.14 Pre-Release 1", "snapshot"), "1.14");
-        assert_eq!(family_of("26.4-snapshot-1", "snapshot"), "26.4");
+        assert_eq!(family_of("26.4-snapshot-1", "snapshot"), "26");
         // old versions
         assert_eq!(family_of("b1.7.3", "old_beta"), "Beta");
         assert_eq!(family_of("a1.2.6", "old_alpha"), "Alpha");
@@ -424,7 +426,41 @@ mod tests {
     }
 
     #[test]
+    fn modern_year_grouping() {
+        let release = |id: &str| state::ManifestVersion {
+            id: id.into(),
+            kind: "release".into(),
+            url: String::new(),
+            time: String::new(),
+            release_time: String::new(),
+            compliance_level: 0,
+        };
+        let manifest = state::Manifest {
+            latest: state::ManifestLatest::default(),
+            versions: vec![
+                release("26.4"),
+                release("26.3"),
+                release("26.2"),
+                release("26.1.2"),
+                release("26.1.1"),
+                release("26.1"),
+                release("1.21.5"),
+            ],
+        };
+        let loaders = loaders_from_manifest(&manifest);
+        let majors = &loaders[0].majors;
+        assert_eq!(majors[0].id, "26");
+        let subs: Vec<&str> = majors[0].subs.iter().map(|s| s.v.as_str()).collect();
+        assert_eq!(
+            subs,
+            vec!["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"]
+        );
+        assert!(majors.iter().any(|m| m.id == "1.21"));
+    }
+
+    #[test]
     fn ordering() {
+        assert!(version_sort_key("26") > version_sort_key("1.21.4"));
         assert!(version_sort_key("26.1") > version_sort_key("1.21.4"));
         assert!(version_sort_key("1.21.4") > version_sort_key("1.8.9"));
         assert!(version_sort_key("1.8.9") > version_sort_key("1.8"));
