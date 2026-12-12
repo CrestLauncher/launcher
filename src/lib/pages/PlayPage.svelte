@@ -742,7 +742,7 @@ aria-expanded={menu}
     cursor: default;
     /* Keep the detail artwork at the source 700x394 size; it used to keep
        growing with the fullscreen window until it dominated the screen. */
-    width: min(700px, 100%, calc(100cqh * 16 / 9));
+    width: min(600px, 100%, calc(100cqh * 16 / 9));
     max-height: 394px;
     height: auto;
     aspect-ratio: 16 / 9;
@@ -750,8 +750,8 @@ aria-expanded={menu}
     align-self: center;
   }
   .detail .vcard:hover { transform: none; box-shadow: none; }
-  .d-info { display: flex; flex-direction: column; min-width: 0; padding: 0 6px 0 0; overflow-y: auto; scrollbar-width: thin; }
-  .d-info p { font: 400 12.5px/1.45 var(--font-display); color: var(--text); }
+  .d-info { display: flex; align-self: center; flex-direction: column; min-width: 0; padding: 0 6px 0 0; overflow-y: auto; scrollbar-width: thin; }
+  .d-info p { color: var(--text); }
   .d-info .d-date { font-weight: 700; color: #fff; }
   .d-addons { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; }
   .d-addons h3 { font: 600 20px var(--font-display); margin-right: 4px; }
@@ -771,7 +771,7 @@ aria-expanded={menu}
     background: var(--on);
     font: 700 10px/1 var(--font-ui);
   }
-  .pick { align-self: flex-start; margin-top: auto; height: 32px; padding: 0 12px; background: var(--accent); color: #fff; border-radius: 6px; font: 700 14px var(--font-display); letter-spacing: .2px; transition: filter .15s; }
+  .pick { align-self: flex-start; height: 32px; padding: 0 12px; background: var(--accent); color: #fff; border-radius: 6px; font: 700 14px var(--font-display); letter-spacing: .2px; transition: filter .15s; }
   .pick:hover { filter: brightness(1.1); }
   .pick.done { background: #1f9d55; }
   .d-note { margin-top: 6px; min-height: 14px; font: 500 11px var(--font-display); color: #9a9a9a; }
