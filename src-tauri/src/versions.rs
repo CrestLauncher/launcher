@@ -104,7 +104,7 @@ pub fn loaders_from_manifest(manifest: &Manifest) -> Vec<Loader> {
         }
     }
 
-    let majors: Vec<Major> = by_family
+    let mut majors: Vec<Major> = by_family
         .into_iter()
         .filter(|(_, subs)| !subs.is_empty())
         .map(|(id, subs)| Major { id, subs })
