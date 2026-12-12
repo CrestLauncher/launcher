@@ -5,7 +5,7 @@ Unofficial and maintained independently.
 
 ## Features
 
-- **Versions**: browse and install releases and snapshots from Mojang's manifest, with SHA-1 verified downloads
+- **Versions**: browse and install releases from Mojang's manifest, with SHA-1 verified downloads
 - **Mods**: search and install from Modrinth, filtered by game version, loader and category
 - **Servers**: live server list ping with latency, player count, MOTD and icon
 - **Skins**: look up players, preview skins and apply them to your account

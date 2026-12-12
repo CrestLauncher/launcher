@@ -48,9 +48,6 @@ fn apply_one(s: &mut Settings, k: &str, v: Value) {
         "minRam" => {
             if let Some(x) = as_f() { s.min_ram = x.clamp(0.5, 64.0); }
         }
-        "snapshots" => {
-            if let Some(x) = as_b() { s.snapshots = x; }
-        }
         "autoUpdateLauncher" => {
             if let Some(x) = as_b() { s.auto_update_launcher = x; }
         }
@@ -276,7 +273,6 @@ mod tests {
         assert_eq!(s.max_ram, 8.0);
         assert_eq!(s.jvm_args, "-XX:+UseZGC");
         assert_eq!(s.resolution, "windowed");
-        assert_eq!(s.snapshots, true); // untouched
     }
 
     #[test]

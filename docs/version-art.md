@@ -21,10 +21,21 @@ needed. Drop an image into `static/assets/art/versions/` and relaunch:
 
 - A **sub-version** without art shows its **family's** art
   (`1.21.6` with no `s1216.jpg` → `a121.jpg`).
-- A **family** without art cycles through the shared art
-  (`s1203.jpg`, `s1205.jpg`, `s12111.jpg`).
+- A **26.x family** without its own `a261.jpg`-style file falls back to the
+  **series** image `a26.jpg` (so a brand-new 26.x family still shows series
+  art, not the generic shared rotation).
+- Any **family** without art (and without a series image) cycles through the
+  shared art (`s1203.jpg`, `s1205.jpg`, `s12111.jpg`).
 
 So the minimum to make a new major version look right is one family image.
+
+## Keep KNOWN in sync
+
+`KNOWN` in `src/lib/versionArt.js` must list every stem shipped in
+`static/assets/art/versions/`. A file that exists but is missing from the
+list silently falls back to other art — that is exactly how 26.2/26.3/26.4
+ended up showing 1.20.3 art before the fix. When you add an image, add its
+stem to `KNOWN` in the same commit.
 
 ## Where it's used
 

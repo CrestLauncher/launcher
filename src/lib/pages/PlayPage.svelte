@@ -86,6 +86,13 @@
     else closePicker();
   }
 
+  // Focus the picker container when it opens so Left/Right reach the
+  // carousel without clicking first (the div needs tabindex for .focus()).
+  let pickerEl = $state(null);
+  $effect(() => {
+    if (open && pickerEl) pickerEl.focus({ preventScroll: true });
+  });
+
   function pickSub(v) {
     sub = v;
     addon = defaultAddonOf(loader);
@@ -150,14 +157,14 @@
     "The “Tricky Trials” update is the name given to the release of version 1.21 on June 13, 2024. This update introduces a variety of gameplay changes such as: new structures, new mobs, new weapons, and new items. Some of these new features include: Trial Chambers (Structure), Breeze & Bogged (Mobs), Mace (Weapon), Wind Charge (Item), and the Crafter (Block).";
 
   // ---------- release time (from the manifest, e.g. 2024-06-13) ----------
-  // "RELEASED JUNE 13 2024" for releases; snapshots keep their SNAPSHOT tag.
+  // "RELEASED JUNE 13 2024" (the list is releases only now).
   const subOf = (v) => major?.subs.find((s) => s.v === v) || null;
   const releaseLine = $derived.by(() => {
     const s = subOf(sub);
     if (!s?.releaseTime) return null;
     const d = new Date(s.releaseTime);
     if (isNaN(d)) return null;
-    const text = `${s.kind === "release" ? "RELEASED" : "SNAPSHOT"} ${d.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }).toUpperCase()}`;
+    const text = `RELEASED ${d.toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }).toUpperCase()}`;
     return { text, title: `Release time: ${s.releaseTime}` };
   });
 
@@ -192,10 +199,16 @@
   }
 
   // ---------- keyboard ----------
-  // No tab navigation (per user request): Escape is the only key handled.
+  // No tab navigation (per user request): Escape goes back and, in the sub
+  // carousel, Left/Right move the focus — same as version.html.
   function onPickerKeydown(e) {
     if (!open) return;
     if (e.key === "Escape") { e.preventDefault(); goBack(); }
+    if (view === "subs" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      if (!major) return;
+      const next = focus + (e.key === "ArrowRight" ? 1 : -1);
+      if (next >= 0 && next < major.subs.length) { e.preventDefault(); focus = next; }
+    }
   }
   // Outside click closes the loader menu.
   $effect(() => {
@@ -278,7 +291,7 @@ aria-expanded={open}
 
   <!-- ================= Version picker ================= -->
   {#if open}
-    <div class="picker" aria-label="Choose a version" onkeydown={onPickerKeydown}>
+    <div class="picker" aria-label="Choose a version" bind:this={pickerEl} onkeydown={onPickerKeydown} tabindex="-1">
       <div class="p-top">
         {#if view === "majors"}
           <div class="p-pill">

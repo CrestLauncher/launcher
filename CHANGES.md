@@ -1,5 +1,25 @@
 # Changes — launcher aligned 1:1 with launcher-ui-html
 
+## This revision
+
+- Version picker shows **releases only** (no snapshots / pre-releases):
+  - `list_versions` no longer takes `includeSnapshots` and filters the
+    manifest to `type == release` server-side; the `snapshots` setting, the
+    "Show snapshot builds" settings row and the `Major.isSnapshot` flag are
+    gone.
+  - The detail card's release line is always "RELEASED <date>".
+- Version picker carousel is fully wired like version.html: the picker
+  container takes focus when it opens, and **ArrowLeft / ArrowRight** move
+  the carousel (in addition to clicking side cards and the side arrows).
+- Version art fixed — versions were showing wrong artwork:
+  - `s262.jpg` / `s263.jpg` / `s264.jpg` were shipped but missing from the
+    `KNOWN` list in `src/lib/versionArt.js`, so 26.2 / 26.3 / 26.4 fell back
+    to the shared 1.20.3 art instead of their own images.
+  - The backend groups 26.x versions into families "26.1", "26.2", …, which
+    resolve to `a261.jpg`, `a262.jpg`, … — files that don't exist. New
+    series fallback: a 26.x family without its own image uses the series art
+    `a26.jpg` before falling back to the shared rotation.
+
 ## Shell (all pages)
 - Brand logo is now the reference 40x40 crescent path (inline SVG).
 - Nav shows the per-page icon set from the mockups (Play/Versions/Skins/Servers

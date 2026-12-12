@@ -2,8 +2,9 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
-export async function listVersions(includeSnapshots = null) {
-  return invoke("list_versions", includeSnapshots === null ? {} : { includeSnapshots });
+// Releases only — the picker no longer offers snapshots/pre-releases.
+export async function listVersions() {
+  return invoke("list_versions");
 }
 export async function installVersion(versionId) {
   return invoke("install_version", { versionId });

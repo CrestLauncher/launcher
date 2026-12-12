@@ -27,7 +27,6 @@ pub struct Settings {
     pub resolution: String, // "windowed" | "fullscreen"
     pub max_ram: f64,
     pub min_ram: f64,
-    pub snapshots: bool,
     pub auto_update_launcher: bool,
     pub check_game_updates: bool,
     pub java: String,
@@ -55,7 +54,6 @@ impl Default for Settings {
             resolution: "fullscreen".into(),
             max_ram: 6.5,
             min_ram: 1.5,
-            snapshots: true,
             auto_update_launcher: true,
             check_game_updates: true,
             java: "Auto Detect".into(),

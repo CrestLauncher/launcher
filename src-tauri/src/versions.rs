@@ -26,7 +26,6 @@ pub struct Loader {
 pub struct Major {
     pub id: String,   // "1.21", "26.1", "1.8"
     pub subs: Vec<Sub>,
-    pub is_snapshot: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -86,11 +85,12 @@ pub fn version_sort_key(v: &str) -> Vec<i64> {
 }
 
 /// Build the loaders list from the manifest. Drives the version picker UI.
-pub fn loaders_from_manifest(manifest: &Manifest, include_snapshots: bool) -> Vec<Loader> {
+/// Releases only — the picker no longer lists snapshots/pre-releases.
+pub fn loaders_from_manifest(manifest: &Manifest) -> Vec<Loader> {
     let mut by_family: std::collections::BTreeMap<String, Vec<Sub>> =
         std::collections::BTreeMap::new();
     for v in &manifest.versions {
-        if v.kind != "release" && !include_snapshots {
+        if v.kind != "release" {
             continue;
         }
         let entry = by_family.entry(family_of(&v.id, &v.kind)).or_default();
@@ -104,14 +104,10 @@ pub fn loaders_from_manifest(manifest: &Manifest, include_snapshots: bool) -> Ve
         }
     }
 
-    let mut majors: Vec<Major> = by_family
+    let majors: Vec<Major> = by_family
         .into_iter()
         .filter(|(_, subs)| !subs.is_empty())
-        .map(|(id, subs)| Major {
-            is_snapshot: subs.iter().any(|s| s.kind != "release"),
-            id: id.clone(),
-            subs,
-        })
+        .map(|(id, subs)| Major { id, subs })
         .collect();
 
     // Newest first: "26.1" > "1.21" > ... > "1.8".
@@ -168,18 +164,11 @@ pub async fn refresh_manifest(app: &AppHandle) -> Result<Manifest, String> {
     }
 }
 
-/// The command the picker calls: list loaders with majors/subs.
+/// The command the picker calls: list loaders with majors/subs (releases only).
 #[tauri::command]
-pub async fn list_versions(
-    app: AppHandle,
-    include_snapshots: Option<bool>,
-) -> Result<Vec<Loader>, String> {
-    let include = match include_snapshots {
-        Some(x) => x,
-        None => state::State::global().settings.read().await.snapshots,
-    };
+pub async fn list_versions(app: AppHandle) -> Result<Vec<Loader>, String> {
     let m = refresh_manifest(&app).await?;
-    Ok(loaders_from_manifest(&m, include))
+    Ok(loaders_from_manifest(&m))
 }
 
 /// A version with local install state.
