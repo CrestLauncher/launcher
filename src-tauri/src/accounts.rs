@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::json;
 use tauri::AppHandle;
 
-pub const MS_CLIENT_ID: &str = "00000000-0000-0000-0000-000000000000"; // placeholder; user must supply their Azure app id
+pub const MS_CLIENT_ID: &str = "50428111-eb17-46d5-8493-563f60ef8185"; // placeholder; user must supply their Azure app id
 /// Require a signed-in Microsoft account that owns Minecraft before offline
 /// accounts (and Guest) can be used. Set to `false` to undo.
 pub const REQUIRE_MS_FOR_OFFLINE: bool = true;
