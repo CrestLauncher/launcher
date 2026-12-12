@@ -1,5 +1,6 @@
 <script>
   import { onMount } from "svelte";
+  import { fade, fly } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
   import {
@@ -13,6 +14,10 @@
     settings,
     toast,
   } from "../stores.js";
+
+  const reduceMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // ---------- data ----------
   let loaders = $state([]); // [{id,name,majors:[{id,subs:[{v,kind,releaseTime}]}]}]
@@ -299,7 +304,7 @@
 
 <div class="playpage">
 <section class="hero" class:picking={open} class:detail-open={open && view === "detail"} aria-label="Launch">
-  <div class="launch" id="launch" aria-label="Launch">
+  <div class="launch" class:busy={launching || $launchState === "working"} id="launch" aria-label="Launch">
     <button type="button" class="launch-go" id="launch-go" onclick={launch}>
       <span class="launch-main">
         <strong>LAUNCH {$selectedVersion}</strong>
@@ -385,9 +390,16 @@ aria-expanded={menu}
       </div>
 
       <div class="p-body">
+        {#key view}
+          <div class="p-screen" in:fly={{ y: reduceMotion ? 0 : 8, duration: reduceMotion ? 0 : 200 }}>
         {#if view === "majors"}
           {#if loading}
-            <div class="empty-note">Loading versions…</div>
+            <div class="car sk-car" role="status" aria-label="Loading versions">
+              <div class="sk sk-card side"></div>
+              <div class="sk sk-card mid"></div>
+              <div class="sk sk-card side"></div>
+              <span class="sr-only">Loading versions…</span>
+            </div>
           {:else if loadError}
             <div class="empty-note">
               <p>Couldn't load the version list.</p>
@@ -409,6 +421,7 @@ aria-expanded={menu}
                   <button
                     class="vcard {i === majorFocusSafe ? 'mid' : 'side'}"
                     data-focus={i}
+                    in:fade={{ duration: reduceMotion ? 0 : 150 }}
                     onclick={() => (i === majorFocusSafe ? openMajor(m) : (majorFocus = i))}
                   >
                     <img class="art" src={artFor(m.id)} alt="" draggable="false" decoding="async" onerror={onArtError} />
@@ -442,6 +455,7 @@ aria-expanded={menu}
                   <button
                     class="vcard sub {i === focus ? 'mid' : 'side'}"
                     data-focus={i}
+                    in:fade={{ duration: reduceMotion ? 0 : 150 }}
                     onclick={() => (i === focus ? pickSub(major.subs[i].v) : (focus = i))}
                   >
                     <img class="art" src={subArtFor(major.subs[i].v, major.id)} data-fallback={familyArt(major.id)} alt="" draggable="false" decoding="async" onerror={onArtError} />
@@ -499,6 +513,8 @@ aria-expanded={menu}
             </div>
           </div>
         {/if}
+          </div>
+        {/key}
       </div>
     </div>
   {/if}
@@ -528,7 +544,14 @@ aria-expanded={menu}
           {#each newsEntry.body as p (p)}<p>{p}</p>{/each}
         </div>
       {:else}
-        <div class="body"><p>Loading…</p></div>
+        <div class="sk-lines" aria-hidden="true">
+          <span class="sk-line" style="width: 34%"></span>
+          <span class="sk-line" style="width: 76%"></span>
+          <span class="sk-line" style="width: 92%"></span>
+          <span class="sk-line" style="width: 88%"></span>
+          <span class="sk-line" style="width: 54%"></span>
+        </div>
+        <span class="sr-only" role="status">Loading news…</span>
       {/if}
     </div>
   </section>
@@ -552,6 +575,14 @@ aria-expanded={menu}
             <li>{@html li}</li>
           {/each}
         </ul>
+      {:else}
+        <div class="sk-lines" aria-hidden="true">
+          <span class="sk-line" style="width: 38%"></span>
+          <span class="sk-line" style="width: 90%"></span>
+          <span class="sk-line" style="width: 82%"></span>
+          <span class="sk-line" style="width: 86%"></span>
+        </div>
+        <span class="sr-only" role="status">Loading changelog…</span>
       {/if}
     </div>
   </section>
@@ -591,6 +622,7 @@ aria-expanded={menu}
     position: relative; flex: 0 0 38%; min-height: 200px;
     border-radius: var(--r-panel); overflow: hidden;
     background: #02060f url("/img/hero.jpg") center 70% / cover no-repeat;
+    transition: flex-basis .3s cubic-bezier(.2,.8,.2,1);
   }
   .playpage .columns {
     flex: 1; min-height: 0;
@@ -633,6 +665,7 @@ aria-expanded={menu}
     width: 3px; height: 3px; border-radius: 50%; background: var(--text);
   }
   .playpage .changes b { font-weight: 700; }
+  .sk-lines { display: flex; flex-direction: column; gap: 12px; padding: 6px 2px; }
 
   /* ================= Version picker (from version.html) ================= */
   :global(:root) { --pill: rgba(6, 6, 6, .72); --tile: #282a2e; --on: #39df52; }
@@ -642,6 +675,11 @@ aria-expanded={menu}
   .picker {
     position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; gap: 14px;
     padding: 24px 14px 14px; background: rgba(0, 0, 0, .55);
+    animation: picker-in .2s ease-out both;
+  }
+  @keyframes picker-in {
+    from { opacity: 0; transform: scale(.992); }
+    to   { opacity: 1; transform: none; }
   }
   .p-top { display: flex; align-items: center; gap: 56px; padding-left: 16.5%; min-height: 40px; flex: none; }
   .p-pill {
@@ -649,12 +687,12 @@ aria-expanded={menu}
     background: var(--pill); border-radius: 10px; padding: 0 8px; color: var(--text);
   }
   .p-pill.title { justify-content: center; font: 700 17px var(--font-display); letter-spacing: .2px; text-transform: uppercase; }
-  .p-close { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px; font: 600 22px var(--font-display); color: var(--text); border-radius: 8px; white-space: nowrap; }
-  .p-close:hover { color: var(--accent); }
+  .p-close { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px; font: 600 22px var(--font-display); color: var(--text); border-radius: 8px; white-space: nowrap; transition: color .15s, transform .15s; }
+  .p-close:hover { color: var(--accent); transform: translateX(-2px); }
   .p-close :global(svg) { width: 17px; height: 17px; }
 
-  .loader-btn { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 4px; font: 600 19px var(--font-display); border-radius: 6px; }
-  .loader-btn:hover { background: rgba(255,255,255,.07); }
+  .loader-btn { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 4px; font: 600 19px var(--font-display); border-radius: 6px; transition: background .15s, transform .15s; }
+  .loader-btn:hover { background: rgba(255,255,255,.07); transform: translateY(-1px); }
   .loader-btn .ico { width: 26px; height: 26px; display: grid; place-items: center; }
   .loader-btn .ico :global(img) { width: 24px; height: 24px; image-rendering: pixelated; }
   .loader-btn .ico :global(svg) { width: 22px; height: 22px; }
@@ -667,6 +705,7 @@ aria-expanded={menu}
   .p-menu {
     position: absolute; left: 6px; top: 44px; z-index: 6; min-width: 112px; padding: 4px; list-style: none;
     background: #0a0a0a; border: 1px solid #1f1f1f; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6);
+    animation: menu-in .14s ease-out;
   }
   .p-menu li { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 4px; border-radius: 5px; font: 600 16px var(--font-display); cursor: pointer; color: #bdbdbd; }
   .p-menu li:hover, .p-menu li[aria-selected="true"] { background: #1b1b1b; color: var(--text); }
@@ -675,6 +714,7 @@ aria-expanded={menu}
   .p-menu :global(svg) { width: 20px; height: 20px; }
 
   .p-body { flex: 1; min-height: 0; }
+  .p-screen { height: 100%; }
   /* The carousel fits in the normal 38% hero. The detail screen has more
      text below the art and needs a taller picker. */
   .playpage .hero.detail-open { flex-basis: 56%; }
@@ -683,7 +723,7 @@ aria-expanded={menu}
     border-radius: 12px;
     background: #15181d;
     color: #fff; min-height: 0; text-align: center;
-    transition: transform .15s, box-shadow .15s, opacity .18s, filter .18s;
+    transition: transform .28s cubic-bezier(.2,.8,.2,1), box-shadow .2s, opacity .2s, filter .2s;
   }
   /* Art as a real <img>: CSS background images on a scrolling grid made
      WebKitGTK drop tiles (black cards) while decoding/scrolling. */
@@ -692,11 +732,13 @@ aria-expanded={menu}
     object-fit: cover; object-position: center; pointer-events: none;
   }
   .vcard::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.32)); }
-  .vcard:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  .vcard.mid { transform: scale(1); }
+  .vcard.mid:hover { transform: translateY(-2px) scale(1.006); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  .vcard:active { transform: scale(.985); }
   /* Unselected side cards get the reference blur. The art is only 700x394
      now, so filtering two small <img> cards no longer causes black tiles. */
-  .vcard.side { filter: blur(3px) brightness(.75); opacity: .75; }
-  .vcard.side:hover { filter: blur(3px) brightness(.85); opacity: .85; }
+  .vcard.side { filter: blur(3px) brightness(.75); opacity: .75; transform: scale(.93); }
+  .vcard.side:hover { filter: blur(3px) brightness(.85); opacity: .85; transform: scale(.95); }
   .vcard:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
   .vcard .t { position: relative; z-index: 2; font: 700 clamp(26px, 14cqw, 52px)/1 var(--font-display); letter-spacing: -.5px; text-transform: uppercase; text-shadow: 0 2px 14px rgba(0,0,0,.45); padding: 0 6px; }
   .vcard.sub .t { font-size: clamp(30px, 19cqw, 62px); }
@@ -727,11 +769,23 @@ aria-expanded={menu}
     align-self: center;
   }
   .car .ghost { visibility: hidden; }
+  .sk-car { pointer-events: none; }
+  .sk-card {
+    width: min(100%, calc(100cqh * 16 / 9));
+    aspect-ratio: 16 / 9;
+    justify-self: center;
+    align-self: center;
+    border-radius: 12px;
+    background: #15181d;
+  }
+  .sk-card.side { opacity: .65; transform: scale(.93); }
   .car .arrow {
     position: absolute; top: 50%; transform: translate(-50%, -50%); width: 36px; height: 36px; display: grid; place-items: center;
     color: var(--text); border-radius: 50%; z-index: 2;
+    transition: color .15s, background .15s, transform .15s;
   }
-  .car .arrow:hover { color: var(--accent); }
+  .car .arrow:hover { color: var(--accent); background: rgba(0,0,0,.35); transform: translate(-50%, -50%) scale(1.08); }
+  .car .arrow:active { transform: translate(-50%, -50%) scale(.95); }
   .car .arrow:disabled { opacity: 0; pointer-events: none; }
   .car .arrow :global(svg) { width: 22px; height: 22px; }
   .car .arrow.l { left: calc((100% - 2 * clamp(40px, 7%, 76px)) * .82 / 2.64 + clamp(40px, 7%, 76px) / 2); }
@@ -750,18 +804,23 @@ aria-expanded={menu}
     align-self: center;
   }
   .detail .vcard:hover { transform: none; box-shadow: none; }
-  .d-info { display: flex; align-self: center; flex-direction: column; min-width: 0; padding: 0 6px 0 0; overflow-y: auto; scrollbar-width: thin; }
+  .detail .vcard:active { transform: none; }
+  .d-info { display: flex; align-self: center; flex-direction: column; min-width: 0; padding: 0 6px 0 0; overflow-y: auto; scrollbar-width: thin; animation: detail-in .26s .04s ease-out both; }
+  @keyframes detail-in {
+    from { opacity: 0; transform: translateX(7px); }
+    to   { opacity: 1; transform: none; }
+  }
   .d-info p { color: var(--text); }
   .d-info .d-date { font-weight: 700; color: #fff; }
   .d-addons { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; }
   .d-addons h3 { font: 600 20px var(--font-display); margin-right: 4px; }
-  .tile { position: relative; width: 32px; height: 32px; border-radius: 7px; background: var(--tile); display: grid; place-items: center; }
+  .tile { position: relative; width: 32px; height: 32px; border-radius: 7px; background: var(--tile); display: grid; place-items: center; transition: background .15s, transform .15s; }
+  .tile:hover { background: #34373c; transform: translateY(-1px); }
   .tile :global(img), .tile :global(svg) { filter: grayscale(1) brightness(.65); opacity: .55; transition: filter .15s, opacity .15s; }
   .tile :global(img) { width: 26px; height: 26px; image-rendering: pixelated; }
   .tile :global(svg) { width: 24px; height: 24px; color: #e8e8e8; }
   .tile[aria-pressed="true"] :global(img),
   .tile[aria-pressed="true"] :global(svg) { filter: none; opacity: 1; }
-  .tile:hover { background: #34373c; }
   .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .tile[aria-pressed="true"]::after {
     content: "✓";
@@ -770,10 +829,11 @@ aria-expanded={menu}
     display: grid; place-items: center;
     background: var(--on);
     font: 700 10px/1 var(--font-ui);
+    animation: pop-in .18s ease-out both;
   }
-  .pick { align-self: flex-start; height: 32px; padding: 0 12px; background: var(--accent); color: #fff; border-radius: 6px; font: 700 14px var(--font-display); letter-spacing: .2px; transition: filter .15s; }
-  .pick:hover { filter: brightness(1.1); }
-  .pick.done { background: #1f9d55; }
+  .pick { align-self: flex-start; height: 32px; padding: 0 12px; background: var(--accent); color: #fff; border-radius: 6px; font: 700 14px var(--font-display); letter-spacing: .2px; transition: background .18s, filter .15s, transform .15s; }
+  .pick:hover { filter: brightness(1.1); transform: translateY(-1px); }
+  .pick.done { background: #1f9d55; animation: pop-in .2s ease-out backwards; }
   .d-note { margin-top: 6px; min-height: 14px; font: 500 11px var(--font-display); color: #9a9a9a; }
   @media (prefers-reduced-motion: reduce) { .vcard, .loader-btn .chev { transition: none; } }
 </style>

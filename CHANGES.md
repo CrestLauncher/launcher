@@ -2,6 +2,16 @@
 
 ## This revision
 
+- Animation pass:
+  - Version picker screens ease between majors/subs/detail; centre cards
+    scale in while side cards shrink, blur and dim, and incoming cards fade.
+  - Page and side-panel changes fade/slide in, with an animated active-nav
+    indicator, menus, settings modal, account drawer, and toast transitions.
+  - Buttons/cards get restrained hover and press feedback; selected addon
+    and filter checkmarks pop.
+  - Version, news, changelog, skins, servers, mods, and settings loading
+    states use shimmer skeletons instead of plain loading text.
+  - All motion honors `prefers-reduced-motion`.
 - Version picker shows **releases only** (no snapshots / pre-releases):
   - `list_versions` no longer takes `includeSnapshots` and filters the
     manifest to `type == release` server-side; the `snapshots` setting, the

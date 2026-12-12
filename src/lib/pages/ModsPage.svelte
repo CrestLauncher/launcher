@@ -170,14 +170,28 @@
     </div>
   </div>
 
-  <div class="mods">
+  <div class="mods" class:loading={loading && mods.length}>
     {#if loading && !mods.length}
-      <div class="empty">Searching Modrinth…</div>
+      {#each [1, 2, 3, 4, 5] as n (n)}
+        <div class="sk mod-skeleton" aria-hidden="true">
+          <span class="sk sk-mod-icon"></span>
+          <span class="sk-mod-lines">
+            <span class="sk-line" style="width: 42%"></span>
+            <span class="sk-line" style="width: 88%"></span>
+            <span class="sk-line" style="width: 66%"></span>
+          </span>
+          <span class="sk-mod-lines sk-mod-meta">
+            <span class="sk-line" style="width: 72px"></span>
+            <span class="sk-line" style="width: 56px"></span>
+          </span>
+        </div>
+      {/each}
+      <span class="sr-only" role="status">Searching Modrinth…</span>
     {:else if !mods.length}
       <div class="empty">No mods match. Adjust the filters or search.</div>
     {/if}
-    {#each mods as m (m.id)}
-      <article class="mod">
+    {#each mods as m, i (m.id)}
+      <article class="mod list-in" style={`animation-delay:${Math.min(i * 30, 240)}ms`}>
         <div class="icon">
           {#if m.iconUrl}
             <img src={m.iconUrl} alt="" onerror={(e) => (e.target.style.display = 'none')} />
@@ -302,16 +316,19 @@
     display: flex; align-items: center; gap: 6px; height: 42px; padding: 0 12px;
     background: var(--card); border-radius: var(--r-row);
     font: 600 16px var(--font-ui); color: #a7a7a7; white-space: nowrap;
+    transition: background .15s, transform .15s;
   }
-  .select:hover { background: #1a1a1a; }
+  .select:hover { background: #1a1a1a; transform: translateY(-1px); }
   .select b { color: var(--text-soft); font-weight: 600; }
-  .select :global(svg) { width: 14px; height: 14px; color: var(--text-soft); }
+  .select :global(svg) { width: 14px; height: 14px; color: var(--text-soft); transition: transform .18s ease-out; }
+  .select[aria-expanded="true"] :global(svg) { transform: rotate(180deg); }
 
   /* dropdown wrappers for Sort/View */
   .ddwrap { position: relative; }
   .menu {
     position: absolute; z-index: 5; top: 48px; right: 0; min-width: 150px; padding: 4px;
     background: var(--card); border: 1px solid #202020; border-radius: var(--r-row); box-shadow: 0 10px 30px rgba(0,0,0,.6);
+    animation: menu-in .14s ease-out;
   }
   .menu button { display: block; width: 100%; text-align: left; padding: 7px 10px; border-radius: 5px; font: 500 15px var(--font-ui); color: #a7a7a7; }
   .menu button:hover { background: #202020; color: var(--text); }
@@ -323,12 +340,20 @@
     scrollbar-width: thin; scrollbar-color: #303030 transparent;
   }
   .empty { text-align: center; padding: 40px 0; color: var(--text-mute); font: 500 15px var(--font-ui); }
+  .mods.loading { opacity: .55; pointer-events: none; transition: opacity .18s; }
+  .mod-skeleton {
+    display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 16px; align-items: start;
+    padding: 10px 12px; flex: none;
+  }
+  .sk-mod-icon { width: 76px; height: 76px; }
+  .sk-mod-lines { display: flex; flex-direction: column; gap: 9px; min-width: 0; padding-top: 6px; }
+  .sk-mod-meta { align-items: flex-end; padding-top: 8px; }
   .mod {
     display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 16px; align-items: start;
     background: var(--card); border-radius: var(--r-row); padding: 10px 12px; flex: none;
-    transition: background .15s;
+    transition: background .15s, transform .18s ease-out;
   }
-  .mod:hover { background: #151515; }
+  .mod:hover { background: #151515; transform: translateY(-1px); }
   .mod .icon {
     width: 76px; height: 76px; border-radius: 6px; background: #d9d9d9;
     display: grid; place-items: center; color: #a3a3a3; overflow: hidden;
@@ -349,8 +374,9 @@
   .mod .install {
     position: absolute; right: 0; bottom: 0; height: 18px; padding: 0 10px; border-radius: 4px;
     background: var(--accent); color: #fff; font: 600 10px var(--font-ui);
+    transition: filter .15s, transform .15s, background .15s;
   }
-  .mod .install:hover { filter: brightness(1.1); }
+  .mod .install:not(:disabled):hover { filter: brightness(1.1); transform: translateY(-1px); }
   .mod .install:disabled { background: #444; color: #999; }
 
   .side { grid-area: side; display: flex; flex-direction: column; min-height: 0; }
@@ -368,21 +394,27 @@
     width: 100%; display: flex; align-items: center; justify-content: space-between;
     padding: 2px 6px 4px; font-size: 21px; font-weight: 600; line-height: 1.4;
   }
-  .group > button.head :global(svg) { width: 16px; height: 16px; transition: transform .15s; }
+  .group > button.head :global(svg) { width: 16px; height: 16px; transition: transform .18s ease-out; }
+  .group > button.head:hover { transform: translateX(1px); }
   .group.closed > button.head :global(svg) { transform: rotate(-90deg); }
-  .group.closed .items { display: none; }
-  .items { display: flex; flex-direction: column; max-height: 130px; overflow-y: auto; scrollbar-width: none; }
+  .items {
+    display: flex; flex-direction: column; max-height: 130px; overflow-y: auto;
+    scrollbar-width: none;
+    transition: max-height .24s ease-out, opacity .18s ease-out;
+  }
+  .group.closed .items { max-height: 0; opacity: 0; overflow: hidden; }
   .item {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 0 8px 0 8px; height: 25px; flex: none; border-radius: 4px;
     font-size: 14px; font-weight: 500; color: var(--text-soft); cursor: pointer; user-select: none;
+    transition: background .15s, color .15s, transform .12s;
   }
-  .item:hover { background: #1a1a1a; }
+  .item:hover { background: #1a1a1a; transform: translateX(1px); }
   .item.on { background: var(--row); color: var(--text); }
   .item .marks { display: flex; gap: 8px; align-items: center; }
   .item .marks :global(svg) { width: 14px; height: 14px; }
   .item .inc { color: var(--ok); display: none; }
-  .item.on .inc { display: block; }
+  .item.on .inc { display: block; animation: pop-in .16s ease-out both; }
   .item .exc { color: var(--icon-dim); }
   .item.off { color: var(--text-soft); }
   .item.off .exc { color: var(--danger); }

@@ -152,8 +152,8 @@
       {#if !$accounts.length}
         <div class="d-empty">No accounts yet. Add a Microsoft or offline account below.</div>
       {/if}
-      {#each $accounts as a (a.id)}
-        <article class="acct" data-id={a.id}>
+      {#each $accounts as a, i (a.id)}
+        <article class="acct" style={`animation-delay:${Math.min(i * 45, 225)}ms`} data-id={a.id}>
           <div class="skin">
             {#if a.skinUrl}
               <img src={a.skinUrl} alt="" />
@@ -227,19 +227,32 @@
     position: absolute; top: 0; right: 0; bottom: 0; width: min(405px, 100vw);
     display: flex; flex-direction: column; gap: 10px; padding: 8px 10px 12px 14px;
     background: #060606; box-shadow: -14px 0 40px rgba(0,0,0,.6);
-    animation: slide-in .18s ease-out;
+    animation: slide-in .24s cubic-bezier(.2,.8,.2,1);
   }
-  @keyframes slide-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes slide-in {
+    from { transform: translateX(32px); opacity: 0; }
+    to   { transform: none; opacity: 1; }
+  }
   @media (prefers-reduced-motion: reduce) { .drawer { animation: none; } }
   .drawer:focus { outline: 0; }
   .d-head { display: flex; align-items: center; justify-content: space-between; min-height: 52px; }
   .d-head h2 { font: 600 27px var(--font-ui); letter-spacing: -.2px; }
-  .d-close { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; background: var(--card2); border-radius: 8px; font: 600 19px var(--font-ui); }
-  .d-close:hover { background: #1a1a1a; }
+  .d-close { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; background: var(--card2); border-radius: 8px; font: 600 19px var(--font-ui); transition: background .15s, transform .15s; }
+  .d-close:hover { background: #1a1a1a; transform: translateX(-1px); }
   .d-close :global(svg) { width: 16px; height: 16px; }
 
   .d-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 8px; scrollbar-width: thin; scrollbar-color: #303030 transparent; }
-  .acct { flex: none; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; background: var(--card2); border-radius: 8px; padding: 6px 8px 8px 6px; min-height: 142px; }
+  .acct {
+    flex: none; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px;
+    background: var(--card2); border-radius: 8px; padding: 6px 8px 8px 6px; min-height: 142px;
+    animation: acct-in .24s ease-out backwards;
+    transition: background .15s, transform .15s;
+  }
+  .acct:hover { background: #151515; transform: translateY(-1px); }
+  @keyframes acct-in {
+    from { opacity: 0; transform: translateX(10px); }
+    to   { opacity: 1; transform: none; }
+  }
   .acct .skin { align-self: stretch; display: grid; place-items: center; overflow: hidden; }
   .acct .skin img { height: 100%; max-height: 134px; width: auto; max-width: 100%; object-fit: contain; image-rendering: pixelated; }
   .acct .info { min-width: 0; display: flex; flex-direction: column; }
@@ -248,19 +261,28 @@
   .acct .when { font: 500 13px/1.5 var(--font-ui); color: var(--text); }
   .acct .when :global(small) { font-size: 9px; }
   .acct .btns { margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding-top: 6px; }
-  .acct .btns button { height: 22px; padding: 0 9px; border-radius: 4px; font: 600 12px var(--font-ui); color: var(--text); background: var(--btn); }
+  .acct .btns button { height: 22px; padding: 0 9px; border-radius: 4px; font: 600 12px var(--font-ui); color: var(--text); background: var(--btn); transition: background .15s, filter .15s, transform .15s; }
+  .acct .btns button:hover { transform: translateY(-1px); }
   .acct .btns .sel:hover { background: #2a2a2a; }
   .acct .btns .sel[aria-pressed="true"] { font-weight: 500; background: var(--ok-dim); color: #d9d9d9; cursor: default; }
   .acct .btns .del { background: var(--danger); padding: 0 14px; font-size: 13px; }
   .acct .btns .del:hover { filter: brightness(1.12); }
-  .acct .btns .del.sure { background: #8f2d2a; box-shadow: 0 0 0 2px var(--danger); }
+  .acct .btns .del.sure { background: #8f2d2a; box-shadow: 0 0 0 2px var(--danger); animation: sure-pulse .7s ease-in-out infinite alternate; }
+  @keyframes sure-pulse {
+    from { transform: scale(1); }
+    to   { transform: scale(1.05); }
+  }
   .d-empty { padding: 30px 8px; text-align: center; color: var(--text-mute); font: 500 14px var(--font-ui); }
 
   .d-add { display: flex; flex-direction: column; gap: 8px; }
-  .d-add > button { display: flex; align-items: center; justify-content: center; gap: 10px; height: 46px; background: var(--card2); border-radius: 10px; font: 600 22px var(--font-ui); }
-  .d-add > button:hover { background: #1a1a1a; }
+  .d-add > button { display: flex; align-items: center; justify-content: center; gap: 10px; height: 46px; background: var(--card2); border-radius: 10px; font: 600 22px var(--font-ui); transition: background .15s, transform .15s; }
+  .d-add > button:hover { background: #1a1a1a; transform: translateY(-1px); }
   .d-add :global(svg) { width: 28px; height: 28px; }
-  .offline-form { display: flex; gap: 6px; padding: 6px; background: var(--card2); border-radius: 10px; }
+  .offline-form { display: flex; gap: 6px; padding: 6px; background: var(--card2); border-radius: 10px; animation: form-in .18s ease-out both; }
+  @keyframes form-in {
+    from { opacity: 0; transform: translateY(-4px); }
+    to   { opacity: 1; transform: none; }
+  }
   .offline-form input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; background: var(--btn); border: 0; border-radius: 6px; outline: 0; font: 500 16px var(--font-ui); color: var(--text); }
   .offline-form input:focus { box-shadow: 0 0 0 2px var(--accent); }
   .offline-form button { height: 36px; padding: 0 14px; border-radius: 6px; font: 600 15px var(--font-ui); background: var(--btn); }
@@ -269,8 +291,12 @@
   .form-msg { min-height: 16px; padding: 0 6px; font: 500 12px var(--font-ui); color: var(--danger); }
   .form-msg.info { color: var(--text-dim); }
 
-  .ms-box { background: var(--card2); border-radius: 10px; padding: 14px; text-align: center; display: grid; gap: 8px; }
-  .ms-code { font: 700 24px var(--font-mono); letter-spacing: 4px; color: var(--accent); }
+  .ms-box { background: var(--card2); border-radius: 10px; padding: 14px; text-align: center; display: grid; gap: 8px; animation: form-in .2s ease-out both; }
+  .ms-code { font: 700 24px var(--font-mono); letter-spacing: 4px; color: var(--accent); animation: ms-pulse 1.6s ease-in-out infinite; }
+  @keyframes ms-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .62; }
+  }
   .ms-uri { font: 500 13px var(--font-ui); color: var(--text-dim); }
   .ms-box button { height: 30px; border-radius: 6px; background: var(--btn); font: 600 13px var(--font-ui); }
   .ms-box button:hover { background: #2a2a2a; }

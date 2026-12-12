@@ -1,5 +1,6 @@
 <script>
   import { onMount } from "svelte";
+  import { fade, fly } from "svelte/transition";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -32,6 +33,10 @@
     toggleConsole,
     restoreConsoleOpen,
   } from "./lib/stores.js";
+
+  const reduceMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   const appWindow = getCurrentWindow();
 
@@ -257,12 +262,22 @@
 
 <SettingsModal bind:open={settingsOpen} />
 {#if drawerOpen}
-  <AccountDrawer onclose={() => (drawerOpen = false)} />
+  <div class="drawer-layer" transition:fade={{ duration: reduceMotion ? 0 : 150 }}>
+    <AccountDrawer onclose={() => (drawerOpen = false)} />
+  </div>
 {/if}
 
 <!-- ================= Toasts ================= -->
 <div class="toasts" aria-live="polite">
   {#each $toasts as t (t.id)}
-    <div class="toast {t.kind}">{t.message}</div>
+    <div
+      class="toast {t.kind}"
+      in:fly={{ y: reduceMotion ? 0 : 8, duration: reduceMotion ? 0 : 180 }}
+      out:fade={{ duration: reduceMotion ? 0 : 140 }}
+    >{t.message}</div>
   {/each}
 </div>
+
+<style>
+  .drawer-layer { position: fixed; inset: 0; z-index: 60; }
+</style>

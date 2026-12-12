@@ -128,16 +128,36 @@
     </button>
   </div>
 
-  <div class="scroll">
+  <div class="scroll" class:loading={loading && results.length}>
     {#if loading && !results.length}
-      <div class="empty">Fetching server statuses…</div>
+      <div class="top" aria-hidden="true">
+        {#each [1, 2] as n (n)}
+          <div class="sk sk-server">
+            <span class="sk-line" style="width: 46%"></span>
+            <span class="sk sk-server-banner"></span>
+            <span class="sk-line" style="width: 68%"></span>
+            <span class="sk-line" style="width: 52%"></span>
+          </div>
+        {/each}
+      </div>
+      <div class="rest" aria-hidden="true">
+        {#each [1, 2, 3, 4] as n (n)}
+          <div class="sk sk-server">
+            <span class="sk-line" style="width: 34%"></span>
+            <span class="sk sk-server-banner"></span>
+            <span class="sk-line" style="width: 70%"></span>
+            <span class="sk-line" style="width: 54%"></span>
+          </div>
+        {/each}
+      </div>
+      <span class="sr-only" role="status">Fetching server statuses…</span>
     {:else if !results.length}
       <div class="empty">No servers match. Try a different name or filter.</div>
     {:else}
       {#if top.length}
         <div class="top">
           {#each top as r, i (r.address)}
-            <button class="server" onclick={() => join(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
+            <button class="server list-in" style={`animation-delay:${i * 45}ms`} onclick={() => join(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{i === 0 ? "#1" : "#2"} Played Server</div>
               <div class="banner">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</div>
               <div class="row">
@@ -153,8 +173,8 @@
       {/if}
       {#if rest.length}
         <div class="rest">
-          {#each rest as r (r.address)}
-            <button class="server" onclick={() => join(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
+          {#each rest as r, i (r.address)}
+            <button class="server list-in" style={`animation-delay:${Math.min((i + 2) * 40, 280)}ms`} onclick={() => join(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank"></div>
               <div class="banner">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</div>
               <div class="row">
@@ -183,12 +203,15 @@
   .mode {
     position: relative; display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 14px;
     background: var(--card); border-radius: var(--r-row); font: 600 18px var(--font-ui); color: #a7a7a7; white-space: nowrap;
+    transition: background .15s, transform .15s;
   }
-  .mode:hover { background: #1a1a1a; }
-  .mode :global(svg) { width: 14px; height: 14px; }
+  .mode:hover { background: #1a1a1a; transform: translateY(-1px); }
+  .mode :global(svg) { width: 14px; height: 14px; transition: transform .18s ease-out; }
+  .mode[aria-expanded="true"] :global(svg) { transform: rotate(180deg); }
   .menu {
     position: absolute; z-index: 5; top: 48px; left: 44px; min-width: 150px; padding: 4px;
     background: var(--card); border: 1px solid #202020; border-radius: var(--r-row); box-shadow: 0 10px 30px rgba(0,0,0,.6);
+    animation: menu-in .14s ease-out;
   }
   .menu button { display: block; width: 100%; text-align: left; padding: 7px 10px; border-radius: 5px; font: 500 15px var(--font-ui); color: #a7a7a7; }
   .menu button:hover { background: #202020; color: var(--text); }
@@ -211,15 +234,18 @@
     flex: 1; min-height: 0; overflow-y: auto; padding: 0 14px 4px 0; display: flex; flex-direction: column; gap: 16px;
     scrollbar-width: thin; scrollbar-color: #303030 transparent;
   }
+  .scroll.loading { opacity: .55; pointer-events: none; transition: opacity .18s; }
+  .sk-server { display: flex; flex-direction: column; gap: 12px; padding: 14px; min-height: 100%; }
+  .sk-server-banner { height: 74px; flex: 1; }
   .top, .rest { display: grid; gap: 24px; flex: none; }
   .top  { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 232px; }
   .rest { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 218px; }
   .server {
     position: relative; display: flex; flex-direction: column; text-align: left; width: 100%;
     background: var(--tile); border-radius: 8px; padding: 10px 14px 12px; overflow: hidden;
-    transition: background .15s, box-shadow .15s;
+    transition: background .15s, box-shadow .15s, transform .18s ease-out;
   }
-  .server:hover { background: var(--tile-hi); }
+  .server:hover { background: var(--tile-hi); transform: translateY(-2px); }
   .server:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
   .server .rank { font: 600 16px var(--font-ui); color: var(--text); line-height: 1.2; min-height: 19px; }
   .server .banner { flex: 1; display: grid; place-items: center; color: var(--tile-icon); }

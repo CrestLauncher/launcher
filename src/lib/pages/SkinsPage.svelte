@@ -103,21 +103,28 @@
     </button>
   </div>
 
-  <div class="grid">
+  <div class="grid" class:loading={loading && skins.length}>
     {#if loading && !skins.length}
-      <div class="empty">Loading skins…</div>
+      {#each [1, 2, 3, 4, 5, 6] as n (n)}
+        <div class="sk sk-skin" aria-hidden="true">
+          <span class="sk-line sk-skin-bar"></span>
+          <span class="sk sk-skin-face"></span>
+          <span class="sk-line sk-skin-foot"></span>
+        </div>
+      {/each}
+      <span class="sr-only" role="status">Loading skins…</span>
     {:else if !skins.length}
       <div class="empty">No players found for “{q}”.</div>
     {/if}
     {#each skins as s, i (s.uuid)}
-      <button class="skin" aria-pressed={i === chosen} onclick={() => pick(i)}>
+      <button class="skin list-in" style={`animation-delay:${Math.min(i * 35, 280)}ms`} aria-pressed={i === chosen} onclick={() => pick(i)}>
         <div class="name">{s.name}</div>
         <div class="rank">#{i + 1}</div>
         <div class="art">
           {#if faces[s.uuid]}
             <img class="face" src={faces[s.uuid]} alt="" />
           {:else}
-            …
+            <span class="sk sk-face"></span>
           {/if}
         </div>
         <div class="foot">
@@ -133,16 +140,20 @@
   <h2>Skins</h2>
   <div class="preview">
     <div class="stage">
-      {#if chosen != null && skins[chosen]}
-        {#if faces[skins[chosen].uuid]}
-          <img class="bigface" src={faces[skins[chosen].uuid]} alt="" />
-        {:else}
-          {skins[chosen].name}'s skin
-        {/if}
-        <small>{skins[chosen].name}</small>
-      {:else}
-        Select a skin
-      {/if}
+      {#key chosen != null && skins[chosen] ? skins[chosen].uuid : "empty"}
+        <div class="stage-pop">
+          {#if chosen != null && skins[chosen]}
+            {#if faces[skins[chosen].uuid]}
+              <img class="bigface" src={faces[skins[chosen].uuid]} alt="" />
+            {:else}
+              {skins[chosen].name}'s skin
+            {/if}
+            <small>{skins[chosen].name}</small>
+          {:else}
+            Select a skin
+          {/if}
+        </div>
+      {/key}
     </div>
     <button class="select-btn" disabled={chosen == null} class:done={selected} onclick={confirm}>
       {selected ? "Selected" : "Select"}
@@ -166,8 +177,9 @@
   .tagbtn {
     height: 42px; padding: 0 14px; border-radius: var(--r-row); background: var(--card);
     font: 600 16px var(--font-ui); color: #a7a7a7; white-space: nowrap;
+    transition: background .15s, transform .15s;
   }
-  .tagbtn:hover { background: #1a1a1a; }
+  .tagbtn:hover { background: #1a1a1a; transform: translateY(-1px); }
   .search {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
     background: var(--card); border-radius: var(--r-row); padding: 0 14px; height: 42px; color: var(--text-mute);
@@ -185,6 +197,12 @@
   .tabs button[aria-selected="true"] { color: var(--text); }
   .tabs button[aria-selected="true"]::after {
     content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; border-radius: 2px; background: var(--accent);
+    transform-origin: left center;
+    animation: tab-in .18s ease-out;
+  }
+  @keyframes tab-in {
+    from { transform: scaleX(.25); opacity: 0; }
+    to   { transform: scaleX(1); opacity: 1; }
   }
   .pager { align-self: center; display: flex; align-items: center; gap: 10px; margin: 0 26px 16px 0; padding: 6px 12px; background: var(--card); border-radius: var(--r-row); }
   .pager span { font: 600 17px var(--font-ui); min-width: 66px; text-align: center; }
@@ -198,17 +216,23 @@
     scrollbar-width: thin; scrollbar-color: #303030 transparent;
   }
   .empty { grid-column: 1 / -1; text-align: center; padding: 40px 0; color: var(--text-mute); font: 500 15px var(--font-ui); }
+  .grid.loading { opacity: .55; pointer-events: none; transition: opacity .18s; }
+  .sk-skin { display: flex; flex-direction: column; padding: 10px; gap: 10px; }
+  .sk-skin-bar { width: 72%; }
+  .sk-skin-face { width: 96px; height: 96px; margin: auto; flex: none; }
+  .sk-skin-foot { width: 48%; margin-top: auto; }
   .skin {
     position: relative; display: flex; flex-direction: column; text-align: center;
     background: var(--card); border-radius: 8px 8px 0 0; overflow: hidden; width: 100%;
-    transition: box-shadow .15s;
+    transition: background .15s, box-shadow .15s, transform .18s ease-out;
   }
-  .skin:hover { background: #151515; }
+  .skin:hover { background: #151515; transform: translateY(-2px); }
   .skin[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
   .skin .name { background: var(--bar); font: 500 15px var(--font-ui); line-height: 27px; height: 27px; color: var(--text); padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .skin .rank { text-align: left; font: 400 11px var(--font-ui); color: var(--muted); padding: 3px 5px 0; }
   .skin .art { flex: 1; display: grid; place-items: center; font: 500 15px var(--font-ui); color: var(--text); padding: 0 4px; }
   .skin .art .face { image-rendering: pixelated; width: 96px; height: 96px; border-radius: 10px; background: #202020; }
+  .skin .art .sk-face { width: 96px; height: 96px; border-radius: 10px; }
   .skin .foot { display: flex; justify-content: space-between; padding: 0 5px 4px; font: 400 9px var(--font-ui); color: var(--muted); }
   .skin .foot span { display: inline-flex; align-items: center; gap: 2px; }
   .skin .foot :global(svg) { width: 9px; height: 9px; }
@@ -218,13 +242,18 @@
     background: var(--panel); border-radius: var(--r-panel); padding: 0 20px 22px;
   }
   .preview .stage { flex: 1; display: grid; place-items: center; text-align: center; font: 600 28px/1.2 var(--font-ui); max-width: 260px; }
+  .preview .stage .stage-pop { display: grid; place-items: center; text-align: center; animation: preview-in .22s ease-out both; }
+  @keyframes preview-in {
+    from { opacity: 0; transform: translateY(6px) scale(.985); }
+    to   { opacity: 1; transform: none; }
+  }
   .preview .stage .bigface { image-rendering: pixelated; width: 160px; height: 160px; border-radius: 16px; background: #202020; }
   .preview .stage small { display: block; margin-top: 8px; font: 500 14px var(--font-ui); color: var(--text-mute); }
   .select-btn {
     min-width: 164px; height: 44px; padding: 0 28px; border-radius: var(--r-row); background: var(--bar);
-    font: 600 26px var(--font-ui); color: var(--text); transition: background .15s;
+    font: 600 26px var(--font-ui); color: var(--text); transition: background .18s, color .15s, transform .15s;
   }
-  .select-btn:hover { background: #222; }
+  .select-btn:not(:disabled):hover { background: #222; transform: translateY(-1px); }
   .select-btn:disabled { color: var(--faint); cursor: default; background: var(--card); }
-  .select-btn.done { background: var(--accent); color: #fff; }
+  .select-btn.done { background: var(--accent); color: #fff; animation: pop-in .2s ease-out backwards; }
 </style>
