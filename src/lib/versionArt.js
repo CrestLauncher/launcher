@@ -33,12 +33,19 @@ const noDots = (v) => String(v).replace(/\./g, "");
 const has = (stem) => KNOWN.includes(stem);
 const url = (stem) => `${BASE}${stem}.jpg`;
 
-/** "1.21.5" -> "1.21"; "26.1.2" -> "26.1"; "25w14a" -> "25w" (mirrors backend family_of). */
+/** "1.21.5" -> "1.21"; "1.21-pre1" -> "1.21"; "26.1.2" -> "26.1"; "25w14a" -> "25w" (mirrors backend family_of). */
 export function familyOfVersion(versionId) {
   const v = String(versionId);
   const parts = v.split(".");
-  if (parts[0] === "1" && parts.length > 1) return `1.${parts[1]}`;
-  if (parts.length >= 2 && !isNaN(+parts[0]) && !isNaN(+parts[1])) return `${parts[0]}.${parts[1]}`;
+  const lead = (s) => (/^\d+/.exec(s) || [null])[0];
+  if (parts[0] === "1" && parts.length > 1) {
+    const d = lead(parts[1]);
+    return d ? `1.${d}` : v;
+  }
+  if (parts.length >= 2 && /^\d+$/.test(parts[0])) {
+    const d = lead(parts[1]);
+    return d ? `${parts[0]}.${d}` : v;
+  }
   if (/^\d{2}w/.test(v)) return v.slice(0, 3);
   return v;
 }

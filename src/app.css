@@ -162,7 +162,7 @@ img { display: block; }
 /* ---- Launch button ---- */
 .launch {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  display: flex; align-items: stretch; width: 230px; height: 50px;
+  display: flex; align-items: stretch; width: 250px; height: 60px;
   background: var(--accent); color: #fff; border-radius: 10px;
   box-shadow: 0 6px 24px rgba(0,0,0,.45);
   transition: transform .1s;
@@ -180,10 +180,10 @@ img { display: block; }
 .launch-caret { flex: none; width: 27px; display: grid; place-items: center; border-radius: 0 10px 10px 0; }
 .launch-caret svg { width: 6px; height: 5px; }
 .launch-main { display: flex; flex-direction: column; align-items: center; gap: 3px; line-height: 1; }
-.launch-main strong { display: block; font-size: 20px; line-height: 1; font-weight: 700; letter-spacing: .3px; white-space: nowrap; }
+.launch-main strong { display: block; font-size: 23px; line-height: 1; font-weight: 700; letter-spacing: .3px; white-space: nowrap; }
 .launch-main span {
   display: flex; align-items: center; gap: 4px; height: 12px;
-  font-size: 9px; font-weight: 600; letter-spacing: .5px; line-height: 1; white-space: nowrap;
+  font-size: 12px; font-weight: 600; letter-spacing: .5px; line-height: 1; white-space: nowrap;
 }
 .launch-main span svg { width: 12px; height: 12px; }
 

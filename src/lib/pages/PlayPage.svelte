@@ -603,7 +603,14 @@ aria-expanded={menu}
   .p-menu :global(svg) { width: 20px; height: 20px; }
 
   .p-body { flex: 1; min-height: 0; }
-  .cards { height: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  /* Rows get a real height (they used to collapse to the label's height, so
+     the grid looked empty) and the grid scrolls when there are many families. */
+  .cards {
+    height: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;
+    grid-auto-rows: max(96px, calc((100% - 14px) / 2)); align-content: start;
+    overflow-y: auto; padding-right: 4px; scrollbar-width: thin; scrollbar-color: #444 transparent;
+  }
+  .playpage .hero.picking { flex-basis: 56%; }
   .vcard {
     position: relative; container-type: inline-size; display: grid; place-items: center; overflow: hidden;
     border-radius: 12px;

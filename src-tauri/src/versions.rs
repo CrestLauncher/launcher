@@ -37,18 +37,40 @@ pub struct Sub {
     pub release_time: String,
 }
 
-/// Group manifest versions into families.
-/// Rule: 1.x.y -> family "1.x" (e.g. 1.21.5 -> "1.21", 1.8.9 -> "1.8").
-fn family_of(version_id: &str) -> String {
+/// Leading ASCII digits of `s` ("21-pre1" -> Some("21"), "RV-Pre1" -> None).
+fn leading_digits(s: &str) -> Option<&str> {
+    let end = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    if end == 0 { None } else { Some(&s[..end]) }
+}
+
+/// Group manifest versions into families (the major cards in the picker).
+/// 1.x.y -> "1.x" (1.21.5 -> "1.21", 1.8.9 -> "1.8"); 26.1.2 -> "26.1".
+/// Pre-releases/RCs/snapshots collapse into the family they belong to
+/// ("1.21.5-pre3" -> "1.21", "1.21-rc1" -> "1.21", "26.4-snapshot-1" ->
+/// "26.4") instead of each becoming a one-version card of their own, which
+/// used to produce hundreds of cards. Old betas/alphas get one card each.
+fn family_of(version_id: &str, kind: &str) -> String {
+    match kind {
+        "old_beta" => return "Beta".to_string(),
+        "old_alpha" => return "Alpha".to_string(),
+        _ => {}
+    }
     let parts: Vec<&str> = version_id.split('.').collect();
     match parts.as_slice() {
-        [a, b, ..] if *a == "1" => format!("1.{}", b),
+        [a, b, ..] if *a == "1" => match leading_digits(b) {
+            Some(d) => format!("1.{d}"),
+            None => version_id.to_string(),
+        },
         // "26.1"-style modern ids: family "26.1"
-        [a, b, ..] if a.parse::<u32>().is_ok() && b.parse::<u32>().is_ok() => {
-            format!("{a}.{b}")
-        }
+        [a, b, ..] if a.parse::<u32>().is_ok() => match leading_digits(b) {
+            Some(d) => format!("{a}.{d}"),
+            None => version_id.to_string(),
+        },
         // "25w14a" snapshots: family "25w" (year+week prefix)
-        [one] if one.len() >= 4 && one[..2].parse::<u32>().is_ok() => format!("{}w", &one[..2]),
+        [one] if one.len() >= 4
+            && one.is_ascii()
+            && one[..2].parse::<u32>().is_ok()
+            && &one[2..3] == "w" => format!("{}w", &one[..2]),
         _ => version_id.to_string(),
     }
 }
@@ -71,9 +93,9 @@ pub fn loaders_from_manifest(manifest: &Manifest, include_snapshots: bool) -> Ve
         if v.kind != "release" && !include_snapshots {
             continue;
         }
-        let entry = by_family.entry(family_of(&v.id)).or_default();
-        // Keep at most 12 subs per family, newest first (manifest is newest-first).
-        if entry.len() < 12 {
+        let entry = by_family.entry(family_of(&v.id, &v.kind)).or_default();
+        // Keep at most 40 subs per family, newest first (manifest is newest-first).
+        if entry.len() < 40 {
             entry.push(Sub {
                 v: v.id.clone(),
                 kind: v.kind.clone(),
@@ -393,12 +415,23 @@ mod tests {
 
     #[test]
     fn families() {
-        assert_eq!(family_of("1.21.5"), "1.21");
-        assert_eq!(family_of("1.8.9"), "1.8");
-        assert_eq!(family_of("1.21"), "1.21");
-        assert_eq!(family_of("26.1"), "26.1");
-        assert_eq!(family_of("25w14a"), "25w");
-        assert_eq!(family_of("1.16.5"), "1.16");
+        assert_eq!(family_of("1.21.5", "release"), "1.21");
+        assert_eq!(family_of("1.8.9", "release"), "1.8");
+        assert_eq!(family_of("1.21", "release"), "1.21");
+        assert_eq!(family_of("26.1", "release"), "26.1");
+        assert_eq!(family_of("25w14a", "snapshot"), "25w");
+        assert_eq!(family_of("1.16.5", "release"), "1.16");
+        // pre-releases / RCs / snapshots fold into their family
+        assert_eq!(family_of("1.21.5-pre3", "snapshot"), "1.21");
+        assert_eq!(family_of("1.21-rc1", "snapshot"), "1.21");
+        assert_eq!(family_of("1.14 Pre-Release 1", "snapshot"), "1.14");
+        assert_eq!(family_of("26.4-snapshot-1", "snapshot"), "26.4");
+        // old versions
+        assert_eq!(family_of("b1.7.3", "old_beta"), "Beta");
+        assert_eq!(family_of("a1.2.6", "old_alpha"), "Alpha");
+        // odd ids keep their own card instead of panicking
+        assert_eq!(family_of("1.RV-Pre1", "snapshot"), "1.RV-Pre1");
+        assert_eq!(family_of("3D Shareware v1.34", "snapshot"), "3D Shareware v1.34");
     }
 
     #[test]
