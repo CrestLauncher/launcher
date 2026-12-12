@@ -18,9 +18,10 @@ needed. Drop an image into `static/assets/art/versions/` and relaunch:
    (without extension) to the `KNOWN` list in `src/lib/versionArt.js` — the
    webview cannot list files at runtime, so non-`.jpg` files must be declared.
 3. Use **700×394 px** and JPEG quality ~80 — the exact size of the
-   shipped art and the launcher-ui-html reference. Cards use
-   `object-fit: cover`. Do not ship 1920×1080 files: decoding a wall of
-   them made WebKitGTK drop tiles (black cards) while scrolling.
+   shipped art and the launcher-ui-html reference. Cards render in a
+   **16:9** frame with `object-fit: cover`. Do not ship 1920×1080 files:
+   decoding a wall of them made WebKitGTK drop tiles (black cards) while
+   scrolling.
 
 ## Fallbacks (automatic)
 

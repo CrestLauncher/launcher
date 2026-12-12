@@ -307,7 +307,7 @@
 </script>
 
 <div class="playpage">
-<section class="hero" class:picking={open} aria-label="Launch">
+<section class="hero" class:picking={open} class:detail-open={open && view === "detail"} aria-label="Launch">
   <div class="launch" id="launch" aria-label="Launch">
     <button type="button" class="launch-go" id="launch-go" onclick={launch}>
       <span class="launch-main">
@@ -684,13 +684,15 @@ aria-expanded={menu}
   .p-menu :global(svg) { width: 20px; height: 20px; }
 
   .p-body { flex: 1; min-height: 0; }
-  .playpage .hero.picking { flex-basis: 56%; }
+  /* The carousel fits in the normal 38% hero. The detail screen has more
+     text below the art and needs a taller picker. */
+  .playpage .hero.detail-open { flex-basis: 56%; }
   .vcard {
     position: relative; isolation: isolate; container-type: inline-size; display: grid; place-items: center; overflow: hidden;
     border-radius: 12px;
     background: #15181d;
     color: #fff; min-height: 0; text-align: center;
-    transition: transform .15s, box-shadow .15s, opacity .18s;
+    transition: transform .15s, box-shadow .15s, opacity .18s, filter .18s;
   }
   /* Art as a real <img>: CSS background images on a scrolling grid made
      WebKitGTK drop tiles (black cards) while decoding/scrolling. */
@@ -700,11 +702,10 @@ aria-expanded={menu}
   }
   .vcard::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.32)); }
   .vcard:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
-  /* Dim side cards with an overlay instead of filter: blur(). Blurring a
-     large background forced an offscreen pass and flashed black in WebKit. */
-  .vcard.side { opacity: .8; }
-  .vcard.side::before { background: linear-gradient(180deg, rgba(0,0,0,.2), rgba(0,0,0,.58)); }
-  .vcard.side:hover { opacity: .9; }
+  /* Unselected side cards get the reference blur. The art is only 700x394
+     now, so filtering two small <img> cards no longer causes black tiles. */
+  .vcard.side { filter: blur(3px) brightness(.75); opacity: .75; }
+  .vcard.side:hover { filter: blur(3px) brightness(.85); opacity: .85; }
   .vcard:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
   .vcard .t { position: relative; z-index: 2; font: 700 clamp(26px, 14cqw, 52px)/1 var(--font-display); letter-spacing: -.5px; text-transform: uppercase; text-shadow: 0 2px 14px rgba(0,0,0,.45); padding: 0 6px; }
   .vcard.sub .t { font-size: clamp(30px, 19cqw, 62px); }
@@ -729,7 +730,16 @@ aria-expanded={menu}
   }
   .release-note :global(svg) { width: 14px; height: 14px; color: var(--accent); flex: none; }
 
-  .car { height: 100%; display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1fr) minmax(0, .82fr); gap: clamp(40px, 7%, 76px); position: relative; }
+  .car { height: 100%; display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1fr) minmax(0, .82fr); gap: clamp(40px, 7%, 76px); position: relative; align-items: center; container-type: size; }
+  /* Keep every carousel card 16:9 at any window size. The width is capped by
+     the carousel height so the card can never grow taller than the picker. */
+  .car .vcard {
+    width: min(100%, calc(100cqh * 16 / 9));
+    height: auto;
+    aspect-ratio: 16 / 9;
+    justify-self: center;
+    align-self: center;
+  }
   .car .ghost { visibility: hidden; }
   .car .arrow {
     position: absolute; top: 50%; transform: translate(-50%, -50%); width: 36px; height: 36px; display: grid; place-items: center;
@@ -741,8 +751,15 @@ aria-expanded={menu}
   .car .arrow.l { left: calc((100% - 2 * clamp(40px, 7%, 76px)) * .82 / 2.64 + clamp(40px, 7%, 76px) / 2); }
   .car .arrow.r { right: auto; left: calc(100% - ((100% - 2 * clamp(40px, 7%, 76px)) * .82 / 2.64) - clamp(40px, 7%, 76px) / 2); }
 
-  .detail { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr); gap: 8px 8px; align-items: stretch; padding: 0 0 0 10px; }
-  .detail .vcard { cursor: default; }
+  .detail { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr); gap: 8px 8px; align-items: stretch; padding: 0 0 0 10px; container-type: size; }
+  .detail .vcard {
+    cursor: default;
+    width: min(100%, calc(100cqh * 16 / 9));
+    height: auto;
+    aspect-ratio: 16 / 9;
+    justify-self: center;
+    align-self: center;
+  }
   .detail .vcard:hover { transform: none; box-shadow: none; }
   .d-info { display: flex; flex-direction: column; min-width: 0; padding: 0 6px 0 0; }
   .d-info p { font: 400 12.5px/1.45 var(--font-display); color: var(--text); }

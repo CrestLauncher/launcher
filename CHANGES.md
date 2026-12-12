@@ -31,11 +31,17 @@
     (`s1203`/`s1205`/`s12111`) is gone. Anything without its own art now
     shows the neutral `placeholder.svg` (previously 1.0 showed 1.20.5 art,
     etc.).
-  - Version cards draw art with an `<img>` instead of a CSS background and
-    side cards dim with an overlay instead of `filter: blur()`. Oversized
-    1920×1080 art was downscaled to the reference **700×394** (9.3 MB →
-    1.4 MB) so WebKitGTK stops dropping tiles (black cards) while images
-    load or the carousel scrolls.
+  - Version cards are locked to **16:9** at every window size (they used to
+    stretch into squares when the launcher was fullscreened). The carousel
+    screens use the normal 38% hero; only the detail screen expands to 56%
+    because it carries the description/addons below the art.
+  - Unselected side cards use the reference `blur(3px)` treatment again.
+    This is safe now that the art is 700×394: the old black-tile problem came
+    from blurring huge 1920×1080 CSS backgrounds.
+  - Version cards draw art with an `<img>` instead of a CSS background.
+    Oversized 1920×1080 art was downscaled to the reference **700×394**
+    (9.3 MB → 1.4 MB) so WebKitGTK stops dropping tiles (black cards) while
+    images load or the carousel scrolls.
 
 ## Shell (all pages)
 - Brand logo is now the reference 40x40 crescent path (inline SVG).
