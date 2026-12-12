@@ -42,6 +42,93 @@ fn leading_digits(s: &str) -> Option<&str> {
     if end == 0 { None } else { Some(&s[..end]) }
 }
 
+/// Mojang OS name for rule matching ("osx", not "macos").
+pub(crate) fn current_os_name() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "osx",
+        "windows" => "windows",
+        _ => "linux",
+    }
+}
+
+fn os_rule_matches(rule: &Value) -> bool {
+    let Some(os) = rule.get("os") else {
+        return true;
+    };
+    if let Some(name) = os["name"].as_str() {
+        if name != current_os_name() {
+            return false;
+        }
+    }
+    if let Some(arch) = os["arch"].as_str() {
+        let current = match std::env::consts::ARCH {
+            "aarch64" => "arm64",
+            other => other,
+        };
+        if arch != current && arch != std::env::consts::ARCH {
+            return false;
+        }
+    }
+    true
+}
+
+/// Evaluate a Mojang `rules` array: start disallowed, apply matching rules
+/// in order (last match wins). No rules array means allowed. Feature rules
+/// (e.g. demo-only args) never match a normal launch.
+pub(crate) fn rules_allow(rules: Option<&Value>) -> bool {
+    let Some(arr) = rules.and_then(|r| r.as_array()) else {
+        return true;
+    };
+    let mut allow = false;
+    for rule in arr {
+        if rule.get("features").is_some() {
+            continue;
+        }
+        if os_rule_matches(rule) {
+            allow = rule["action"].as_str() == Some("allow");
+        }
+    }
+    allow
+}
+
+/// Pick the natives classifier for this OS/arch from a library's
+/// `downloads.classifiers` map (e.g. "natives-linux", "natives-windows").
+fn natives_classifier<'a>(classifiers: &'a serde_json::Map<String, Value>) -> Option<&'a Value> {
+    let os = std::env::consts::OS;
+    let arch = std::env::consts::ARCH;
+    let os_tokens: &[&str] = match os {
+        "windows" => &["windows"],
+        "macos" => &["macos", "osx"],
+        _ => &["linux"],
+    };
+    let mut best: Option<(i32, &Value)> = None;
+    for (key, value) in classifiers {
+        let k = key.to_lowercase();
+        if !k.contains("natives") || !os_tokens.iter().any(|t| k.contains(t)) {
+            continue;
+        }
+        let is_arm = k.contains("arm64") || k.contains("aarch64");
+        let is_x86 = k.contains("x86_64");
+        if is_arm && arch != "aarch64" && arch != "arm" {
+            continue;
+        }
+        if is_x86 && arch != "x86_64" {
+            continue;
+        }
+        let mut score = 1;
+        if (k.contains("arm64") && arch == "aarch64")
+            || (k.contains("aarch64") && arch == "aarch64")
+            || (k.contains("x86_64") && arch == "x86_64")
+        {
+            score += 2;
+        }
+        if best.as_ref().map_or(true, |(s, _)| score > *s) {
+            best = Some((score, value));
+        }
+    }
+    best.map(|(_, v)| v)
+}
+
 /// Group manifest versions into families (the major cards in the picker).
 /// 1.x.y -> "1.x" (1.21.5 -> "1.21", 1.8.9 -> "1.8"); 26.x -> "26"
 /// (26.1, 26.1.2, 26.4 all live under the single "26" card).
@@ -151,7 +238,7 @@ pub async fn refresh_manifest(app: &AppHandle) -> Result<Manifest, String> {
                     events::log(
                         app,
                         ConsoleLineKind::Warn,
-                        &format!("[Crest Launcher JAR] Version manifest offline, using cached copy ({e})"),
+                        &format!("[Crest Launcher] Version manifest offline, using cached copy ({e})"),
                     );
                     return Ok(m);
                 }
@@ -236,6 +323,154 @@ fn dir_size_mb(dir: &std::path::Path) -> Option<f64> {
     Some(((bytes as f64 / 1048576.0) * 10.0).round() / 10.0)
 }
 
+/// Download each library's natives classifier jar for this OS/arch and
+/// extract it into the instance `natives/` folder (what
+/// `-Djava.library.path` points at). Skips extraction when native libs are
+/// already present. Returns the number of files extracted.
+pub(crate) async fn ensure_natives(
+    app: &AppHandle,
+    version_id: &str,
+    detail: &Value,
+) -> Result<usize, String> {
+    let natives_dir = paths::instance_dir(app, version_id).join("natives");
+    tokio::fs::create_dir_all(&natives_dir).await.map_err(|e| e.to_string())?;
+    if natives_dir_has_libs(&natives_dir) {
+        return Ok(0);
+    }
+    let mut extracted = 0usize;
+    if let Some(libs) = detail["libraries"].as_array() {
+        for lib in libs {
+            if !rules_allow(lib.get("rules")) {
+                continue;
+            }
+            let Some(classifiers) = lib["downloads"]["classifiers"].as_object() else {
+                continue;
+            };
+            let Some(classifier) = natives_classifier(classifiers) else {
+                continue;
+            };
+            let Some(path) = classifier["path"].as_str() else {
+                continue;
+            };
+            let url = classifier["url"].as_str().unwrap_or_default().to_string();
+            let sha = classifier["sha1"].as_str().map(str::to_string);
+            let size = classifier["size"].as_u64();
+            let dest = paths::library_path(app, path);
+            http::download_file(&url, &dest, sha.as_deref(), size, &|_d, _t| {}).await?;
+            extracted += extract_jar(&dest, &natives_dir).unwrap_or(0);
+        }
+    }
+    Ok(extracted)
+}
+
+fn natives_dir_has_libs(dir: &std::path::Path) -> bool {
+    // One level of subdirectories is enough (LWJGL extracts flat).
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+                if matches!(ext, "so" | "dll" | "dylib") {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn u16le(b: &[u8], off: usize) -> Option<u16> {
+    b.get(off..off + 2).map(|s| u16::from_le_bytes([s[0], s[1]]))
+}
+
+fn u32le(b: &[u8], off: usize) -> Option<u32> {
+    b.get(off..off + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+}
+
+/// Minimal ZIP reader for natives jars: walks the central directory and
+/// writes stored/deflated entries under `dest` (path-traversal safe).
+/// Bad entries are skipped; returns the number of files written.
+fn extract_jar(jar: &std::path::Path, dest: &std::path::Path) -> Result<usize, String> {
+    use std::io::Read;
+    let data = std::fs::read(jar).map_err(|e| e.to_string())?;
+    // Find End Of Central Directory record (scan the last 64 KiB).
+    let scan_from = data.len().saturating_sub(65_557);
+    let mut eocd = None;
+    for i in (scan_from..data.len().saturating_sub(21)).rev() {
+        if u32le(&data, i) == Some(0x0605_4b50) {
+            eocd = Some(i);
+            break;
+        }
+    }
+    let Some(eocd) = eocd else {
+        return Err("no ZIP end record".into());
+    };
+    let total = u16le(&data, eocd + 10).unwrap_or(0) as usize;
+    let mut pos = u32le(&data, eocd + 16).unwrap_or(0) as usize;
+    let mut written = 0usize;
+    for _ in 0..total {
+        if u32le(&data, pos) != Some(0x0201_4b50) {
+            break;
+        }
+        let method = u16le(&data, pos + 10).unwrap_or(0);
+        let comp_size = u32le(&data, pos + 20).unwrap_or(0) as usize;
+        let uncomp_size = u32le(&data, pos + 24).unwrap_or(0) as usize;
+        let name_len = u16le(&data, pos + 28).unwrap_or(0) as usize;
+        let extra_len = u16le(&data, pos + 30).unwrap_or(0) as usize;
+        let comment_len = u16le(&data, pos + 32).unwrap_or(0) as usize;
+        let local_off = u32le(&data, pos + 42).unwrap_or(0) as usize;
+        let name = data
+            .get(pos + 46..pos + 46 + name_len)
+            .map(|s| String::from_utf8_lossy(s).into_owned())
+            .unwrap_or_default();
+
+        if !name.ends_with('/') && u32le(&data, local_off) == Some(0x0403_4b50) {
+            let lname = u16le(&data, local_off + 26).unwrap_or(0) as usize;
+            let lextra = u16le(&data, local_off + 28).unwrap_or(0) as usize;
+            let start = local_off + 30 + lname + lextra;
+            if let Some(raw) = data.get(start..start + comp_size) {
+                let content = match method {
+                    0 => Some(raw.to_vec()),
+                    8 => {
+                        let mut v = Vec::new();
+                        flate2::read::DeflateDecoder::new(raw)
+                            .read_to_end(&mut v)
+                            .ok()
+                            .map(|_| v)
+                    }
+                    _ => None,
+                };
+                if let Some(content) = content {
+                    if uncomp_size == 0 || content.len() == uncomp_size {
+                        // Sanitize: keep Normal components only (drops ../, /, drives).
+                        let rel: std::path::PathBuf = std::path::Path::new(&name)
+                            .components()
+                            .filter_map(|c| match c {
+                                std::path::Component::Normal(s) => Some(s.to_os_string()),
+                                _ => None,
+                            })
+                            .collect();
+                        if !rel.as_os_str().is_empty() {
+                            let out = dest.join(&rel);
+                            if let Some(parent) = out.parent() {
+                                let _ = std::fs::create_dir_all(parent);
+                            }
+                            if std::fs::write(&out, &content).is_ok() {
+                                written += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        pos += 46 + name_len + extra_len + comment_len;
+    }
+    Ok(written)
+}
+
 /// Download a full version (client jar, libraries, assets) into .crest/versions/<id>.
 #[tauri::command]
 pub async fn install_version(
@@ -247,11 +482,11 @@ pub async fn install_version(
     events::log(
         &handle,
         ConsoleLineKind::Info,
-        &format!("[Crest Launcher JAR] Checking game files for {version_id}..."),
+        &format!("[Crest Launcher] Checking game files for {version_id}..."),
     );
 
     // 1. manifest
-    events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher JAR] Fetching version manifest...");
+    events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher] Fetching version manifest...");
     events::progress(&handle, 2, "");
     let manifest = refresh_manifest(&handle).await?;
     let mv = manifest
@@ -260,10 +495,10 @@ pub async fn install_version(
         .find(|v| v.id == version_id)
         .ok_or_else(|| format!("Version {version_id} not found in the Mojang manifest"))?;
     events::progress(&handle, 5, "");
-    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest Launcher JAR] Found: {}", mv.id));
+    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest Launcher] Found: {}", mv.id));
 
     // 2. version detail
-    events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher JAR] Fetching version details...");
+    events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher] Fetching version details...");
     events::progress(&handle, 8, "");
     let detail: Value = http::get_json(&mv.url).await?;
 
@@ -279,7 +514,7 @@ pub async fn install_version(
         &handle,
         ConsoleLineKind::Info,
         &format!(
-            "[Crest Launcher JAR] Downloading client JAR ({:.1} MB)...",
+            "[Crest Launcher] Downloading client JAR ({:.1} MB)...",
             client_size.unwrap_or(0) as f64 / 1048576.0
         ),
     );
@@ -290,21 +525,18 @@ pub async fn install_version(
         events::progress(&h, p as u8, "");
     })
     .await?;
-    events::log(&handle, ConsoleLineKind::Ok, "[Crest Launcher JAR] Client verified successfully");
+    events::log(&handle, ConsoleLineKind::Ok, "[Crest Launcher] Client verified successfully");
 
     // 4. libraries (jars + natives)
-    events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher JAR] Checking libraries...");
+    events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher] Checking libraries...");
     events::progress(&handle, 25, "");
     let libs = detail["libraries"].as_array().cloned().unwrap_or_default();
     let n_libs = libs.len().max(1) as u64;
     let mut done_libs = 0u64;
     for lib in &libs {
-        // Skip libs restricted to other OSes (we are on the desktop OS "current").
-        if let Some(rules) = lib["rules"].as_array() {
-            let os_limited = rules.iter().any(|r| r.get("os").is_some());
-            if os_limited {
-                continue;
-            }
+        // Skip libraries Mojang's rules disallow on this OS.
+        if !rules_allow(lib.get("rules")) {
+            continue;
         }
         // main artifact
         if let Some(path) = lib["downloads"]["artifact"]["path"].as_str() {
@@ -317,10 +549,25 @@ pub async fn install_version(
         done_libs += 1;
         events::progress(&handle, (25 + done_libs * 20 / n_libs) as u8, "");
     }
-    events::log(&handle, ConsoleLineKind::Ok, "[Crest Launcher JAR] Libraries ready");
+    events::log(&handle, ConsoleLineKind::Ok, "[Crest Launcher] Libraries ready");
+
+    // 4b. natives (classifier jars extracted into the instance natives/)
+    match ensure_natives(&handle, &version_id, &detail).await {
+        Ok(n) if n > 0 => events::log(
+            &handle,
+            ConsoleLineKind::Ok,
+            &format!("[Crest Launcher] Natives ready ({n} files extracted)"),
+        ),
+        Ok(_) => {}
+        Err(e) => events::log(
+            &handle,
+            ConsoleLineKind::Warn,
+            &format!("[Crest Launcher] Natives setup failed: {e}"),
+        ),
+    }
 
     // 5. asset index + objects (parallel, 16 at a time)
-    events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher JAR] Checking assets...");
+    events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher] Checking assets...");
     events::progress(&handle, 50, "");
     let asset_id = detail["assetIndex"]["id"].as_str().unwrap_or("legacy").to_string();
     let asset_url = detail["assetIndex"]["url"].as_str().unwrap_or_default().to_string();
@@ -353,7 +600,7 @@ pub async fn install_version(
                 let url = format!("https://resources.download.minecraft.net/{}/{}", &hash[..2], hash);
                 let dest = paths::asset_object_path(&handle, &hash);
                 if let Err(e) = http::download_file(&url, &dest, Some(&hash), Some(size), &|_d, _t| {}).await {
-                    events::log(&handle, ConsoleLineKind::Warn, &format!("[Crest Launcher JAR] Asset {name} failed: {e}"));
+                    events::log(&handle, ConsoleLineKind::Warn, &format!("[Crest Launcher] Asset {name} failed: {e}"));
                 }
             }
         })
@@ -365,7 +612,7 @@ pub async fn install_version(
             events::progress(&handle, (50 + done_assets * 30 / n_assets) as u8, "");
         }
     }
-    events::log(&handle, ConsoleLineKind::Ok, "[Crest Launcher JAR] Assets download complete");
+    events::log(&handle, ConsoleLineKind::Ok, "[Crest Launcher] Assets download complete");
 
     // 6. persist version.json + .installed marker
     tokio::fs::write(
@@ -380,7 +627,7 @@ pub async fn install_version(
 
     events::progress(&handle, 100, "");
     events::state(&handle, "ready");
-    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest Launcher JAR] {version_id} installed"));
+    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest Launcher] {version_id} installed"));
     Ok(serde_json::json!({ "installed": version_id }))
 }
 
@@ -390,7 +637,7 @@ pub async fn delete_instance(app: AppHandle, version_id: String) -> Result<bool,
     let dir = paths::instance_dir(&app, &version_id);
     if dir.exists() {
         tokio::fs::remove_dir_all(dir).await.map_err(|e| e.to_string())?;
-        events::log(&app, ConsoleLineKind::Warn, &format!("[Crest Launcher JAR] Deleted instance {version_id}"));
+        events::log(&app, ConsoleLineKind::Warn, &format!("[Crest Launcher] Deleted instance {version_id}"));
         Ok(true)
     } else {
         Ok(false)
@@ -464,5 +711,106 @@ mod tests {
         assert!(version_sort_key("26.1") > version_sort_key("1.21.4"));
         assert!(version_sort_key("1.21.4") > version_sort_key("1.8.9"));
         assert!(version_sort_key("1.8.9") > version_sort_key("1.8"));
+    }
+
+    #[test]
+    fn rules_allow_follows_mojang_semantics() {
+        use serde_json::json;
+        assert!(rules_allow(None));
+        assert!(rules_allow(Some(&json!([{"action": "allow"}]))));
+        // Allow-only-on-other-OS must not allow here.
+        assert!(!rules_allow(Some(
+            &json!([{"action": "allow", "os": {"name": "other-os"}}])
+        )));
+        // Allow everywhere except current OS.
+        let cur = current_os_name();
+        assert!(!rules_allow(Some(
+            &json!([{"action": "allow"}, {"action": "disallow", "os": {"name": cur}}])
+        )));
+        // Allow only on current OS.
+        assert!(rules_allow(Some(
+            &json!([{"action": "allow", "os": {"name": cur}}])
+        )));
+    }
+
+    #[test]
+    fn extract_jar_writes_entries_safely() {
+        // Build a minimal stored-entry ZIP in memory.
+        fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+            let mut local: Vec<u8> = Vec::new();
+            let mut central: Vec<u8> = Vec::new();
+            for (name, data) in entries {
+                let offset = local.len() as u32;
+                // Local file header (30 bytes) + name + data.
+                local.extend_from_slice(&0x0403_4b50u32.to_le_bytes());
+                local.extend_from_slice(&20u16.to_le_bytes()); // version needed
+                local.extend_from_slice(&0u16.to_le_bytes()); // flags
+                local.extend_from_slice(&0u16.to_le_bytes()); // method = stored
+                local.extend_from_slice(&0u16.to_le_bytes()); // time
+                local.extend_from_slice(&0u16.to_le_bytes()); // date
+                local.extend_from_slice(&0u32.to_le_bytes()); // crc (reader ignores)
+                local.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                local.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                local.extend_from_slice(&(name.len() as u16).to_le_bytes());
+                local.extend_from_slice(&0u16.to_le_bytes()); // extra len
+                local.extend_from_slice(name.as_bytes());
+                local.extend_from_slice(data);
+                // Central directory entry (46 bytes) + name.
+                central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
+                central.extend_from_slice(&20u16.to_le_bytes()); // version made by
+                central.extend_from_slice(&20u16.to_le_bytes()); // version needed
+                central.extend_from_slice(&0u16.to_le_bytes()); // flags
+                central.extend_from_slice(&0u16.to_le_bytes()); // method
+                central.extend_from_slice(&0u16.to_le_bytes()); // time
+                central.extend_from_slice(&0u16.to_le_bytes()); // date
+                central.extend_from_slice(&0u32.to_le_bytes()); // crc
+                central.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                central.extend_from_slice(&(data.len() as u32).to_le_bytes());
+                central.extend_from_slice(&(name.len() as u16).to_le_bytes());
+                central.extend_from_slice(&0u16.to_le_bytes()); // extra len
+                central.extend_from_slice(&0u16.to_le_bytes()); // comment len
+                central.extend_from_slice(&0u16.to_le_bytes()); // disk start
+                central.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+                central.extend_from_slice(&0u32.to_le_bytes()); // external attrs
+                central.extend_from_slice(&offset.to_le_bytes());
+                central.extend_from_slice(name.as_bytes());
+            }
+            let cd_offset = local.len() as u32;
+            let mut zip = local;
+            zip.extend_from_slice(&central);
+            // End of central directory (22 bytes).
+            zip.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
+            zip.extend_from_slice(&0u16.to_le_bytes()); // disk
+            zip.extend_from_slice(&0u16.to_le_bytes()); // cd disk
+            zip.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+            zip.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+            zip.extend_from_slice(&(central.len() as u32).to_le_bytes());
+            zip.extend_from_slice(&cd_offset.to_le_bytes());
+            zip.extend_from_slice(&0u16.to_le_bytes()); // comment len
+            zip
+        }
+
+        let dir = std::env::temp_dir().join(format!("crest-zip-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let jar = dir.join("natives.jar");
+        std::fs::write(
+            &jar,
+            stored_zip(&[
+                ("libfoo.so", b"fake-so"),
+                ("sub/bar.dll", b"fake-dll"),
+                ("../evil.txt", b"evil"),
+            ]),
+        )
+        .unwrap();
+        let dest = dir.join("natives");
+        let written = extract_jar(&jar, &dest).unwrap();
+        assert_eq!(written, 3);
+        assert_eq!(std::fs::read(dest.join("libfoo.so")).unwrap(), b"fake-so");
+        assert_eq!(std::fs::read(dest.join("sub/bar.dll")).unwrap(), b"fake-dll");
+        // Traversal entry stays inside dest.
+        assert!(dest.join("evil.txt").exists());
+        assert!(!dir.join("evil.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

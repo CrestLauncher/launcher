@@ -22,19 +22,29 @@ pub fn crest_root(app: &tauri::AppHandle) -> std::path::PathBuf {
     paths::crest_root(app)
 }
 
-fn args_include_dev_flag<I>(args: I) -> bool
+fn args_include_flag<I>(args: I, flag: &str) -> bool
 where
     I: IntoIterator,
     I::Item: AsRef<str>,
 {
-    args.into_iter().any(|arg| arg.as_ref() == "--dev")
+    args.into_iter().any(|arg| arg.as_ref() == flag)
 }
 
 fn dev_mode_enabled() -> bool {
     tauri::is_dev()
-        || args_include_dev_flag(
+        || args_include_flag(
             std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()),
+            "--dev",
         )
+}
+
+/// CI smoke mode (`--launch-smoke-test`, see .github/workflows/launch-mc.yml):
+/// launch a version, verify the game process stays alive, then exit 0/1.
+fn launch_smoke_test_enabled() -> bool {
+    args_include_flag(
+        std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()),
+        "--launch-smoke-test",
+    )
 }
 
 /// Responsive UI scale: the webview zoom follows the window size relative
@@ -124,6 +134,37 @@ pub fn run() {
                     }
                 });
             }
+            // CI smoke test (--launch-smoke-test, launch-mc.yml): launch a
+            // version, require the process to stay alive for 180s, exit 0/1.
+            if launch_smoke_test_enabled() {
+                let smoke_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    let version = std::env::var("CREST_LAUNCH_TEST_VERSION")
+                        .ok()
+                        .map(|v| v.trim().to_string())
+                        .filter(|v| !v.is_empty())
+                        .unwrap_or_else(|| "1.21.5".to_string());
+                    eprintln!("[smoke-test] launching {version} ...");
+                    match crate::launch::launch_game_inner(smoke_handle.clone(), version.clone()).await {
+                        Ok(_) => {
+                            for _ in 0..36 {
+                                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                                if !crate::launch::game_running() {
+                                    eprintln!("[smoke-test] FAIL: game exited early");
+                                    std::process::exit(1);
+                                }
+                            }
+                            eprintln!("[smoke-test] PASS: {version} stayed running for 180s");
+                            let _ = crate::launch::kill_game().await;
+                            std::process::exit(0);
+                        }
+                        Err(e) => {
+                            eprintln!("[smoke-test] FAIL: {e}");
+                            std::process::exit(1);
+                        }
+                    }
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -178,15 +219,19 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{args_include_dev_flag, zoom_for_logical_size};
+    use super::{args_include_flag, zoom_for_logical_size};
 
     #[test]
     fn detects_dev_flag() {
-        assert!(args_include_dev_flag(["crest-launcher", "--dev"]));
-        assert!(args_include_dev_flag(["crest-launcher", "--other", "--dev"]));
-        assert!(!args_include_dev_flag(["crest-launcher"]));
-        assert!(!args_include_dev_flag(["crest-launcher", "--devtools"]));
-        assert!(!args_include_dev_flag(["crest-launcher", "--dev=1"]));
+        assert!(args_include_flag(["crest-launcher", "--dev"], "--dev"));
+        assert!(args_include_flag(["crest-launcher", "--other", "--dev"], "--dev"));
+        assert!(!args_include_flag(["crest-launcher"], "--dev"));
+        assert!(!args_include_flag(["crest-launcher", "--devtools"], "--dev"));
+        assert!(!args_include_flag(["crest-launcher", "--dev=1"], "--dev"));
+        assert!(args_include_flag(
+            ["crest-launcher", "--launch-smoke-test"],
+            "--launch-smoke-test"
+        ));
     }
 
     #[test]

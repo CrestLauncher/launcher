@@ -1,0 +1,120 @@
+name: Launch Minecraft (smoke test)
+
+# Verifies the vanilla launch path end to end on a GitHub runner:
+# install (client/libraries/natives/assets) -> spawn JVM -> process stays
+# alive. Runs manually or weekly; it is too heavy for every push.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Minecraft version to launch"
+        required: false
+        default: "1.21.5"
+        type: string
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  launch-mc:
+    name: Launch Minecraft headless
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev patchelf file xdg-utils \
+            xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libgbm1 libasound2t64 mesa-utils
+
+      # CI-only: allow the seeded offline account to launch. The committed
+      # code keeps REQUIRE_MS_FOR_OFFLINE = true (Microsoft-first policy).
+      - name: Allow offline account in CI only (REQUIRE_MS_FOR_OFFLINE=false)
+        run: |
+          sed -i 's/pub const REQUIRE_MS_FOR_OFFLINE: bool = true;/pub const REQUIRE_MS_FOR_OFFLINE: bool = false;/' src-tauri/src/accounts.rs
+          grep -n "REQUIRE_MS_FOR_OFFLINE: bool = false" src-tauri/src/accounts.rs
+
+      # Seed one offline account before launch. Minecraft usernames are
+      # max 16 chars with no spaces, so the in-game name is
+      # "TestingMinecraft" (the "Testing Minecraft" test account).
+      - name: Create Testing Minecraft account (offline seed)
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os
+          name = "TestingMinecraft"
+          d = bytearray(hashlib.md5(f"OfflinePlayer:{name}".encode()).digest())
+          d[6] = (d[6] & 0x0F) | 0x30
+          d[8] = (d[8] & 0x3F) | 0x80
+          h = d.hex()
+          uuid = f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:]}"
+          account = {
+              "id": 1,
+              "name": name,
+              "uuid": uuid,
+              "kind": "Offline",
+              "skinUrl": None,
+              "created": "2026-01-01 00:00",
+              "used": "2026-01-01 00:00",
+              "msAccessToken": None,
+              "msRefreshToken": None,
+              "msExpiresAt": None,
+          }
+          path = os.path.expanduser("~/.crest/accounts.json")
+          os.makedirs(os.path.dirname(path), exist_ok=True)
+          with open(path, "w") as f:
+              json.dump([account], f, indent=2)
+          print(f"Seeded offline account {name} ({uuid}) at {path}")
+          PY
+
+      - run: npm ci
+
+      - name: Build launcher
+        run: |
+          npm run build
+          cargo build --release --manifest-path src-tauri/Cargo.toml --locked
+
+      - name: Launch Minecraft (headless smoke test)
+        env:
+          CREST_LAUNCH_TEST_VERSION: ${{ inputs.version || '1.21.5' }}
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          set -o pipefail
+          java -version
+          xvfb-run -a -s "-screen 0 1280x800x24" \
+            ./src-tauri/target/release/crest-launcher --launch-smoke-test 2>&1 \
+            | tee launch-smoke.log
+
+      - name: Upload launch logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: launch-smoke-logs
+          if-no-files-found: ignore
+          path: |
+            launch-smoke.log
+            ~/.crest/logs/launcher.log

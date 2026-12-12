@@ -25,6 +25,16 @@ struct GameHandle {
 pub fn find_java(settings: &Settings) -> Result<String, String> {
     let choice = settings.java.trim();
     if !choice.is_empty() && choice != "Auto Detect" && !choice.starts_with("Auto Detect") {
+        // Explicit major label from Settings ("Java 21" / "21"): find a real
+        // binary for it instead of treating the label as a command name.
+        if let Some(m) = requested_java_major(choice) {
+            if let Some(found) = find_java_for_major(m) {
+                return Ok(found);
+            }
+            return Err(format!(
+                "Java {m} was not found. Install Java {m} or choose Auto Detect in Settings > Java & Runtime."
+            ));
+        }
         // A specific java binary or JAVA version label; try as path first.
         let expanded = if choice.contains('/') || choice.contains('\\') {
             shellexpand_home(&settings, choice)
@@ -44,10 +54,78 @@ pub fn find_java(settings: &Settings) -> Result<String, String> {
         }
     }
     // `java` on PATH?
-    if which_java().is_some() {
+    if java_major("java").is_some() || which_java().is_some() {
         return Ok("java".into());
     }
     Err("No Java runtime found. Install Java 21 (or set it in Settings > Java & Runtime).".into())
+}
+
+/// "21" / "Java 21" / "java21" -> Some(21); anything else -> None.
+fn requested_java_major(choice: &str) -> Option<u32> {
+    let t = choice.trim();
+    if !t.is_empty() && t.chars().all(|c| c.is_ascii_digit()) {
+        return t.parse().ok();
+    }
+    let lower = t.to_lowercase();
+    let rest = lower.strip_prefix("java ")?.trim_start();
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if digits.is_empty() {
+        None
+    } else {
+        digits.parse().ok()
+    }
+}
+
+fn java_candidates() -> Vec<std::path::PathBuf> {
+    let exe = if cfg!(target_os = "windows") { "java.exe" } else { "java" };
+    let mut roots: Vec<std::path::PathBuf> = Vec::new();
+    if let Ok(jh) = std::env::var("JAVA_HOME") {
+        roots.push(std::path::PathBuf::from(jh));
+    }
+    if let Some(home) = dirs::home_dir() {
+        roots.push(home.join(".sdkman/candidates/java"));
+        roots.push(home.join(".local/share/mise/installs/java"));
+        roots.push(home.join(".asdf/installs/java"));
+    }
+    for r in ["/usr/lib/jvm", "/usr/lib64/jvm", "/opt/java", "/opt/jdk", "/Library/Java/JavaVirtualMachines"] {
+        roots.push(std::path::PathBuf::from(r));
+    }
+    if let Ok(pf) = std::env::var("ProgramFiles") {
+        for sub in ["Java", "Eclipse Adoptium", "Microsoft", "Amazon Corretto"] {
+            roots.push(std::path::PathBuf::from(&pf).join(sub));
+        }
+    }
+    let mut out = Vec::new();
+    for root in roots {
+        let direct = root.join("bin").join(exe);
+        if direct.exists() {
+            out.push(direct);
+        }
+        if let Ok(rd) = std::fs::read_dir(&root) {
+            for entry in rd.flatten() {
+                let d = entry.path();
+                for cand in [d.join("bin").join(exe), d.join("Contents/Home/bin").join(exe)] {
+                    if cand.exists() {
+                        out.push(cand);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn find_java_for_major(major: u32) -> Option<String> {
+    for cand in java_candidates() {
+        let s = cand.to_string_lossy().into_owned();
+        if java_major(&s) == Some(major) {
+            return Some(s);
+        }
+    }
+    if java_major("java") == Some(major) {
+        return Some("java".into());
+    }
+    None
 }
 
 fn which_java() -> Option<String> {
@@ -127,18 +205,29 @@ pub async fn kill_game() -> Result<bool, String> {
     }
 }
 
-/// The launch entry point.
+/// The launch entry point. Wraps the real work so failures always reset
+/// the UI launch state instead of leaving it stuck on "working".
 #[tauri::command]
 pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_json::Value, String> {
     let handle = app.clone();
     events::state(&handle, "working");
-    events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher JAR] Preparing to launch {version_id}..."));
+    events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher] Preparing to launch {version_id}..."));
+    match launch_game_inner(handle.clone(), version_id.clone()).await {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            events::log(&handle, ConsoleLineKind::Error, &format!("[Crest Launcher] Launch failed: {e}"));
+            events::state(&handle, "error");
+            Err(e)
+        }
+    }
+}
 
+pub(crate) async fn launch_game_inner(handle: AppHandle, version_id: String) -> Result<serde_json::Value, String> {
     // If the version is not installed yet, install it first.
     let inst_dir = paths::instance_dir(&handle, &version_id);
     let marker = inst_dir.join(".installed");
     if !marker.exists() {
-        events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher JAR] {version_id} is not installed yet — installing first. This can take a while."));
+        events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher] {version_id} is not installed yet — installing first. This can take a while."));
         crate::versions::install_version(handle.clone(), version_id.clone()).await?;
     }
 
@@ -163,7 +252,7 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
     let java = find_java(&settings)?;
     let major = java_major(&java);
     if let Some(m) = major {
-        events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher JAR] Java {m} detected."));
+        events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher] Java {m} detected."));
     }
 
     // ---- version detail ----
@@ -173,6 +262,20 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
         .map_err(|e| e.to_string())
         .and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()))?;
 
+    // Required Java major (modern versions pin one; older ones don't).
+    if let Some(required) = detail["javaVersion"]["majorVersion"]
+        .as_u64()
+        .and_then(|v| u32::try_from(v).ok())
+    {
+        if let Some(m) = major {
+            if m < required {
+                return Err(format!(
+                    "Minecraft {version_id} needs Java {required}, but Java {m} was selected. Install Java {required} or pick it in Settings > Java & Runtime."
+                ));
+            }
+        }
+    }
+
     // ---- classpath ----
     let mut classpath = String::new();
     // client jar
@@ -181,10 +284,8 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
     // libraries from detail
     if let Some(libs) = detail["libraries"].as_array() {
         for lib in libs {
-            if let Some(rules) = lib["rules"].as_array() {
-                if rules.iter().any(|r| r.get("os").is_some()) {
-                    continue;
-                }
+            if !crate::versions::rules_allow(lib.get("rules")) {
+                continue;
             }
             if let Some(path) = lib["downloads"]["artifact"]["path"].as_str() {
                 let p = paths::library_path(&handle, path);
@@ -224,8 +325,17 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
         jvm.push(a.to_string());
     }
 
-    // ---- natives dir (empty; modern MC 26.x doesn't extract) ----
+    // ---- natives (extract classifier jars if an older install lacks them) ----
     let natives_dir = inst_dir.join("natives");
+    match crate::versions::ensure_natives(&handle, &version_id, &detail).await {
+        Ok(n) if n > 0 => events::log(
+            &handle,
+            ConsoleLineKind::Ok,
+            &format!("[Crest Launcher] Natives ready ({n} files extracted)"),
+        ),
+        Ok(_) => {}
+        Err(e) => return Err(format!("Native libraries setup failed: {e}")),
+    }
     let _ = tokio::fs::create_dir_all(&natives_dir).await;
     jvm.push(format!("-Djava.library.path={}", natives_dir.to_string_lossy()));
 
@@ -237,22 +347,17 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
 
     let mut args: Vec<String> = Vec::new();
     // Minecraft>=1.6 style args come from detail["minecraftArguments"] or
-    // detail["arguments"]["game"]; interpolate the tokens.
-    let raw_args = detail["arguments"]
-        .as_object()
-        .and_then(|o| o.get("game"))
-        .and_then(|g| g.as_array().cloned())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|a| a.as_str().map(str::to_string))
-                .collect::<Vec<_>>()
-        })
+    // detail["arguments"]["game"]; entries may be plain strings or
+    // rule-gated objects — resolved below once tokens exist.
+    let raw_args: Vec<Value> = detail["arguments"]["game"]
+        .as_array()
+        .cloned()
         .unwrap_or_else(|| {
             detail["minecraftArguments"]
                 .as_str()
                 .unwrap_or_default()
                 .split_whitespace()
-                .map(str::to_string)
+                .map(|s| Value::String(s.to_string()))
                 .collect()
         });
 
@@ -277,15 +382,18 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
     tokens.insert("library_directory".into(), paths::crest_root(&handle).join("cache").join("libraries").to_string_lossy().to_string());
     tokens.insert("classpath_separator".into(), std::path::MAIN_SEPARATOR.to_string());
 
-    for a in raw_args {
-        let mut rendered = a;
-        for (k, v) in &tokens {
-            rendered = rendered.replace(&format!("${{{k}}}"), v);
+    // Version-provided JVM args (e.g. --enable-native-access on newer
+    // Java), minus the classpath/library-path ones we add manually.
+    if let Some(jvm_args) = detail["arguments"]["jvm"].as_array() {
+        for a in resolve_version_args(jvm_args, &tokens) {
+            if a == "-cp" || a == "${classpath}" || a.starts_with("-Djava.library.path=") {
+                continue;
+            }
+            jvm.push(a);
         }
-        // skip rules-only entries like --demo / --disableMultiplayer? No:
-        // keep whatever the version json says (including --fullscreen when set).
-        args.push(rendered);
     }
+
+    args.extend(resolve_version_args(&raw_args, &tokens));
     if settings.resolution == "fullscreen" {
         args.push("--fullscreen".into());
     } else {
@@ -307,7 +415,7 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
         .stderr(std::process::Stdio::piped())
         .current_dir(&game_dir);
 
-    events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher JAR] Launching Minecraft {version_id}..."));
+    events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher] Launching Minecraft {version_id}..."));
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Failed to start java: {e}\nTried: {java}"))?;
@@ -367,7 +475,7 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
                 Ok(Some(status)) => {
                     let lock = GAME.get_or_init(|| Mutex::new(None));
                     *lock.lock().await = None;
-                    events::log(&h4, ConsoleLineKind::Ok, &format!("[Crest Launcher JAR] {v4} exited (code {status})."));
+                    events::log(&h4, ConsoleLineKind::Ok, &format!("[Crest Launcher] {v4} exited (code {status})."));
                     events::state(&h4, "ready");
                     events::progress(&h4, 0, "");
                     return;
@@ -376,7 +484,7 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
                 Err(e) => {
                     let lock = GAME.get_or_init(|| Mutex::new(None));
                     *lock.lock().await = None;
-                    events::log(&h4, ConsoleLineKind::Error, &format!("[Crest Launcher JAR] Game process error: {e}"));
+                    events::log(&h4, ConsoleLineKind::Error, &format!("[Crest Launcher] Game process error: {e}"));
                     events::state(&h4, "error");
                     return;
                 }
@@ -387,8 +495,49 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
 
     events::progress(&handle, 100, "");
     events::state(&handle, "running");
-    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest Launcher JAR] Game launched successfully (pid {pid:?})"));
+    events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest Launcher] Game launched successfully (pid {pid:?})"));
     Ok(serde_json::json!({ "launched": version_id, "pid": pid }))
+}
+
+fn interpolate(arg: &str, tokens: &std::collections::HashMap<String, String>) -> String {
+    let mut rendered = arg.to_string();
+    for (k, v) in tokens {
+        rendered = rendered.replace(&format!("${{{k}}}"), v);
+    }
+    rendered
+}
+
+/// Resolve a Mojang `arguments` list (game or jvm): plain strings are
+/// interpolated; rule objects contribute their `value` (string or list)
+/// only when their rules allow this OS.
+fn resolve_version_args(
+    values: &[Value],
+    tokens: &std::collections::HashMap<String, String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for v in values {
+        match v {
+            Value::String(s) => out.push(interpolate(s, tokens)),
+            Value::Object(o) => {
+                if !crate::versions::rules_allow(o.get("rules")) {
+                    continue;
+                }
+                match o.get("value") {
+                    Some(Value::String(s)) => out.push(interpolate(s, tokens)),
+                    Some(Value::Array(arr)) => {
+                        for a in arr {
+                            if let Some(s) = a.as_str() {
+                                out.push(interpolate(s, tokens));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Where the game writes its world data: game_dir setting with {version}

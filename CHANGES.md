@@ -2,6 +2,24 @@
 
 ## This revision
 
+- Minecraft launching (vanilla; modloaders come later):
+  - Native libraries are now downloaded per-library (OS/arch classifier
+    jars) and extracted into the instance `natives/` folder during install
+    and repaired on launch for older installs. Previously natives were
+    never extracted, so the game could not start.
+  - Mojang library/game/JVM-arg rules are evaluated properly instead of
+    skipping anything with an OS rule; version-provided JVM args (e.g.
+    `--enable-native-access`) are included.
+  - Java selection resolves explicit labels like "Java 21" to a real
+    binary, and launching checks the version's required Java major.
+  - Launch failures reset the UI state to error instead of sticking on
+    LAUNCHING. Console prefixes are now `[Crest Launcher]` (was
+    `[Crest Launcher JAR]`).
+  - `.github/workflows/launch-mc.yml` smoke-tests a real headless launch
+    on a GitHub runner (Xvfb + software GL, Java 21): it flips
+    `REQUIRE_MS_FOR_OFFLINE` to false for CI only, seeds an offline
+    "TestingMinecraft" account, runs the launcher with
+    `--launch-smoke-test`, and fails unless the game stays alive.
 - Performance pass for opening UI (pages, picker, settings, drawer):
   the stutter/black flashes came from full-screen `backdrop-filter` blur,
   animating `filter: blur()` on carousel cards, the layout-animating hero
@@ -132,7 +150,7 @@
   outside click closes the loader menu.
 - Changelog/news text verbatim from the mockups (incl. <b> badge note);
   note renders before the changes list like settings/main mockups.
-- Console log prefixes are "[Crest Launcher JAR]" / "[GAME]" like the mockup.
+- Console log prefixes are "[Crest Launcher]" / "[GAME]" like the mockup.
 
 ## Skins page
 - Pager uses the reference 16-viewBox chevrons; heading is 28px centered
@@ -176,7 +194,7 @@
 - servers: add_recent_server stores players + tags.
 - accounts: "Authenticated" kind, newest-first ordering.
 - events: progress() also logs a "[PROGRESS] n" console line.
-- launch/versions: console prefixes "[Crest Launcher JAR]"; game output
+- launch/versions: console prefixes "[Crest Launcher]"; game output
   prefixed "[GAME]".
 
 # Round 2 — the 8 user-reported issues
