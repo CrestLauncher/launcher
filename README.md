@@ -19,11 +19,6 @@ Crest Launcher brings game versions, mods, servers, skins and accounts together 
 - **Accounts**: Microsoft sign-in, with offline accounts unlocked once an account that owns Minecraft: Java Edition is added
 - **Settings**: control memory, Java, folders and privacy options
 
-## Privacy and security
-
-- Sign-in uses Microsoft's device code flow, so the launcher never sees your password.
-- Account data is stored locally on your computer.
-
 ## Tech stack
 
 | Layer | Technology |
