@@ -118,7 +118,7 @@ pub async fn refresh_manifest(app: &AppHandle) -> Result<Manifest, String> {
         }
     }
 
-    let fetch = async { http::get_json::<Value>(PISTON_MANIFEST).await };
+    let fetch = async { http::get_json(PISTON_MANIFEST).await };   
     match fetch.await {
         Ok(v) => {
             let m: Manifest = serde_json::from_value(v).map_err(|e| e.to_string())?;
