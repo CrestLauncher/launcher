@@ -7,6 +7,7 @@ mod accounts;
 mod events;
 mod http;
 mod launch;
+mod loaders;
 mod md5;
 mod mods;
 mod news;
@@ -145,7 +146,20 @@ pub fn run() {
                         .filter(|v| !v.is_empty())
                         .unwrap_or_else(|| "1.21.5".to_string());
                     eprintln!("[smoke-test] launching {version} ...");
-                    match crate::launch::launch_game_inner(smoke_handle.clone(), version.clone()).await {
+                    let test_loader = std::env::var("CREST_LAUNCH_TEST_LOADER")
+                        .ok()
+                        .filter(|s| !s.trim().is_empty());
+                    let test_addon = std::env::var("CREST_LAUNCH_TEST_ADDON")
+                        .ok()
+                        .filter(|s| !s.trim().is_empty());
+                    match crate::launch::launch_game_inner(
+                        smoke_handle.clone(),
+                        version.clone(),
+                        test_loader,
+                        test_addon,
+                    )
+                    .await
+                    {
                         Ok(_) => {
                             for _ in 0..36 {
                                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;

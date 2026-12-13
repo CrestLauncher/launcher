@@ -2,7 +2,13 @@
 
 ## This revision
 
-- Minecraft launching (vanilla; modloaders come later):
+- Minecraft launching (vanilla + modloaders):
+  - Fabric/Forge/NeoForge installs are wired into launch. Vanilla
+    profiles can run plain, Fabric, Forge, or NeoForge; Crest profiles
+    are Fabric-only (Forge/NeoForge selections there are rejected).
+    Fabric resolves via the Fabric meta API; Forge/NeoForge run their
+    official installers headlessly and launch the generated version
+    (libraries merged with the vanilla ones, loader main class/args).
   - Native libraries are now downloaded per-library (OS/arch classifier
     jars) and extracted into the instance `natives/` folder during install
     and repaired on launch for older installs. Previously natives were

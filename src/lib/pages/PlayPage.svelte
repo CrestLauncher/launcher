@@ -267,7 +267,7 @@
     if (launching || $launchState === "working") return;
     launching = true;
     try {
-      await api.launchGame($selectedVersion);
+      await api.launchGame($selectedVersion, $selectedLoader, $selectedAddon);
     } catch (e) {
       toast(e?.message || String(e), "error");
     } finally {

@@ -212,11 +212,16 @@ pub async fn kill_game() -> Result<bool, String> {
 /// The launch entry point. Wraps the real work so failures always reset
 /// the UI launch state instead of leaving it stuck on "working".
 #[tauri::command]
-pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_json::Value, String> {
+pub async fn launch_game(
+    app: AppHandle,
+    version_id: String,
+    loader: Option<String>,
+    addon: Option<String>,
+) -> Result<serde_json::Value, String> {
     let handle = app.clone();
     events::state(&handle, "working");
     events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher] Preparing to launch {version_id}..."));
-    match launch_game_inner(handle.clone(), version_id.clone()).await {
+    match launch_game_inner(handle.clone(), version_id.clone(), loader, addon).await {
         Ok(v) => Ok(v),
         Err(e) => {
             events::log(&handle, ConsoleLineKind::Error, &format!("[Crest Launcher] Launch failed: {e}"));
@@ -226,7 +231,12 @@ pub async fn launch_game(app: AppHandle, version_id: String) -> Result<serde_jso
     }
 }
 
-pub(crate) async fn launch_game_inner(handle: AppHandle, version_id: String) -> Result<serde_json::Value, String> {
+pub(crate) async fn launch_game_inner(
+    handle: AppHandle,
+    version_id: String,
+    loader: Option<String>,
+    addon: Option<String>,
+) -> Result<serde_json::Value, String> {
     // If the version is not installed yet, install it first.
     let inst_dir = paths::instance_dir(&handle, &version_id);
     let marker = inst_dir.join(".installed");
@@ -261,10 +271,24 @@ pub(crate) async fn launch_game_inner(handle: AppHandle, version_id: String) -> 
 
     // ---- version detail ----
     let vjson_path = inst_dir.join("version.json");
-    let detail: Value = tokio::fs::read(&vjson_path)
+    let vanilla_detail: Value = tokio::fs::read(&vjson_path)
         .await
         .map_err(|e| e.to_string())
         .and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()))?;
+
+    // ---- modloader (Fabric/Forge/NeoForge; Crest is Fabric-only) ----
+    let selection = crate::loaders::resolve_selection(
+        loader
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&settings.selected_loader),
+        addon
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&settings.selected_addon),
+    )?;
+    let detail = crate::loaders::apply_loader(&handle, &java, &version_id, &vanilla_detail, selection)
+        .await?;
 
     // Required Java major (modern versions pin one; older ones don't).
     if let Some(required) = detail["javaVersion"]["majorVersion"]
@@ -376,7 +400,13 @@ pub(crate) async fn launch_game_inner(handle: AppHandle, version_id: String) -> 
     tokens.insert("auth_xuid".into(), "0".into());
     tokens.insert("clientid".into(), "crest".into());
     tokens.insert("user_type".into(), if access_token == "0" { "legacy".into() } else { "msa".into() });
-    tokens.insert("version_name".into(), version_id.clone());
+    tokens.insert(
+        "version_name".into(),
+        detail["id"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| version_id.clone()),
+    );
     tokens.insert("version_type".into(), "Crest".into());
     tokens.insert("game_assets".into(), "1".into());
     tokens.insert("assets_root".into(), assets_dir.to_string_lossy().to_string());
@@ -526,8 +556,14 @@ pub(crate) async fn launch_game_inner(handle: AppHandle, version_id: String) -> 
 
 fn interpolate(arg: &str, tokens: &std::collections::HashMap<String, String>) -> String {
     let mut rendered = arg.to_string();
-    for (k, v) in tokens {
-        rendered = rendered.replace(&format!("${{{k}}}"), v);
+    // Longest keys first so ${classpath_separator} is replaced before
+    // ${classpath} can corrupt it (NeoForge's -p module path uses both).
+    let mut keys: Vec<&String> = tokens.keys().collect();
+    keys.sort_by_key(|k| std::cmp::Reverse(k.len()));
+    for k in keys {
+        if let Some(v) = tokens.get(*k) {
+            rendered = rendered.replace(&format!("${{{k}}}"), v);
+        }
     }
     rendered
 }

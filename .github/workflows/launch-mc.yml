@@ -11,6 +11,24 @@ on:
         required: false
         default: "1.21.5"
         type: string
+      profile:
+        description: "Loader profile (Crest is Fabric-only)"
+        required: false
+        default: "Vanilla"
+        type: choice
+        options:
+          - Vanilla
+          - Crest
+      addon:
+        description: "Modloader to launch with"
+        required: false
+        default: "fabric"
+        type: choice
+        options:
+          - vanilla
+          - fabric
+          - forge
+          - neoforge
   schedule:
     - cron: "0 6 * * 1"
 
@@ -102,6 +120,8 @@ jobs:
         timeout-minutes: 25
         env:
           CREST_LAUNCH_TEST_VERSION: ${{ inputs.version || '1.21.5' }}
+          CREST_LAUNCH_TEST_LOADER: ${{ inputs.profile || 'Vanilla' }}
+          CREST_LAUNCH_TEST_ADDON: ${{ inputs.addon || 'fabric' }}
           LIBGL_ALWAYS_SOFTWARE: "1"
           ALSOFT_DRIVERS: "null"
         run: |

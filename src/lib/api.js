@@ -16,8 +16,8 @@ export async function deleteInstance(versionId) {
   return invoke("delete_instance", { versionId });
 }
 
-export async function launchGame(versionId) {
-  return invoke("launch_game", { versionId });
+export async function launchGame(versionId, loader, addon) {
+  return invoke("launch_game", { versionId, loader: loader ?? null, addon: addon ?? null });
 }
 export async function gameRunning() {
   return invoke("game_running");
