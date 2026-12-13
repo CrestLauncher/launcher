@@ -170,22 +170,26 @@ pub fn java_major(java: &str) -> Option<u32> {
     caps.get(1)?.as_str().parse().ok()
 }
 
+/// Is a game currently running? Async helper for in-runtime callers (the
+/// smoke test): never use `blocking_lock()` there — Tokio panics with
+/// "Cannot block the current thread from within a runtime".
+pub(crate) async fn is_game_running() -> bool {
+    let lock = GAME.get_or_init(|| Mutex::new(None));
+    let inner = {
+        let guard = lock.lock().await;
+        let Some(g) = guard.as_ref() else {
+            return false;
+        };
+        g.child.clone()
+    };
+    let mut child = inner.lock().await;
+    matches!(child.try_wait(), Ok(None))
+}
+
 /// Is a game currently running?
 #[tauri::command]
-pub fn game_running() -> bool {
-    let lock = GAME.get_or_init(|| Mutex::new(None));
-    let guard = lock.blocking_lock();
-    match guard.as_ref() {
-        Some(g) => {
-            // try_wait needs &mut: lock the inner mutex (blocking is fine,
-            // game_running is a sync command on a worker thread).
-            let inner = g.child.clone();
-            drop(guard);
-            let mut child = inner.blocking_lock();
-            matches!(child.try_wait(), Ok(None))
-        }
-        None => false,
-    }
+pub async fn game_running() -> bool {
+    is_game_running().await
 }
 
 /// Kill the running game.
@@ -470,8 +474,17 @@ pub(crate) async fn launch_game_inner(handle: AppHandle, version_id: String) -> 
             let Some(g) = guard.as_ref() else { return };
             let inner = g.child.clone();
             drop(guard);
-            let mut child = inner.lock().await;
-            match child.try_wait() {
+            // Scope the child lock: drop it before sleeping/cleanup so
+            // is_game_running() and kill_game() are never blocked behind us.
+            let status = {
+                let mut child = inner.lock().await;
+                match child.try_wait() {
+                    Ok(Some(status)) => Ok(Some(status)),
+                    Ok(None) => Ok(None),
+                    Err(e) => Err(e.to_string()),
+                }
+            };
+            match status {
                 Ok(Some(status)) => {
                     let lock = GAME.get_or_init(|| Mutex::new(None));
                     *lock.lock().await = None;

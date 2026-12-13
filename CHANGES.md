@@ -19,7 +19,11 @@
     on a GitHub runner (Xvfb + software GL, Java 21): it flips
     `REQUIRE_MS_FOR_OFFLINE` to false for CI only, seeds an offline
     "TestingMinecraft" account, runs the launcher with
-    `--launch-smoke-test`, and fails unless the game stays alive.
+    `--launch-smoke-test`, and fails unless the game stays alive. The
+    running-check is async (the old `blocking_lock()` panicked inside the
+    runtime and hung the smoke task), the exit watcher no longer holds
+    the child lock while sleeping, and the workflow has a hard step
+    timeout with logs uploaded on every run.
 - Performance pass for opening UI (pages, picker, settings, drawer):
   the stutter/black flashes came from full-screen `backdrop-filter` blur,
   animating `filter: blur()` on carousel cards, the layout-animating hero

@@ -99,9 +99,11 @@ jobs:
           cargo build --release --manifest-path src-tauri/Cargo.toml --locked
 
       - name: Launch Minecraft (headless smoke test)
+        timeout-minutes: 25
         env:
           CREST_LAUNCH_TEST_VERSION: ${{ inputs.version || '1.21.5' }}
           LIBGL_ALWAYS_SOFTWARE: "1"
+          ALSOFT_DRIVERS: "null"
         run: |
           set -o pipefail
           java -version
@@ -109,8 +111,8 @@ jobs:
             ./src-tauri/target/release/crest-launcher --launch-smoke-test 2>&1 \
             | tee launch-smoke.log
 
-      - name: Upload launch logs on failure
-        if: failure()
+      - name: Upload launch logs
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: launch-smoke-logs

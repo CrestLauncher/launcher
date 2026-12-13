@@ -149,9 +149,21 @@ pub fn run() {
                         Ok(_) => {
                             for _ in 0..36 {
                                 tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-                                if !crate::launch::game_running() {
-                                    eprintln!("[smoke-test] FAIL: game exited early");
-                                    std::process::exit(1);
+                                match tokio::time::timeout(
+                                    std::time::Duration::from_secs(5),
+                                    crate::launch::is_game_running(),
+                                )
+                                .await
+                                {
+                                    Ok(true) => {}
+                                    Ok(false) => {
+                                        eprintln!("[smoke-test] FAIL: game exited early");
+                                        std::process::exit(1);
+                                    }
+                                    Err(_) => {
+                                        eprintln!("[smoke-test] FAIL: timed out checking game process");
+                                        std::process::exit(1);
+                                    }
                                 }
                             }
                             eprintln!("[smoke-test] PASS: {version} stayed running for 180s");
