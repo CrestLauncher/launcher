@@ -2,6 +2,13 @@
 
 ## This revision
 
+- Skins grid previews now reveal one by one (each render loads
+  before the next starts, skeleton until its turn), the sidebar 3D
+  viewer preloads the texture (Mojang entries via the backend data
+  URL) and forces a full-resolution redraw so it no longer sits
+  blurry while the texture arrives, and skin cards keep the
+  mockup's fixed portrait aspect ratio at every window size.
+
 - Skins page: real pagination (Page 1/2/… now reloads the next
   SkinMC catalog page), faster loads (gzip-decoded catalog fetch,
   10-minute catalog cache, and parallel Mojang lookups in the

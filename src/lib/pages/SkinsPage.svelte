@@ -33,6 +33,25 @@
   let chosen = $state(null); // index into skins
   let selected = $state(false);
 
+  // Grid previews reveal one by one: only the first `shownIdx` cards
+  // start loading their render; each load (or a slow tick) admits the
+  // next card instead of all 18 images fetching at once.
+  let shownIdx = $state(0);
+  let revealTimer = null;
+  function advanceReveal(i) {
+    if (i >= shownIdx - 1 && shownIdx < skins.length) shownIdx += 1;
+  }
+  function startReveal() {
+    clearInterval(revealTimer);
+    revealTimer = setInterval(() => {
+      if (shownIdx >= skins.length) {
+        clearInterval(revealTimer);
+        return;
+      }
+      shownIdx += 1;
+    }, 900); // backstop if an image hangs
+  }
+
   // Draggable 3D preview (skinview3d, lazily imported so three.js only
   // loads when someone actually opens the preview). Falls back to the
   // static render <img> underneath if WebGL/texture loading fails.
@@ -41,12 +60,23 @@
   let viewer3d = null;
   $effect(() => {
     const entry = chosen != null ? skins[chosen] : null;
-    const tex = entry?.skinUrl;
     show3d = false;
-    if (!entry || !tex || !stageWrap) return;
+    if (!entry || !stageWrap) return;
     let cancelled = false;
     (async () => {
       try {
+        // Preload the texture as a data URL for Mojang entries: the
+        // backend download avoids CORS/texture-generation stalls that
+        // left the model blurry until the texture finally arrived.
+        // Catalog entries keep their exact SkinMC skin file URL.
+        let tex = entry.skinUrl;
+        if (!entry.previewUrl && entry.name) {
+          try {
+            const data = await api.skinFace(entry.name);
+            if (data) tex = data;
+          } catch {}
+        }
+        if (!tex || cancelled) return;
         const { SkinViewer } = await import("skinview3d");
         if (cancelled || !stageWrap) return;
         if (!viewer3d) {
@@ -58,6 +88,11 @@
         }
         await viewer3d.loadSkin(tex);
         if (cancelled) return;
+        // Force full-resolution redraw (composer size can go stale
+        // when the viewer was created before the texture arrived).
+        viewer3d.pixelRatio = window.devicePixelRatio || 1;
+        viewer3d.setSize(260, 360);
+        viewer3d.render();
         show3d = true;
       } catch {
         show3d = false; // static render below stays visible
@@ -79,6 +114,8 @@
     selected = false;
     try {
       skins = await api.searchSkins(tab === "Tagged" ? `tagged:${tagSel}` : tab.toLowerCase(), q, forPage);
+      shownIdx = skins.length ? 1 : 0;
+      startReveal();
     } catch (e) {
       toast(e?.message || String(e), "error");
     } finally {
@@ -182,7 +219,11 @@
         <div class="name">{s.name}</div>
         <div class="rank">#{i + 1}</div>
         <div class="art">
-          <img class="face" src={renderUrl(s)} alt={s.name} loading="lazy" onerror={(e) => imgFallback(e, s)} />
+          {#if i < shownIdx}
+            <img class="face" src={renderUrl(s)} alt={s.name} onload={() => advanceReveal(i)} onerror={(e) => { imgFallback(e, s); advanceReveal(i); }} />
+          {:else}
+            <span class="sk sk-face"></span>
+          {/if}
         </div>
         <div class="foot">
           <span>{i + 1}<Icon name="Heart" /></span>
@@ -272,7 +313,7 @@
   .pager :global(svg) { width: 14px; height: 14px; }
   .grid {
     flex: 1; min-height: 0; overflow-y: auto; padding-right: 14px;
-    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: 280px; gap: 22px 22px;
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 22px 22px; align-content: start;
   }
   .empty { grid-column: 1 / -1; text-align: center; padding: 40px 0; color: var(--text-mute); font: 500 15px var(--font-ui); }
   .grid.loading { opacity: .55; pointer-events: none; transition: opacity .18s; }
@@ -282,6 +323,8 @@
   .sk-skin-foot { width: 48%; margin-top: auto; }
   .skin {
     position: relative; display: flex; flex-direction: column; text-align: center;
+    /* Fixed portrait shape from the mockup at every window size. */
+    aspect-ratio: 31 / 60;
     background: var(--card); border-radius: 8px 8px 0 0; overflow: hidden; width: 100%;
     transition: background .15s, box-shadow .15s, transform .18s ease-out;
   }
@@ -289,8 +332,9 @@
   .skin[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgba(240, 237, 232, .35); background: #151515; }
   .skin .name { background: var(--bar); font: 500 15px var(--font-ui); line-height: 27px; height: 27px; color: var(--text); padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .skin .rank { text-align: left; font: 400 11px var(--font-ui); color: var(--muted); padding: 3px 5px 0; }
-  .skin .art { flex: 1; display: grid; place-items: center; font: 500 15px var(--font-ui); color: var(--text); padding: 0 4px; }
-  .skin .art img.face { height: 100%; max-height: 190px; width: auto; max-width: 100%; object-fit: contain; }
+  .skin .art { flex: 1; min-height: 0; display: grid; place-items: center; font: 500 15px var(--font-ui); color: var(--text); padding: 0 4px; }
+  .skin .art img.face { height: 100%; width: auto; max-width: 100%; object-fit: contain; }
+  .skin .art .sk-face { width: 64px; height: 64px; border-radius: 10px; }
   .skin .foot { display: flex; justify-content: space-between; padding: 0 5px 4px; font: 400 9px var(--font-ui); color: var(--muted); }
   .skin .foot span { display: inline-flex; align-items: center; gap: 2px; }
   .skin .foot :global(svg) { width: 9px; height: 9px; }
