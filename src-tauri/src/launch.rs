@@ -435,6 +435,29 @@ pub(crate) async fn launch_game_inner(
             {
                 continue;
             }
+            // NeoForge's ignoreList only names the profile jar
+            // (${version_name}.jar = the loader id), but our vanilla
+            // client jar keeps its own filename (e.g. 1.21.5.jar). Add it
+            // so ModLauncher doesn't also turn it into a duplicate
+            // "minecraft"-exporting module (_1._21._5).
+            let a = if selection == crate::loaders::LoaderKind::NeoForge {
+                match a.strip_prefix("-DignoreList=") {
+                    Some(rest) => {
+                        let jar_name = client
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        if !jar_name.is_empty() && !rest.split(',').any(|e| e == jar_name) {
+                            format!("{a},{jar_name}")
+                        } else {
+                            a
+                        }
+                    }
+                    None => a,
+                }
+            } else {
+                a
+            };
             jvm.push(a);
         }
     }

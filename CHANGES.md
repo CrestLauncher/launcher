@@ -14,7 +14,9 @@
     Forge/NeoForge staging dirs get a seeded `launcher_profiles.json`
     their installers require, and installer-produced libraries are
     copied into the shared library cache (NeoForge loads its
-    srg/extra/patched-client jars from there at runtime).
+    srg/extra/patched-client jars from there at runtime), and the
+    vanilla client jar is added to NeoForge's `ignoreList` so it does
+    not become a duplicate module next to the patched client.
   - Native libraries are now downloaded per-library (OS/arch classifier
     jars) and extracted into the instance `natives/` folder during install
     and repaired on launch for older installs. Previously natives were
