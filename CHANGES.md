@@ -9,6 +9,10 @@
     Fabric resolves via the Fabric meta API; Forge/NeoForge run their
     official installers headlessly and launch the generated version
     (libraries merged with the vanilla ones, loader main class/args).
+    Loader libraries win by group:artifact:classifier during the merge
+    (so Fabric's ASM replaces vanilla's instead of duplicating classes),
+    and Forge/NeoForge staging dirs get a seeded
+    `launcher_profiles.json` their installers require.
   - Native libraries are now downloaded per-library (OS/arch classifier
     jars) and extracted into the instance `natives/` folder during install
     and repaired on launch for older installs. Previously natives were

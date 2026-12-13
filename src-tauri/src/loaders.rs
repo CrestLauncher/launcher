@@ -79,10 +79,34 @@ fn detail_arg_array(detail: &Value, key: &str) -> Vec<Value> {
     Vec::new()
 }
 
+/// Dedupe key for a library: group:artifact:classifier (version ignored),
+/// like Mojang inheritance — a loader's newer copy replaces the vanilla
+/// one (e.g. Fabric's ASM 9.10.1 must supersede vanilla's ASM 9.6, or
+/// Knot aborts on duplicate ASM classes). Classifier stays in the key so
+/// natives variants (lwjgl vs lwjgl:natives-linux) are both kept.
+fn library_dedupe_key(lib: &Value) -> String {
+    if let Some(name) = lib["name"].as_str() {
+        let parts: Vec<&str> = name.split(':').collect();
+        if parts.len() >= 3 {
+            return format!(
+                "{}:{}:{}",
+                parts[0],
+                parts[1],
+                parts.get(3).copied().unwrap_or("")
+            );
+        }
+    }
+    lib["downloads"]["artifact"]["path"]
+        .as_str()
+        .unwrap_or("")
+        .to_string()
+}
+
 /// Merge vanilla + loader details the way Mojang inheritance does:
-/// libraries are concatenated (loader first, deduped by artifact path),
-/// arguments are concatenated, mainClass/javaVersion come from the
-/// loader when present, and assetIndex always stays vanilla's.
+/// libraries are concatenated (loader first, deduped by
+/// group:artifact:classifier so loader versions win), arguments are
+/// concatenated, mainClass/javaVersion come from the loader when
+/// present, and assetIndex always stays vanilla's.
 fn merge_detail(
     vanilla: &Value,
     loader_libs: Vec<Value>,
@@ -98,10 +122,9 @@ fn merge_detail(
     let mut libs: Vec<Value> = Vec::new();
     let vanilla_libs = vanilla["libraries"].as_array().cloned().unwrap_or_default();
     for lib in loader_libs.iter().chain(vanilla_libs.iter()) {
-        if let Some(path) = lib["downloads"]["artifact"]["path"].as_str() {
-            if !seen.insert(path.to_string()) {
-                continue;
-            }
+        let key = library_dedupe_key(lib);
+        if !key.is_empty() && !seen.insert(key) {
+            continue;
         }
         libs.push(lib.clone());
     }
@@ -369,6 +392,21 @@ async fn ensure_cached_library(app: &AppHandle, lib: &Value, staging: &Path) -> 
     Ok(())
 }
 
+/// The Forge/NeoForge installers refuse to run ("There is no Minecraft
+/// launcher profile ..., you need to run the launcher first!") unless
+/// the target directory already has a launcher_profiles.json. Seed a
+/// minimal one so headless installs into our staging dir work.
+fn ensure_launcher_profiles(staging: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(staging)
+        .map_err(|e| format!("Failed to create {}: {e}", staging.display()))?;
+    let profiles = staging.join("launcher_profiles.json");
+    if !profiles.exists() {
+        std::fs::write(&profiles, "{\"profiles\":{},\"settings\":{},\"version\":3}")
+            .map_err(|e| format!("Failed to write {}: {e}", profiles.display()))?;
+    }
+    Ok(())
+}
+
 async fn run_installer(
     app: &AppHandle,
     java: &str,
@@ -482,6 +520,7 @@ async fn forge_like_detail(
             .join(format!("{safe_mc}.jar"));
         link_or_copy(&client_src, &client_dst)?;
         tokio::fs::create_dir_all(&staging).await.map_err(|e| e.to_string())?;
+        ensure_launcher_profiles(&staging)?;
         run_installer(app, java, &installer_path, &staging, installer_arg, label).await?;
         generated = find_generated_version(&staging, mc_version);
     }
@@ -518,7 +557,7 @@ async fn forge_like_detail(
 
 #[cfg(test)]
 mod tests {
-    use super::{maven_path, resolve_selection, LoaderKind};
+    use super::{maven_path, merge_detail, resolve_selection, LoaderKind};
 
     #[test]
     fn selection_rules() {
@@ -548,5 +587,38 @@ mod tests {
             Some("org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar")
         );
         assert_eq!(maven_path("bad"), None);
+    }
+
+    #[test]
+    fn merge_dedupes_by_ga_classifier_loader_wins() {
+        let vanilla = serde_json::json!({
+            "id": "1.21.5",
+            "mainClass": "vanilla.Main",
+            "assetIndex": { "id": "21" },
+            "libraries": [
+                { "name": "org.ow2.asm:asm:9.6",
+                  "downloads": { "artifact": { "path": "org/ow2/asm/asm/9.6/asm-9.6.jar" } } },
+                { "name": "org.lwjgl:lwjgl:3.3.3",
+                  "downloads": { "artifact": { "path": "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar" } } },
+                { "name": "org.lwjgl:lwjgl:3.3.3:natives-linux",
+                  "downloads": { "artifact": { "path": "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-linux.jar" } } }
+            ],
+            "arguments": { "game": [], "jvm": [] }
+        });
+        let loader = vec![serde_json::json!({
+            "name": "org.ow2.asm:asm:9.10.1",
+            "downloads": { "artifact": { "path": "org/ow2/asm/asm/9.10.1/asm-9.10.1.jar" } }
+        })];
+        let merged = merge_detail(&vanilla, loader, None, None, "test-loader", None);
+        let paths: Vec<&str> = merged["libraries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|l| l["downloads"]["artifact"]["path"].as_str())
+            .collect();
+        assert!(paths.contains(&"org/ow2/asm/asm/9.10.1/asm-9.10.1.jar"), "{paths:?}");
+        assert!(!paths.contains(&"org/ow2/asm/asm/9.6/asm-9.6.jar"), "{paths:?}");
+        assert!(paths.iter().any(|p| p.ends_with("-natives-linux.jar")), "{paths:?}");
+        assert!(paths.iter().any(|p| p.ends_with("lwjgl-3.3.3.jar")), "{paths:?}");
     }
 }
