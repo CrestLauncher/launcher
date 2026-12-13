@@ -1,4 +1,5 @@
 <script>
+  import { scrollbar } from "../scrollbar.js";
   import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
@@ -128,7 +129,7 @@
     </button>
   </div>
 
-  <div class="scroll" class:loading={loading && results.length}>
+  <div class="scroll" class:loading={loading && results.length} use:scrollbar>
     {#if loading && !results.length}
       <div class="top" aria-hidden="true">
         {#each [1, 2] as n (n)}

@@ -1,4 +1,5 @@
 <script>
+  import { scrollbar } from "../scrollbar.js";
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
@@ -516,7 +517,7 @@ aria-expanded={menu}
               <img class="art" src={detailArtFor()} data-fallback={familyArt(major?.id || "")} alt="" draggable="false" decoding="async" onerror={onArtError} />
               <span class="t" style="font-size:clamp(34px,20cqw,62px)">{sub}</span>
             </div>
-            <div class="d-info">
+            <div class="d-info" use:scrollbar>
               <p class="d-desc">
                 {#if detailInfo.released}<span class="d-date">Released {detailInfo.released}.</span>{/if}
                 {detailInfo.description}
@@ -555,7 +556,7 @@ aria-expanded={menu}
   <!-- News -->
   <section class="col">
     <h2>Latest News</h2>
-    <div class="panel">
+    <div class="panel" use:scrollbar>
       {#if newVersionNotice}
         <div class="release-note" role="status">
           <Icon name="Play" />
@@ -590,7 +591,7 @@ aria-expanded={menu}
   <!-- Changelog -->
   <section class="col">
     <h2>Changelog</h2>
-    <div class="panel changelog">
+    <div class="panel changelog" use:scrollbar>
       {#if changelog}
         <div class="entry-head">
           <span class="entry-date">{changelog.date}</span>
@@ -621,7 +622,7 @@ aria-expanded={menu}
   <!-- Recent servers -->
   <section class="col">
     <h2>Recent Servers</h2>
-    <div class="panel">
+    <div class="panel" use:scrollbar>
       <div class="servers">
         {#each $recent as s (s.address)}
           <button class="server">
@@ -832,7 +833,7 @@ aria-expanded={menu}
   }
   .detail .vcard:hover { box-shadow: none; }
   .detail .vcard:active { transform: none; }
-  .d-info { display: flex; align-self: center; flex-direction: column; min-width: 0; padding: 0 6px 0 0; overflow-y: auto; animation: detail-in .16s ease-out backwards; }
+  .d-info { display: flex; align-self: center; flex-direction: column; min-width: 0; padding: 0 12px 0 0; overflow-y: auto; animation: detail-in .16s ease-out backwards; }
   @keyframes detail-in {
     from { opacity: 0; }
     to   { opacity: 1; }

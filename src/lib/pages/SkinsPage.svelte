@@ -1,4 +1,5 @@
 <script>
+  import { scrollbar } from "../scrollbar.js";
   import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
@@ -103,7 +104,7 @@
     </button>
   </div>
 
-  <div class="grid" class:loading={loading && skins.length}>
+  <div class="grid" class:loading={loading && skins.length} use:scrollbar>
     {#if loading && !skins.length}
       {#each [1, 2, 3, 4, 5, 6] as n (n)}
         <div class="sk sk-skin" aria-hidden="true">

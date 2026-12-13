@@ -1,4 +1,5 @@
 <script>
+  import { scrollbar } from "../scrollbar.js";
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
   import * as api from "../api.js";
@@ -152,7 +153,7 @@
       </button>
     </div>
 
-    <div class="d-list">
+    <div class="d-list" use:scrollbar>
       {#if !$accounts.length}
         <div class="d-empty">No accounts yet. Add a Microsoft or offline account below.</div>
       {/if}

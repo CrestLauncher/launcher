@@ -1,4 +1,5 @@
 <script>
+  import { scrollbar } from "./lib/scrollbar.js";
   import { onMount } from "svelte";
   import { fade, fly } from "svelte/transition";
   import { listen } from "@tauri-apps/api/event";
@@ -303,7 +304,7 @@
   {#if $consoleOpen && $page === "play"}
     <aside class="console">
       <h2>Console</h2>
-      <pre bind:this={consoleEl} aria-label="Launcher console">{#each $consoleLines as ln, i (i)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>
+      <pre bind:this={consoleEl} aria-label="Launcher console" use:scrollbar>{#each $consoleLines as ln, i (i)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>
     </aside>
   {/if}
 </div>
