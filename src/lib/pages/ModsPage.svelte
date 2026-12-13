@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
+  import { scrollbar } from "../scrollbar.js";
   import { toast, selectedVersion } from "../stores.js";
 
   const SORTS = ["Relevance", "Downloads", "Follows", "Recently updated", "Newest"];
@@ -189,7 +190,7 @@
     </div>
   </div>
 
-  <div class="mods" class:loading={loading && mods.length}>
+  <div class="mods" class:loading={loading && mods.length} use:scrollbar>
     {#if loading && !mods.length}
       {#each [1, 2, 3, 4, 5] as n (n)}
         <div class="sk mod-skeleton" aria-hidden="true">
@@ -222,9 +223,6 @@
           <div class="title">{m.name} <span>by {m.author}</span></div>
           <p class="desc">{m.description}</p>
           <div class="tags">{#each m.tags as t (t)}<button type="button" class="tag" title={`Filter by ${t}`} aria-pressed={catsOn.includes(t)} onclick={() => filterByTag(t)}>{t}</button>{/each}</div>
-          <button class="install" onclick={() => install(m)} disabled={installing[m.id]} title="Install into {$selectedVersion}">
-            {installing[m.id] ? "Installing…" : "Install"}
-          </button>
         </div>
         <div class="meta">
           <div>
@@ -232,6 +230,10 @@
             <span><Icon name="Heart" />{m.likes}</span>
           </div>
           <div><span><Icon name="Clock" />{m.updated}</span></div>
+          <button class="install" onclick={() => install(m)} disabled={installing[m.id]} title="Install into {$selectedVersion}">
+            <Icon name="Download" />
+            {installing[m.id] ? "Installing…" : "Install"}
+          </button>
         </div>
       </article>
     {/each}
@@ -384,20 +386,21 @@
   .mod .tags .tag { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; transition: color .15s; }
   .mod .tags .tag:hover { color: var(--text); text-decoration: underline; }
   .mod .tags .tag[aria-pressed="true"] { color: var(--accent); }
-  .mod .meta { display: grid; gap: 4px; justify-items: end; padding-top: 4px; font-size: 13px; color: var(--text-soft); }
+  .mod .meta { display: flex; flex-direction: column; align-items: flex-end; align-self: stretch; gap: 4px; padding-top: 2px; font-size: 13px; color: var(--text-soft); }
   .mod .meta div { display: flex; align-items: center; gap: 14px; }
   .mod .meta span { display: inline-flex; align-items: center; gap: 6px; }
   .mod .meta :global(svg) { width: 16px; height: 16px; }
-  /* Install action floats over the text column bottom-right so the card
-     keeps the exact reference geometry (icon column drives card height). */
-  .mod > div { position: relative; min-width: 0; }
+  .mod > div { min-width: 0; }
+  /* Install sits under the stats, pinned to the card's bottom-right. */
   .mod .install {
-    position: absolute; right: 0; bottom: 0; height: 18px; padding: 0 10px; border-radius: 4px;
-    background: var(--accent); color: #fff; font: 600 10px var(--font-ui);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    margin-top: auto; min-width: 108px; height: 28px; padding: 0 14px; border-radius: var(--r-btn);
+    background: var(--accent); color: #fff; font: 600 13px var(--font-ui);
     transition: filter .15s, transform .15s, background .15s;
   }
+  .mod .install :global(svg) { width: 15px; height: 15px; }
   .mod .install:not(:disabled):hover { filter: brightness(1.1); }
-  .mod .install:disabled { background: #444; color: #999; }
+  .mod .install:disabled { background: #444; color: #999; cursor: default; }
 
   .side { grid-area: side; display: flex; flex-direction: column; min-height: 0; }
   .side > h2 {
