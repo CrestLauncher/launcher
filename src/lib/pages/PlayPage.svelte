@@ -728,7 +728,6 @@ aria-expanded={menu}
   .p-divider { width: 1px; height: 22px; background: #2a2a2a; margin: 0 10px 0 2px; flex: none; }
   .p-search { flex: 1; min-width: 0; height: 32px; background: none; border: 0; outline: 0; font: 500 18px var(--font-display); color: var(--text); }
   .p-search::placeholder { color: #4a4a4a; }
-  .p-pill:focus-within { box-shadow: 0 0 0 2px rgba(249, 149, 1, .6); }
   .p-menu {
     position: absolute; left: 6px; top: 44px; z-index: 6; min-width: 112px; padding: 4px; list-style: none;
     background: #0a0a0a; border: 1px solid #1f1f1f; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6);
@@ -769,7 +768,6 @@ aria-expanded={menu}
      every frame is what flashed black in WebKitGTK while scrolling. */
   .vcard.side { filter: blur(3px) brightness(.75); opacity: .75; transform: scale(.93); }
   .vcard.side:hover { filter: blur(3px) brightness(.85); opacity: .85; transform: scale(.95); }
-  .vcard:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
   .vcard .t { position: relative; z-index: 2; font: 700 clamp(26px, 14cqw, 52px)/1 var(--font-display); letter-spacing: -.5px; text-transform: uppercase; text-shadow: 0 2px 14px rgba(0,0,0,.45); padding: 0 6px; }
   .vcard.sub .t { font-size: clamp(30px, 19cqw, 62px); }
   .empty-note { height: 100%; display: grid; place-items: center; color: #8a8a8a; font: 500 15px var(--font-display); }
@@ -851,7 +849,6 @@ aria-expanded={menu}
   .tile :global(svg) { width: 24px; height: 24px; color: #e8e8e8; }
   .tile[aria-pressed="true"] :global(img),
   .tile[aria-pressed="true"] :global(svg) { filter: none; opacity: 1; }
-  .tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .tile[aria-pressed="true"]::after {
     content: "✓";
     position: absolute; top: -6px; right: -6px; z-index: 1;

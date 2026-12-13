@@ -486,7 +486,6 @@
   .m-search :global(svg) { width: 22px; height: 22px; flex: none; }
   .m-search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font: 500 20px var(--font-ui); color: var(--text); }
   .m-search input::placeholder { color: var(--text-mute); }
-  .m-search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
   .m-nav { display: flex; flex-direction: column; gap: 8px; flex: 1; }
   .m-nav button {
     display: flex; align-items: center; gap: 14px; height: 49px; padding: 0 13px; border-radius: 6px;
@@ -545,7 +544,6 @@
   .slider input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.15); }
   .slider input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 0; transition: transform .12s; }
   .slider input[type="range"]:hover::-moz-range-thumb { transform: scale(1.15); }
-  .slider input[type="range"]:focus-visible { box-shadow: 0 0 0 3px rgba(249,149,1,.5); }
 
   .dd { position: relative; }
   .dd > button { display: flex; align-items: center; gap: 13px; height: 47px; padding: 0 16px; background: var(--field); border-radius: 8px; font: 600 16px var(--font-ui); color: var(--text); white-space: nowrap; transition: background .15s, transform .15s; }
@@ -563,7 +561,6 @@
 
   .txt { width: 299px; height: 47px; padding: 0 16px; background: var(--field); border: 0; border-radius: 8px; outline: 0; font: 500 17px var(--font-ui); color: var(--text); }
   .txt::placeholder { color: #454545; }
-  .txt:focus { box-shadow: 0 0 0 2px var(--accent); }
 
   .path { display: block; }
   .path .s-lbl { font-size: 22px; }

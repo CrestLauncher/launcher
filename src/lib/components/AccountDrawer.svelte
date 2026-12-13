@@ -292,7 +292,6 @@
     to   { opacity: 1; }
   }
   .offline-form input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; background: var(--btn); border: 0; border-radius: 6px; outline: 0; font: 500 16px var(--font-ui); color: var(--text); }
-  .offline-form input:focus { box-shadow: 0 0 0 2px var(--accent); }
   .offline-form button { height: 36px; padding: 0 14px; border-radius: 6px; font: 600 15px var(--font-ui); background: var(--btn); }
   .offline-form button.go { background: var(--accent); color: #fff; }
 

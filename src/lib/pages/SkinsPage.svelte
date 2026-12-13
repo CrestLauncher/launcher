@@ -187,7 +187,6 @@
   .search :global(svg) { width: 18px; height: 18px; flex: none; }
   .search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font: 500 16px var(--font-ui); color: var(--text); }
   .search input::placeholder { color: var(--text-mute); }
-  .search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
   .tabs { display: flex; justify-content: center; gap: 44px; margin: 22px 0 14px; padding-right: 26px; }
   .tabs button {
     position: relative; padding: 2px 4px 6px; font: 600 18px var(--font-ui); color: var(--faint);

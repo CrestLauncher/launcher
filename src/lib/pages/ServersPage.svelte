@@ -223,7 +223,6 @@
   .search :global(svg) { width: 18px; height: 18px; flex: none; }
   .search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font: 500 16px var(--font-ui); color: var(--text); }
   .search input::placeholder { color: var(--text-mute); }
-  .search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
   .pager { align-self: center; display: flex; align-items: center; gap: 8px; margin: 16px 0 14px; padding: 6px 12px; background: var(--card); border-radius: var(--r-row); }
   .pager span { font: 600 17px var(--font-ui); min-width: 66px; text-align: center; }
   .pager button { width: 18px; height: 18px; color: #909090; display: grid; place-items: center; }
@@ -246,7 +245,6 @@
     transition: background .15s, box-shadow .15s, transform .18s ease-out;
   }
   .server:hover { background: var(--tile-hi); transform: translateY(-2px); }
-  .server:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
   .server .rank { font: 600 16px var(--font-ui); color: var(--text); line-height: 1.2; min-height: 19px; }
   .server .banner { flex: 1; display: grid; place-items: center; color: var(--tile-icon); }
   .server .banner :global(svg) { width: 76px; height: 76px; }

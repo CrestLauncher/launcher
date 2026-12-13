@@ -330,7 +330,6 @@
     font: 500 16px var(--font-ui); color: var(--text);
   }
   .search input::placeholder { color: var(--text-mute); }
-  .search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
   .select {
     display: flex; align-items: center; gap: 6px; height: 42px; padding: 0 12px;
     background: var(--card); border-radius: var(--r-row);
