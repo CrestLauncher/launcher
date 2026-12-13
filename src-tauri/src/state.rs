@@ -70,6 +70,9 @@ impl Default for Settings {
             block_conflict: false,
             auto_update_mods: true,
             game_dir: paths::default_game_dir(),
+            // Stored as templates so they follow gameDir/selectedVersion;
+            // cloned through with_resolved_folders() before reaching the UI
+            // so users only ever see (and open) real expanded paths.
             shots_dir: "{gameDir}/versions/{version}/screenshots".into(),
             saves_dir: "{gameDir}/versions/{version}/saves".into(),
             analytics: true,
@@ -88,6 +91,44 @@ impl Default for Settings {
 impl Settings {
     pub fn effective_min_ram(&self) -> f64 {
         self.min_ram.min(self.max_ram)
+    }
+
+    /// Version used to resolve the {version} folder placeholders.
+    fn path_version(&self) -> &str {
+        let v = self.selected_version.trim();
+        if v.is_empty() { "1.21.5" } else { v }
+    }
+
+    /// Real (placeholder-free, ~-expanded) game folder path.
+    pub fn resolved_game_dir(&self) -> String {
+        let raw = self.game_dir.replace("{version}", self.path_version());
+        paths::expand_home(&raw)
+    }
+
+    /// Real screenshots folder: the stored template (or a user's custom
+    /// absolute path, which passes through expand untouched) resolved
+    /// against the current game dir + selected version.
+    pub fn resolved_shots_dir(&self) -> String {
+        let raw = paths::expand(&self.shots_dir, &self.resolved_game_dir(), self.path_version());
+        paths::expand_home(&raw)
+    }
+
+    /// Real saves folder (see resolved_shots_dir).
+    pub fn resolved_saves_dir(&self) -> String {
+        let raw = paths::expand(&self.saves_dir, &self.resolved_game_dir(), self.path_version());
+        paths::expand_home(&raw)
+    }
+
+    /// Clone with the folder fields resolved to real paths for display.
+    /// The persisted settings keep their templates, so the folders follow
+    /// the selected version / game dir instead of freezing to whichever
+    /// version was selected when the settings were first saved.
+    pub fn with_resolved_folders(&self) -> Self {
+        let mut c = self.clone();
+        c.game_dir = self.resolved_game_dir();
+        c.shots_dir = self.resolved_shots_dir();
+        c.saves_dir = self.resolved_saves_dir();
+        c
     }
 }
 

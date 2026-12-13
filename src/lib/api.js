@@ -117,6 +117,9 @@ export async function detectJava() {
 export async function openLogsFolder() {
   return invoke("open_logs_folder");
 }
+export async function openFolder(path) {
+  return invoke("open_folder", { path });
+}
 export async function clearCache() {
   return invoke("clear_cache");
 }

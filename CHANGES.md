@@ -2,6 +2,16 @@
 
 ## This revision
 
+- Settings folders fixed: the Folders tab now shows real resolved paths
+  (`~/.crest/versions/<selected>/screenshots` etc.) instead of the
+  `{gameDir}/versions/{version}/…` Figma templates, and Browse / Open
+  logs folder open the folder via a new backend `open_folder` command
+  that resolves templates, creates missing dirs, and tries
+  `xdg-open` → `gio open` → `kde-open` → … → common file managers on
+  Linux (failures now surface as a toast instead of doing nothing).
+  The settings modal also shrinks with the window (sidebar, type, and
+  controls step down at narrow/short sizes).
+
 - File downloads retry transient mid-stream failures (CDN connection
   resets showed up as "error decoding response body" on asset downloads),
   use a longer per-download timeout, and assets download 8-at-a-time

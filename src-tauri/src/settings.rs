@@ -8,7 +8,11 @@ use tauri::AppHandle;
 
 #[tauri::command]
 pub async fn get_settings(_app: AppHandle) -> Result<Settings, String> {
-    Ok(state::State::global().settings.read().await.clone())
+    // Resolve {gameDir}/{version} folder templates to real paths so the
+    // UI never shows the Figma placeholders (existing settings files
+    // already contain the templates — resolving here fixes them in place
+    // for display without rewriting the stored defaults).
+    Ok(state::State::global().settings.read().await.clone().with_resolved_folders())
 }
 
 /// Update settings (partial merge: any provided keys are set).
@@ -22,7 +26,7 @@ pub async fn set_settings(app: AppHandle, patch: Value) -> Result<Settings, Stri
         s.min_ram = s.max_ram;
     }
     state::save_settings(&app, &s).await?;
-    Ok(s.clone())
+    Ok(s.clone().with_resolved_folders())
 }
 
 /// Apply a JSON patch object onto Settings (unknown keys ignored).
@@ -206,9 +210,172 @@ fn glob(pat: &str) -> Result<Vec<std::path::PathBuf>, String> {
 pub async fn open_logs_folder(app: AppHandle) -> Result<bool, String> {
     let dir = crate::paths::logs_dir(&app);
     let _ = std::fs::create_dir_all(&dir);
-    let ok = open_path(&dir);
-    events::log(&app, ConsoleLineKind::Info, &format!("[Settings] Opening logs folder: {}", dir.display()));
-    Ok(ok)
+    let via = open_in_file_manager(&dir).await?;
+    events::log(
+        &app,
+        ConsoleLineKind::Info,
+        &format!("[Settings] Opening logs folder: {} (via {via})", dir.display()),
+    );
+    Ok(true)
+}
+
+/// Open a Settings "Folders" path (Browse buttons) in the system file
+/// manager. Placeholders/{~/relative} are resolved against the current
+/// settings and the directory is created if needed (screenshots/saves
+/// rarely exist before the game runs), so Browse always has somewhere
+/// real to open. Returns Err (surfaced as a toast) instead of silently
+/// doing nothing when no opener works.
+#[tauri::command]
+pub async fn open_folder(app: AppHandle, path: String) -> Result<bool, String> {
+    let settings = state::State::global().settings.read().await.clone();
+    let target = resolve_folder_path(&settings, &path);
+    if target.as_os_str().is_empty() {
+        return Err("That folder path is empty".into());
+    }
+    let target = if target.is_file() {
+        target
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or(target.clone())
+    } else {
+        target
+    };
+    std::fs::create_dir_all(&target)
+        .map_err(|e| format!("Could not create {}: {e}", target.display()))?;
+    let via = open_in_file_manager(&target).await?;
+    events::log(
+        &app,
+        ConsoleLineKind::Info,
+        &format!("[Settings] Opening folder: {} (via {via})", target.display()),
+    );
+    Ok(true)
+}
+
+/// Resolve a folder field value to a real path: {gameDir}/{version}
+/// placeholders and ~ expansion, relative paths anchored at the game dir.
+fn resolve_folder_path(s: &Settings, raw: &str) -> std::path::PathBuf {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return std::path::PathBuf::new();
+    }
+    let version = s.selected_version.trim();
+    let version = if version.is_empty() { "1.21.5" } else { version };
+    let expanded = crate::paths::expand(trimmed, &s.resolved_game_dir(), version);
+    let expanded = crate::paths::expand_home(&expanded);
+    let p = std::path::PathBuf::from(&expanded);
+    if p.is_relative() {
+        std::path::PathBuf::from(s.resolved_game_dir()).join(p)
+    } else {
+        p
+    }
+}
+
+/// Opener programs to try for a folder, best first. xdg-open/gio are the
+/// standard Linux hand-offs; the file managers themselves are the
+/// fallback for minimal setups where xdg-open has no handler configured
+/// (spawn succeeds but nothing opens — the old silent failure).
+fn opener_candidates(p: &std::path::Path) -> Vec<(String, Vec<String>)> {
+    let s = p.to_string_lossy().into_owned();
+    #[cfg(target_os = "linux")]
+    {
+        vec![
+            ("xdg-open".into(), vec![s.clone()]),
+            ("gio".into(), vec!["open".into(), s.clone()]),
+            ("kde-open".into(), vec![s.clone()]),
+            ("gnome-open".into(), vec![s.clone()]),
+            ("exo-open".into(), vec![s.clone()]),
+            ("nautilus".into(), vec![s.clone()]),
+            ("dolphin".into(), vec![s.clone()]),
+            ("thunar".into(), vec![s.clone()]),
+            ("pcmanfm".into(), vec![s.clone()]),
+            ("nemo".into(), vec![s.clone()]),
+            ("caja".into(), vec![s]),
+        ]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        vec![("open".into(), vec![s])]
+    }
+    #[cfg(target_os = "windows")]
+    {
+        vec![("explorer".into(), vec![s])]
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        vec![]
+    }
+}
+
+fn opener_on_path(prog: &str) -> bool {
+    if prog.contains('/') || prog.contains('\\') {
+        return std::path::Path::new(prog).exists();
+    }
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    #[allow(unused_mut)]
+    let mut names = vec![prog.to_string()];
+    #[cfg(target_os = "windows")]
+    names.push(format!("{prog}.exe"));
+    for dir in std::env::split_paths(&path) {
+        for name in &names {
+            if dir.join(name).exists() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Try each opener until one takes the folder. Spawn-success alone is
+/// not enough (xdg-open happily exits nonzero when nothing handles the
+/// path), so a candidate only counts when it exits 0 or is still running
+/// after a grace period (foreground file managers). Returns the opener
+/// that worked; Err lists every attempt so the UI can tell the user.
+async fn open_in_file_manager(p: &std::path::Path) -> Result<String, String> {
+    use std::process::Stdio;
+    let mut failures: Vec<String> = Vec::new();
+    for (prog, args) in opener_candidates(p) {
+        if !opener_on_path(&prog) {
+            failures.push(format!("{prog}: not found"));
+            continue;
+        }
+        let mut child = match std::process::Command::new(&prog)
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(e) => {
+                failures.push(format!("{prog}: {e}"));
+                continue;
+            }
+        };
+        for i in 0..20 {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    if status.success() {
+                        return Ok(prog);
+                    }
+                    failures.push(format!("{prog}: exited {status}"));
+                    break;
+                }
+                Ok(None) if i == 19 => return Ok(prog), // still running: opened
+                Ok(None) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
+                Err(e) => {
+                    failures.push(format!("{prog}: {e}"));
+                    break;
+                }
+            }
+        }
+    }
+    Err(format!(
+        "No file manager could open {}. Tried: {}",
+        p.display(),
+        failures.join("; ")
+    ))
 }
 
 /// Delete the download cache (assets/libraries/clients) to reclaim space.
@@ -234,24 +401,6 @@ pub async fn clear_cache(app: AppHandle) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "freedBytes": freed }))
 }
 
-fn open_path(p: &std::path::Path) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        std::process::Command::new("xdg-open")
-            .arg(p)
-            .spawn()
-            .is_ok()
-    }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open").arg(p).spawn().is_ok()
-    }
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("explorer").arg(p).spawn().is_ok()
-    }
-}
-
 /// Reset settings to the defaults (settings.html "Reset to defaults").
 #[tauri::command]
 pub async fn reset_settings(app: AppHandle) -> Result<Settings, String> {
@@ -260,7 +409,7 @@ pub async fn reset_settings(app: AppHandle) -> Result<Settings, String> {
     *state.settings.write().await = fresh.clone();
     state::save_settings(&app, &fresh).await?;
     events::log(&app, ConsoleLineKind::Info, "[Settings] Reset to defaults");
-    Ok(fresh)
+    Ok(fresh.with_resolved_folders())
 }
 
 #[cfg(test)]
@@ -277,6 +426,54 @@ mod tests {
         assert_eq!(s.jvm_args, "-XX:+UseZGC");
         assert_eq!(s.resolution, "windowed");
         assert!(!s.require_ms_for_offline);
+    }
+
+    #[test]
+    fn folders_resolve_to_real_paths() {
+        // The Figma templates must never reach the UI: they resolve
+        // against gameDir + the selected version.
+        let mut s = Settings::default();
+        s.game_dir = "/home/tester/.crest".into();
+        s.selected_version = "26.4".into();
+        let shown = s.with_resolved_folders();
+        assert_eq!(shown.game_dir, "/home/tester/.crest");
+        assert_eq!(shown.shots_dir, "/home/tester/.crest/versions/26.4/screenshots");
+        assert_eq!(shown.saves_dir, "/home/tester/.crest/versions/26.4/saves");
+        // Stored settings keep the templates so paths follow the version.
+        assert!(s.shots_dir.contains("{version}"));
+
+        // A custom absolute path passes through untouched.
+        s.shots_dir = "/opt/mc/shots".into();
+        assert_eq!(s.resolved_shots_dir(), "/opt/mc/shots");
+    }
+
+    #[test]
+    fn resolve_folder_path_handles_templates_and_relative() {
+        let mut s = Settings::default();
+        s.game_dir = "/home/tester/.crest".into();
+        s.selected_version = "1.21.5".into();
+        assert_eq!(
+            resolve_folder_path(&s, "{gameDir}/versions/{version}/screenshots"),
+            std::path::PathBuf::from("/home/tester/.crest/versions/1.21.5/screenshots")
+        );
+        assert_eq!(
+            resolve_folder_path(&s, "screenshots"),
+            std::path::PathBuf::from("/home/tester/.crest/screenshots")
+        );
+        assert_eq!(resolve_folder_path(&s, "  "), std::path::PathBuf::new());
+        assert_eq!(
+            resolve_folder_path(&s, "/opt/mc"),
+            std::path::PathBuf::from("/opt/mc")
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_openers_start_with_xdg_then_fallbacks() {
+        let cands = opener_candidates(std::path::Path::new("/tmp"));
+        assert_eq!(cands[0].0, "xdg-open");
+        assert!(cands.iter().any(|(p, a)| p == "gio" && a[0] == "open"));
+        assert!(cands.len() > 3);
     }
 
     #[test]

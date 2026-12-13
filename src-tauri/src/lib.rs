@@ -247,6 +247,7 @@ pub fn run() {
             settings::reset_settings,
             settings::detect_java,
             settings::open_logs_folder,
+            settings::open_folder,
             settings::clear_cache,
             news::get_news,
             // devtools (F12; only active with --dev / tauri dev)

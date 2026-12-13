@@ -1,7 +1,7 @@
 <script>
   import Icon from "./Icon.svelte";
   import * as api from "../api.js";
-  import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+  import { openUrl } from "@tauri-apps/plugin-opener";
   import { settings, refreshSettings, patchSettings, toast } from "../stores.js";
 
   let { open = $bindable(false) } = $props();
@@ -162,11 +162,20 @@
       toast(e?.message || String(e), "error");
     }
   }
+  // Folder fields may carry {gameDir}/{version} templates in older
+  // settings files; the backend resolves them too, but resolve here as
+  // well so the inputs always show (and Browse always opens) real paths.
+  function resolveFolder(p) {
+    if (!p) return "";
+    const game = s?.gameDir || "";
+    const ver = s?.selectedVersion || "";
+    return p.replaceAll("{gameDir}", game).replaceAll("{version}", ver);
+  }
   async function browse(dir) {
     try {
-      await openPath(dir);
-    } catch {
-      /* opener unavailable: ignore */
+      await api.openFolder(resolveFolder(dir));
+    } catch (e) {
+      toast(e?.message || String(e), "error");
     }
   }
 </script>
@@ -349,7 +358,7 @@
                 <span class="s-lbl">Crest game folder</span>
                 <span class="s-sub">.Crest root directory</span>
                 <div class="field">
-                  <input aria-label="Crest game folder" spellcheck="false" value={s.gameDir} onchange={(e) => set({ gameDir: e.target.value })} />
+                  <input aria-label="Crest game folder" spellcheck="false" value={resolveFolder(s.gameDir)} onchange={(e) => set({ gameDir: e.target.value })} />
                   <button type="button" onclick={() => browse(s.gameDir)}>Browse</button>
                 </div>
               </div>
@@ -358,7 +367,7 @@
               <div>
                 <span class="s-lbl">Screenshots folder</span>
                 <div class="field">
-                  <input aria-label="Screenshots folder" spellcheck="false" value={s.shotsDir} onchange={(e) => set({ shotsDir: e.target.value })} />
+                  <input aria-label="Screenshots folder" spellcheck="false" value={resolveFolder(s.shotsDir)} onchange={(e) => set({ shotsDir: e.target.value })} />
                   <button type="button" onclick={() => browse(s.shotsDir)}>Browse</button>
                 </div>
               </div>
@@ -367,7 +376,7 @@
               <div>
                 <span class="s-lbl">Saves folder</span>
                 <div class="field">
-                  <input aria-label="Saves folder" spellcheck="false" value={s.savesDir} onchange={(e) => set({ savesDir: e.target.value })} />
+                  <input aria-label="Saves folder" spellcheck="false" value={resolveFolder(s.savesDir)} onchange={(e) => set({ savesDir: e.target.value })} />
                   <button type="button" onclick={() => browse(s.savesDir)}>Browse</button>
                 </div>
               </div>
@@ -561,4 +570,61 @@
   .m-actions .danger { background: transparent; color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
   .m-actions .danger:hover { background: var(--danger-soft); }
   .no-match { padding: 31px 0; color: var(--text-mute); font: 500 18px var(--font-ui); }
+
+  /* Responsive: the modal shrinks (sidebar, type, controls) with the
+     window instead of staying at the 940x650 design size and squeezing
+     its content. Layout px here already include the webview zoom
+     (0.9x at the 1180px window minimum -> ~1310px), hence the thresholds. */
+  @media (max-width: 1600px) {
+    .modal { width: min(880px, calc(100vw - 40px)); height: min(610px, calc(100vh - 40px)); grid-template-columns: 262px 1fr; }
+    .m-search { height: 45px; }
+    .m-search input { font-size: 18px; }
+    .m-nav button { height: 45px; font-size: 20px; }
+    .m-nav button :global(svg) { width: 26px; height: 26px; }
+    .m-title { font-size: 26px; }
+    .s-lbl { font-size: 22px; }
+    .slider { width: 262px; }
+    .txt { width: 262px; }
+    .dd > button.big { font-size: 25px; }
+    .panel-body { gap: 16px; }
+  }
+  @media (max-width: 1400px) {
+    .modal-root { padding-top: 0; }
+    .modal { width: min(800px, calc(100vw - 32px)); height: min(565px, calc(100vh - 32px)); grid-template-columns: 224px 1fr; }
+    .m-side { padding: 11px 10px 14px; }
+    .m-search { height: 41px; margin-bottom: 13px; padding: 0 13px; gap: 10px; }
+    .m-search :global(svg) { width: 19px; height: 19px; }
+    .m-search input { font-size: 16px; }
+    .m-nav { gap: 6px; }
+    .m-nav button { height: 41px; padding: 0 11px; gap: 11px; font-size: 18px; }
+    .m-nav button :global(svg) { width: 24px; height: 24px; }
+    .m-foot { font-size: 17px; }
+    .m-foot :global(svg) { width: 30px; height: 30px; }
+    .m-main { padding: 14px 18px 16px; }
+    .m-title { font-size: 23px; margin-bottom: 12px; }
+    .m-close { top: 14px; right: 16px; width: 30px; height: 30px; }
+    .m-close :global(svg) { width: 20px; height: 20px; }
+    .panel-body { gap: 14px; }
+    .s-row { min-height: 42px; gap: 16px; }
+    .s-lbl { font-size: 20px; }
+    .s-sub { font-size: 12px; }
+    .seg button { height: 33px; padding: 0 13px; font-size: 15px; }
+    .chk { width: 23px; height: 23px; }
+    .slider { width: 225px; }
+    .slider output { font-size: 12px; }
+    .txt { width: 225px; height: 42px; font-size: 15px; }
+    .dd > button { height: 42px; font-size: 15px; }
+    .dd > button.big { height: 44px; font-size: 22px; }
+    .dd ul button { padding: 7px 11px; font-size: 15px; }
+    .path .s-lbl { font-size: 19px; }
+    .path .field { height: 33px; margin-top: 8px; }
+    .path .field input { font-size: 14px; }
+    .path .field button { padding: 0 13px; font-size: 14px; }
+    .m-actions button { height: 35px; font-size: 15px; }
+    .no-match { font-size: 16px; }
+  }
+  @media (max-height: 820px) {
+    .modal { height: min(560px, calc(100vh - 32px)); }
+    .m-title { margin-bottom: 12px; }
+  }
 </style>

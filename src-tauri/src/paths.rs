@@ -101,3 +101,50 @@ pub fn expand(template: &str, game_dir: &str, version: &str) -> String {
         .replace("{gameDir}", game_dir)
         .replace("{version}", version)
 }
+
+/// Expand a leading `~/` (or bare `~`) against the user's home directory.
+pub fn expand_home(p: &str) -> String {
+    if p == "~" {
+        if let Some(h) = dirs::home_dir() {
+            return h.to_string_lossy().into_owned();
+        }
+    } else if let Some(rest) = p.strip_prefix("~/") {
+        if let Some(h) = dirs::home_dir() {
+            return h.join(rest).to_string_lossy().into_owned();
+        }
+    }
+    p.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expand_replaces_placeholders() {
+        assert_eq!(
+            expand(
+                "{gameDir}/versions/{version}/screenshots",
+                "/home/u/.crest",
+                "1.21.5"
+            ),
+            "/home/u/.crest/versions/1.21.5/screenshots"
+        );
+        // Absolute paths without placeholders pass through untouched.
+        assert_eq!(expand("/opt/mc/shots", "/home/u/.crest", "1.21.5"), "/opt/mc/shots");
+    }
+
+    #[test]
+    fn expand_home_only_touches_tilde() {
+        assert_eq!(expand_home("/home/u/.crest"), "/home/u/.crest");
+        assert_eq!(expand_home("relative/path"), "relative/path");
+        assert_eq!(expand_home("~u/path"), "~u/path");
+        if let Some(h) = dirs::home_dir() {
+            assert_eq!(expand_home("~"), h.to_string_lossy());
+            assert_eq!(
+                expand_home("~/.crest/versions"),
+                h.join(".crest/versions").to_string_lossy()
+            );
+        }
+    }
+}
