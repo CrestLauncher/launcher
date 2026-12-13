@@ -28,6 +28,7 @@
   let loading = $state(false);
 
   async function load() {
+    pageNum = 1;
     loading = true;
     try {
       const list = await api.browseServers(mode, q);
@@ -59,9 +60,38 @@
     };
   });
 
-  // The first two entries are the "#1/#2 Played Server" cards.
-  const top = $derived(results.slice(0, 2));
-  const rest = $derived(results.slice(2));
+  // Client-side paging over the full result list (10 per page). On
+  // page 1 the first two entries are the "#1/#2 Played Server" cards.
+  const PAGE_SIZE = 10;
+  const pageItems = $derived(results.slice((pageNum - 1) * PAGE_SIZE, pageNum * PAGE_SIZE));
+  const top = $derived(pageNum === 1 ? pageItems.slice(0, 2) : []);
+  const rest = $derived(pageNum === 1 ? pageItems.slice(2) : pageItems);
+
+  const nameOf = (r) => r.name || r.address.split(":")[0];
+  const authLabel = (r) =>
+    r.auth === "cracked" ? "Cracked" : r.auth === "premium" ? "Premium" : "";
+
+  // Add-server form: stores the address as a recent server so it shows
+  // up in this browse list (all-mode) and on the home page.
+  let showAdd = $state(false);
+  let newName = $state("");
+  let newAddr = $state("");
+  async function submitAdd(e) {
+    e.preventDefault();
+    const addr = newAddr.trim();
+    if (!addr) return;
+    try {
+      await api.addRecentServer(newName.trim() || addr.split(":")[0], addr, "", "");
+      recent.set(await api.recentServers());
+      newName = "";
+      newAddr = "";
+      showAdd = false;
+      toast(`Added ${addr}`, "ok");
+      load();
+    } catch (err) {
+      toast(err?.message || String(err), "error");
+    }
+  }
 
   // Card meta: two lines like server.html (name, description). Use the
   // MOTD as the description; fall back to version, then players · latency.
@@ -77,7 +107,7 @@
   async function join(r) {
     try {
       await api.addRecentServer(
-        r.address.split(":")[0],
+        nameOf(r),
         r.address,
         r.players || "",
         `${r.online ? "Online" : "Offline"}${r.latencyMs ? " • " + r.latencyMs + "ms" : ""}`
@@ -117,14 +147,26 @@
         bind:value={q}
       />
     </label>
+    <button type="button" class="mode addbtn" aria-expanded={showAdd} onclick={() => (showAdd = !showAdd)}>
+      <Icon name="Plus" /><span>Add Server</span>
+    </button>
   </div>
+
+  {#if showAdd}
+    <form class="addform" onsubmit={submitAdd}>
+      <input aria-label="Server address" placeholder="play.example.net[:port]" spellcheck="false" autocomplete="off" bind:value={newAddr} />
+      <input aria-label="Server name (optional)" placeholder="Name (optional)" spellcheck="false" autocomplete="off" bind:value={newName} />
+      <button type="submit">Add</button>
+      <button type="button" onclick={() => (showAdd = false)}>Cancel</button>
+    </form>
+  {/if}
 
   <div class="pager">
     <button disabled={pageNum === 1} onclick={() => (pageNum = Math.max(1, pageNum - 1))} aria-label="Previous page">
       <Icon name="Previouspage" />
     </button>
     <span>Page {pageNum}</span>
-    <button onclick={() => (pageNum += 1)} aria-label="Next page">
+    <button disabled={pageNum * PAGE_SIZE >= results.length} onclick={() => (pageNum += 1)} aria-label="Next page">
       <Icon name="Nextpage" />
     </button>
   </div>
@@ -164,7 +206,7 @@
               <div class="row">
                 <span class="logo">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</span>
                 <span class="meta">
-                  <span>{r.address.split(":")[0]}</span>
+                  <span>{nameOf(r)}</span>
                   <span>{descOf(r)}</span>
                 </span>
               </div>
@@ -176,12 +218,12 @@
         <div class="rest">
           {#each rest as r, i (r.address)}
             <button class="server list-in" style={`animation-delay:${Math.min((i + 2) * 40, 280)}ms`} onclick={() => join(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
-              <div class="rank"></div>
+              <div class="rank">{authLabel(r)}</div>
               <div class="banner">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</div>
               <div class="row">
                 <span class="logo">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</span>
                 <span class="meta">
-                  <span>{r.address.split(":")[0]}</span>
+                  <span>{nameOf(r)}</span>
                   <span>{descOf(r)}</span>
                 </span>
               </div>
@@ -224,6 +266,14 @@
   .search :global(svg) { width: 18px; height: 18px; flex: none; }
   .search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font: 500 16px var(--font-ui); color: var(--text); }
   .search input::placeholder { color: var(--text-mute); }
+  .addbtn { flex: none; }
+  .addbtn :global(svg) { width: 16px; height: 16px; }
+  .addform { display: flex; gap: 8px; padding: 12px 40px 0 44px; }
+  .addform input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; background: var(--card); border: 0; border-radius: var(--r-row); outline: 0; font: 500 15px var(--font-ui); color: var(--text); }
+  .addform input::placeholder { color: var(--text-mute); }
+  .addform button { height: 38px; padding: 0 16px; border-radius: var(--r-row); background: var(--card); font: 600 15px var(--font-ui); color: #a7a7a7; flex: none; transition: background .15s, color .15s; }
+  .addform button:hover { background: #1a1a1a; color: var(--text); }
+  .addform button[type="submit"] { background: var(--accent); color: #fff; }
   .pager { align-self: center; display: flex; align-items: center; gap: 8px; margin: 16px 0 14px; padding: 6px 12px; background: var(--card); border-radius: var(--r-row); }
   .pager span { font: 600 17px var(--font-ui); min-width: 66px; text-align: center; }
   .pager button { width: 18px; height: 18px; color: #909090; display: grid; place-items: center; }

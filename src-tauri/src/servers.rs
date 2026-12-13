@@ -18,7 +18,31 @@ pub struct PingResult {
     pub players: Option<String>, // "50/200"
     pub motd: Option<String>,
     pub favicon: Option<String>, // data:image/png;base64,...
+    /// Display name from the built-in directory (None for pings).
+    pub name: Option<String>,
+    /// Directory auth category: "premium" | "cracked" | "" (unknown).
+    /// The SLP protocol itself never reveals a server's online-mode
+    /// setting, so this only comes from the curated directory below.
+    pub auth: String,
 }
+
+/// Built-in server directory: (name, address, auth) where auth is
+/// "premium" (online-mode only) or "cracked" (offline-mode, cracked
+/// clients accepted). Addresses verified live via SLP when curated;
+/// status/players/MOTD are always pinged fresh — only the auth
+/// category is baked in.
+const DIRECTORY: &[(&str, &str, &str)] = &[
+    ("Hypixel", "mc.hypixel.net", "premium"),
+    ("Wynncraft", "play.wynncraft.com", "premium"),
+    ("CubeCraft", "play.cubecraft.net", "premium"),
+    ("Mineplex", "play.mineplex.com", "premium"),
+    ("DonutSMP", "play.donutsmp.net", "cracked"),
+    ("PikaNetwork", "go.pika.host", "cracked"),
+    ("JartexNetwork", "play.jartexnetwork.com", "cracked"),
+    ("BlocksMC", "play.blocksmc.com", "cracked"),
+    ("ExtremeCraft", "msl.extremecraft.net", "cracked"),
+    ("LemonCloud", "mcsl.lemoncloud.net", "cracked"),
+];
 
 /// Recent servers list (for the home page + servers page).
 #[tauri::command]
@@ -61,7 +85,9 @@ pub async fn ping_server(_app: AppHandle, address: String) -> Result<PingResult,
     slp_ping(&address).await
 }
 
-/// The browse page list: ping a batch of servers in parallel.
+/// The browse page list: curated directory filtered by auth mode,
+/// plus the player's recent servers (unknown auth, "all" mode only),
+/// each pinged live in parallel and ranked online/players first.
 /// `mode` = "cracked" | "nocracked" | "all" mirrors the mockup menu.
 #[tauri::command]
 pub async fn browse_servers(
@@ -69,29 +95,77 @@ pub async fn browse_servers(
     mode: String,
     query: String,
 ) -> Result<Vec<PingResult>, String> {
-    let state = state::State::global();
-    let recents = state.recent_servers.read().await.clone();
+    let want = match mode.trim().to_lowercase().as_str() {
+        "cracked" => "cracked",
+        "nocracked" | "no cracked" | "premium" => "premium",
+        _ => "all",
+    };
     let q = query.trim().to_lowercase();
-    let mut addresses: Vec<String> = Vec::new();
-    for r in &recents {
-        if !q.is_empty() && !r.name.to_lowercase().contains(&q) {
-            continue;
+    let matches_q = |name: &str, addr: &str| {
+        q.is_empty() || name.to_lowercase().contains(&q) || addr.to_lowercase().contains(&q)
+    };
+
+    // (display name, address, auth)
+    let mut entries: Vec<(String, String, String)> = Vec::new();
+    for (name, addr, auth) in DIRECTORY {
+        if (want == "all" || *auth == want) && matches_q(name, addr) {
+            entries.push((name.to_string(), addr.to_string(), auth.to_string()));
         }
-        addresses.push(r.address.clone());
     }
-    // In a real launcher this would come from a server-list API; here we
-    // resolve from recents only.
-    let _ = mode;
+    // Recent servers join the directory in "all" mode (their auth type
+    // is unknown — the ping protocol doesn't reveal it).
+    if want == "all" {
+        let state = state::State::global();
+        let recents = state.recent_servers.read().await.clone();
+        for r in &recents {
+            let (host, port) = split_address(&r.address);
+            let norm = format!("{host}:{port}").to_lowercase();
+            let dup = entries.iter().any(|(_, a, _)| {
+                let (h, p) = split_address(a);
+                format!("{h}:{p}").to_lowercase() == norm
+            });
+            if !dup && matches_q(&r.name, &r.address) {
+                entries.push((r.name.clone(), r.address.clone(), String::new()));
+            }
+        }
+    }
 
     use futures::StreamExt;
-    let mut tasks = futures::stream::iter(addresses)
-        .map(|a| async move { slp_ping(&a).await })
+    let mut tasks = futures::stream::iter(entries)
+        .map(|(name, addr, auth)| async move {
+            let (host, port) = split_address(&addr);
+            let mut r = slp_ping(&addr)
+                .await
+                .unwrap_or_else(|_| offline_result(&host, port));
+            r.name = Some(name);
+            r.auth = auth;
+            r
+        })
         .buffer_unordered(8);
     let mut out: Vec<PingResult> = Vec::new();
     while let Some(r) = tasks.next().await {
-        out.push(r?);
+        out.push(r);
     }
+    // Rank: online first, then most players, then lowest latency.
+    out.sort_by(|a, b| {
+        b.online
+            .cmp(&a.online)
+            .then_with(|| players_online(b).cmp(&players_online(a)))
+            .then_with(|| {
+                a.latency_ms
+                    .unwrap_or(u64::MAX)
+                    .cmp(&b.latency_ms.unwrap_or(u64::MAX))
+            })
+    });
     Ok(out)
+}
+
+fn players_online(r: &PingResult) -> i64 {
+    r.players
+        .as_deref()
+        .and_then(|p| p.split('/').next())
+        .and_then(|n| n.trim().parse().ok())
+        .unwrap_or(0)
 }
 
 /// Minecraft Server List Ping (1.7+ protocol).
@@ -167,6 +241,8 @@ pub async fn slp_ping(address: &str) -> Result<PingResult, String> {
                     .map(str::to_string)
                     .or_else(|| v["description"]["text"].as_str().map(str::to_string)),
                 favicon: v["favicon"].as_str().map(str::to_string),
+                name: None,
+                auth: String::new(),
             })
         }
         Ok(Err(_e)) => Ok(offline_result(&host, port)),
@@ -183,6 +259,8 @@ fn offline_result(host: &str, port: u16) -> PingResult {
         players: None,
         motd: None,
         favicon: None,
+        name: None,
+        auth: String::new(),
     }
 }
 

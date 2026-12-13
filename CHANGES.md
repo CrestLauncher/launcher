@@ -2,6 +2,16 @@
 
 ## This revision
 
+- Servers page now has a real directory: a curated built-in list
+  (premium: Hypixel, Wynncraft, CubeCraft, Mineplex; cracked:
+  DonutSMP, PikaNetwork, JartexNetwork, BlocksMC, ExtremeCraft,
+  LemonCloud) pinged live and ranked by players, with the
+  Cracked/No-Cracked/All menu actually filtering (auth type isn't
+  in the ping protocol, so the category comes from the directory;
+  your recent servers join in All mode). Added an Add Server form
+  (address + optional name) and made the pager functional
+  (10 per page, client-side).
+
 - Skins grid previews now reveal one by one (each render loads
   before the next starts, skeleton until its turn), the sidebar 3D
   viewer preloads the texture (Mojang entries via the backend data
