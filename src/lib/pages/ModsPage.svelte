@@ -209,7 +209,7 @@
     {:else if !mods.length}
       <div class="empty">No mods match. Adjust the filters or search.</div>
     {/if}
-    {#each mods as m, i (m.id)}
+    {#each mods as m, i (m.id || m.slug || i)}
       <article class="mod list-in" style={`animation-delay:${Math.min(i * 30, 240)}ms`}>
         <div class="icon">
           {#if m.iconUrl}

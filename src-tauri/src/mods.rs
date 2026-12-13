@@ -77,6 +77,17 @@ fn environment_facets(e: &str) -> Vec<String> {
     }
 }
 
+/// Project id of a search hit. Modrinth search hits carry
+/// `project_id` (there is no `id` field — reading it made every
+/// result's id "" and crashed Svelte's keyed each blocks).
+fn hit_project_id(h: &serde_json::Value) -> String {
+    h["project_id"]
+        .as_str()
+        .or_else(|| h["id"].as_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
 fn hit_is_excluded(categories: &[String], excludes: &[String]) -> bool {
     categories.iter().any(|c| {
         let cs = facet_slug(c);
@@ -207,6 +218,17 @@ mod facet_tests {
         assert_eq!(out[0]["value"], "fabric");
         assert_eq!(out[1]["value"], "neoforge");
         assert_eq!(out[1]["label"], "NeoForge");
+    }
+
+    #[test]
+    fn project_id_from_search_hit() {
+        let h: serde_json::Value =
+            serde_json::from_str(r#"{"project_id":"AANobbMI","slug":"sodium"}"#).unwrap();
+        assert_eq!(hit_project_id(&h), "AANobbMI");
+        let h2: serde_json::Value = serde_json::from_str(r#"{"id":"legacy1"}"#).unwrap();
+        assert_eq!(hit_project_id(&h2), "legacy1");
+        let h3: serde_json::Value = serde_json::from_str(r#"{}"#).unwrap();
+        assert_eq!(hit_project_id(&h3), "");
     }
 
     #[test]
@@ -496,6 +518,15 @@ pub async fn search_mods(
             }
         }
     }
+    // Dedupe by project id (index shifts between pages can repeat a
+    // hit) so the UI's keyed lists never see duplicate keys.
+    {
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        hits.retain(|h| {
+            let k = hit_project_id(h);
+            k.is_empty() || seen.insert(k)
+        });
+    }
     hits.truncate(requested as usize);
     let mut out = Vec::new();
     for h in hits {
@@ -506,13 +537,18 @@ pub async fn search_mods(
         // Split categories into display tags vs. loaders (Modrinth
         // reports loaders inside the same `categories` array).
         let is_loader = |c: &String| LOADER_SLUGS.contains(&facet_slug(c).as_str());
-        let tags: Vec<String> = cat.iter().filter(|c| !is_loader(c)).cloned().collect();
+        let mut tags: Vec<String> = Vec::new();
+        for c in &cat {
+            if !is_loader(c) && !tags.contains(c) {
+                tags.push(c.clone());
+            }
+        }
         let versions: Vec<String> = h["versions"]
             .as_array()
             .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
         out.push(ModResult {
-            id: h["id"].as_str().unwrap_or_default().to_string(),
+            id: hit_project_id(&h),
             slug: h["slug"].as_str().unwrap_or_default().to_string(),
             name: h["title"].as_str().unwrap_or_default().to_string(),
             author: h["author"].as_str().unwrap_or_default().to_string(),
