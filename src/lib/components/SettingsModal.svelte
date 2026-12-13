@@ -9,7 +9,7 @@
   const TABS = [
     { id: "general", label: "General", icon: "General", title: "General Settings", q: "game resolution window size on launch fullscreen windowed maximum ram memory cap for the game process minimum allocated auto-update launcher download automatically check for game updates notify when a new minecraft version is out" },
     { id: "java", label: "Java & Runtime", icon: "Java", title: "Java & Runtime Settings", q: "java runtime select the jvm used to launch the game jvm arguments extra flags passed to the jvm" },
-    { id: "mods", label: "Mods & Loaders", icon: "Mods", title: "Mods & Loaders Settings", q: "mod installer select the to download mods from compatibility checking warn before launching if conflicts are detected check missing dependencies detect and offer to install required block launch on conflict prevent when a hard is found auto-update all mods automatically and apply on" },
+    { id: "mods", label: "Mods & Loaders", icon: "Mods", title: "Mods & Loaders Settings", q: "mod installer select the to download mods from modrinth api key token pat personal access token authentication compatibility checking warn before launching if conflicts are detected check missing dependencies detect and offer to install required block launch on conflict prevent when a hard is found auto-update all mods automatically and apply on" },
     { id: "folders", label: "Folders", icon: "Folders", title: "Folders Settings", q: "crest game folder .crest root directory screenshots saves" },
     { id: "privacy", label: "Privacy", icon: "Privacy", title: "Privacy Settings", q: "enable analytics send anonymous crash reports discord rich presence show game activity in" },
     // Hidden until unlocked by Ctrl/Cmd+clicking the version 7 times.
@@ -331,6 +331,14 @@
                   </ul>
                 {/if}
               </div>
+            </div>
+
+            <div class="s-row" data-q="modrinth api key token pat personal access token authentication" hidden={!rowVisible("modrinth api key token pat personal access token authentication")}>
+              <span>
+                <span class="s-lbl">Modrinth API key</span>
+                <span class="s-sub">Optional PAT from <a href="https://modrinth.com/settings/account">Modrinth settings</a> — only sent to api.modrinth.com</span>
+              </span>
+              <input class="txt" type="password" placeholder="mrp_… (optional)" spellcheck="false" autocomplete="off" aria-label="Modrinth API key" value={s.modrinthApiKey ?? ""} onchange={(e) => set({ modrinthApiKey: e.target.value })} />
             </div>
 
             {#each [

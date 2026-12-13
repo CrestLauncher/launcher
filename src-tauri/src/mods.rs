@@ -1,6 +1,11 @@
 //! Modrinth mod browsing (search, facets, install/uninstall into a version's
 //! mods folder). CurseForge is a settings option but Modrinth is the default
 //! and implemented here; CurseForge needs an API key and is left as a stub.
+//!
+//! Modrinth needs no key for public search/downloads, but if the user
+//! saved a PAT (Settings → Mods & Loaders, or MODRINTH_API_KEY /
+//! MODRINTH_TOKEN env vars) it is sent as the Authorization header on
+//! api.modrinth.com requests only — never to CDN file URLs.
 
 use crate::events::{self, ConsoleLineKind};
 use crate::http;
@@ -9,6 +14,88 @@ use serde::Serialize;
 use tauri::AppHandle;
 
 pub const MODRINTH: &str = "https://api.modrinth.com/v2";
+
+/// Normalize a user-supplied Modrinth token: trim whitespace and drop a
+/// `Bearer ` prefix if pasted with one (Modrinth PATs travel raw in the
+/// Authorization header, e.g. `Authorization: mrp_…`).
+fn normalize_modrinth_token(raw: &str) -> String {
+    let t = raw.trim();
+    let t = if t.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("bearer ")) {
+        t[7..].trim()
+    } else {
+        t
+    };
+    t.to_string()
+}
+
+/// Pick the effective token: the Settings value wins, then the
+/// MODRINTH_API_KEY / MODRINTH_TOKEN environment variables (handy for
+/// dev/CI launches). Empty means anonymous.
+fn pick_modrinth_key(setting: &str, env_key: Option<String>, env_token: Option<String>) -> String {
+    for cand in [Some(setting.to_string()), env_key, env_token] {
+        if let Some(k) = cand.map(|v| normalize_modrinth_token(&v)).filter(|v| !v.is_empty()) {
+            return k;
+        }
+    }
+    String::new()
+}
+
+async fn current_modrinth_key() -> String {
+    let setting = crate::state::State::global()
+        .settings
+        .read()
+        .await
+        .modrinth_api_key
+        .clone();
+    pick_modrinth_key(
+        &setting,
+        std::env::var("MODRINTH_API_KEY").ok(),
+        std::env::var("MODRINTH_TOKEN").ok(),
+    )
+}
+
+/// GET a Modrinth API URL, sending the configured PAT when present.
+/// The token goes ONLY to api.modrinth.com (never to CDN file URLs).
+/// If Modrinth rejects the token (401/403 — expired/revoked/typo), we
+/// log it and retry anonymously so a bad key can't break browsing.
+async fn modrinth_get_json(app: &AppHandle, url: &str) -> Result<serde_json::Value, String> {
+    let key = current_modrinth_key().await;
+    let auth = if key.is_empty() { None } else { Some(key.as_str()) };
+    match http::get_json_with_authorization(url, auth).await {
+        Ok(v) => Ok(v),
+        Err(e) if !key.is_empty() && (e.contains("HTTP 401") || e.contains("HTTP 403")) => {
+            events::log(
+                app,
+                ConsoleLineKind::Warn,
+                &format!("[Mods] Modrinth API key rejected ({e}) — retrying anonymously. Check Settings → Mods & Loaders."),
+            );
+            http::get_json(url).await
+        }
+        Err(e) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::{normalize_modrinth_token, pick_modrinth_key};
+
+    #[test]
+    fn normalize_strips_bearer_and_space() {
+        assert_eq!(normalize_modrinth_token("  mrp_abc  "), "mrp_abc");
+        assert_eq!(normalize_modrinth_token("Bearer mrp_abc"), "mrp_abc");
+        assert_eq!(normalize_modrinth_token("bearer  mrp_abc "), "mrp_abc");
+        assert_eq!(normalize_modrinth_token(""), "");
+        assert_eq!(normalize_modrinth_token("   "), "");
+    }
+
+    #[test]
+    fn pick_prefers_setting_then_env() {
+        assert_eq!(pick_modrinth_key("mrp_set", Some("mrp_env".into()), None), "mrp_set");
+        assert_eq!(pick_modrinth_key("", Some("mrp_env".into()), Some("mrp_tok".into())), "mrp_env");
+        assert_eq!(pick_modrinth_key(" ", None, Some("Bearer mrp_tok".into())), "mrp_tok");
+        assert_eq!(pick_modrinth_key("", None, None), "");
+    }
+}
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -96,7 +183,6 @@ pub async fn search_mods(
     offset: Option<u64>,
     limit: Option<u64>,
 ) -> Result<Vec<ModResult>, String> {
-    let _ = app;
     // Build a Modrinth "facet" filter: [["versions:1.21.5"],["categories:fabric"],["project_type:mod"]]
     let mut facets: Vec<Vec<String>> = Vec::new();
     if let Some(v) = game_version.as_deref() {
@@ -143,7 +229,7 @@ pub async fn search_mods(
         url.push_str(&format!("&facets={}", urlencoding::encode(&f)));
     }
 
-    let v = http::get_json(&url).await?;
+    let v = modrinth_get_json(&app, &url).await?;
     let hits = v["hits"].as_array().cloned().unwrap_or_default();
     let mut out = Vec::new();
     for h in hits {
@@ -247,7 +333,7 @@ pub async fn install_mod(
     // 1. find the right file (all versions of this project, then pick one
     //    compatible with the requested game version)
     let url = format!("{MODRINTH}/project/{}/version", urlencoding::encode(&project));
-    let list = http::get_json(&url).await?;
+    let list = modrinth_get_json(&app, &url).await?;
     let arr = list.as_array().cloned().unwrap_or_default();
     let pick = arr
         .iter()

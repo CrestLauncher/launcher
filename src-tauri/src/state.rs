@@ -35,6 +35,11 @@ pub struct Settings {
     pub java: String,
     pub jvm_args: String,
     pub installer: String, // "Modrinth" | "CurseForge"
+    /// Optional Modrinth personal access token (PAT), sent as the
+    /// `Authorization` header on api.modrinth.com requests only. Empty
+    /// (the default) means anonymous requests, which Modrinth allows
+    /// for public search/downloads.
+    pub modrinth_api_key: String,
     pub compat: bool,
     pub deps: bool,
     pub block_conflict: bool,
@@ -65,6 +70,7 @@ impl Default for Settings {
             java: "Auto Detect".into(),
             jvm_args: String::new(),
             installer: "Modrinth".into(),
+            modrinth_api_key: String::new(),
             compat: true,
             deps: true,
             block_conflict: false,

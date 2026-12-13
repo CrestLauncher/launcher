@@ -2,6 +2,14 @@
 
 ## This revision
 
+- Modrinth API key: optional PAT in Settings → Mods & Loaders
+  (`modrinthApiKey`, or `MODRINTH_API_KEY` / `MODRINTH_TOKEN` env vars),
+  sent as the raw `Authorization` header on api.modrinth.com search and
+  project-version requests only (never to CDN downloads). Public
+  fetching works anonymously without one, and a token Modrinth rejects
+  (401/403) is logged and retried anonymously instead of breaking the
+  Mods page.
+
 - Settings folders fixed: the Folders tab now shows real resolved paths
   (`~/.crest/versions/<selected>/screenshots` etc.) instead of the
   `{gameDir}/versions/{version}/…` Figma templates, and Browse / Open
