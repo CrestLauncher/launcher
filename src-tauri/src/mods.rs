@@ -578,10 +578,13 @@ pub async fn get_facets(app: AppHandle) -> Result<serde_json::Value, String> {
         }
     }
 
+    let gv_url = format!("{MODRINTH}/tag/game_version");
+    let cat_url = format!("{MODRINTH}/tag/category");
+    let ld_url = format!("{MODRINTH}/tag/loader");
     let (gv_r, cat_r, ld_r) = tokio::join!(
-        modrinth_get_json(&app, &format!("{MODRINTH}/tag/game_version")),
-        modrinth_get_json(&app, &format!("{MODRINTH}/tag/category")),
-        modrinth_get_json(&app, &format!("{MODRINTH}/tag/loader")),
+        modrinth_get_json(&app, &gv_url),
+        modrinth_get_json(&app, &cat_url),
+        modrinth_get_json(&app, &ld_url),
     );
 
     let mut fetched_all = true;
