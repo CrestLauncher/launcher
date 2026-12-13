@@ -10,8 +10,22 @@
   let q = $state("");
   let pageNum = $state(1);
   let skins = $state([]);
-  let faces = $state({}); // uuid -> dataURL of the skin's face (8x8 head scaled)
   let loading = $state(false);
+
+  // 3D full-body preview rendered from the player's UUID (Mojang gives
+  // us only the flat texture; Visage renders it back into a model).
+  // Falls back to the flat Mojang texture if the render service fails.
+  const renderUrl = (s) => `https://visage.surgeplay.com/full/512/${s.uuid}`;
+  function imgFallback(e, s) {
+    const el = e.currentTarget;
+    if (!el.dataset.fb) {
+      el.dataset.fb = "1";
+      if (s.skinUrl) el.src = s.skinUrl;
+      else el.style.display = "none";
+    } else {
+      el.style.display = "none";
+    }
+  }
 
   let chosen = $state(null); // index into skins
   let selected = $state(false);
@@ -21,18 +35,7 @@
     chosen = null;
     selected = false;
     try {
-      const list = await api.searchSkins(tab.toLowerCase(), q);
-      skins = list;
-      // Fetch face renders (skin face -> data url) for each entry in the background.
-      for (const s of list) {
-        api
-          .skinFace(s.name)
-          .then((dataUrl) => {
-            if (dataUrl) faces[s.uuid] = dataUrl;
-            faces = faces; // trigger reactivity
-          })
-          .catch(() => {});
-      }
+      skins = await api.searchSkins(tab.toLowerCase(), q);
     } catch (e) {
       toast(e?.message || String(e), "error");
     } finally {
@@ -122,11 +125,7 @@
         <div class="name">{s.name}</div>
         <div class="rank">#{i + 1}</div>
         <div class="art">
-          {#if faces[s.uuid]}
-            <img class="face" src={faces[s.uuid]} alt="" />
-          {:else}
-            <span class="sk sk-face"></span>
-          {/if}
+          <img class="face" src={renderUrl(s)} alt={s.name} loading="lazy" onerror={(e) => imgFallback(e, s)} />
         </div>
         <div class="foot">
           <span>{i + 1}<Icon name="Heart" /></span>
@@ -144,11 +143,7 @@
       {#key chosen != null && skins[chosen] ? skins[chosen].uuid : "empty"}
         <div class="stage-pop">
           {#if chosen != null && skins[chosen]}
-            {#if faces[skins[chosen].uuid]}
-              <img class="bigface" src={faces[skins[chosen].uuid]} alt="" />
-            {:else}
-              {skins[chosen].name}'s skin
-            {/if}
+            <img class="bigface" src={renderUrl(skins[chosen])} alt={skins[chosen].name} onerror={(e) => imgFallback(e, skins[chosen])} />
             <small>{skins[chosen].name}</small>
           {:else}
             Select a skin
@@ -230,8 +225,7 @@
   .skin .name { background: var(--bar); font: 500 15px var(--font-ui); line-height: 27px; height: 27px; color: var(--text); padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .skin .rank { text-align: left; font: 400 11px var(--font-ui); color: var(--muted); padding: 3px 5px 0; }
   .skin .art { flex: 1; display: grid; place-items: center; font: 500 15px var(--font-ui); color: var(--text); padding: 0 4px; }
-  .skin .art .face { image-rendering: pixelated; width: 96px; height: 96px; border-radius: 10px; background: #202020; }
-  .skin .art .sk-face { width: 96px; height: 96px; border-radius: 10px; }
+  .skin .art img.face { height: 100%; max-height: 190px; width: auto; max-width: 100%; object-fit: contain; }
   .skin .foot { display: flex; justify-content: space-between; padding: 0 5px 4px; font: 400 9px var(--font-ui); color: var(--muted); }
   .skin .foot span { display: inline-flex; align-items: center; gap: 2px; }
   .skin .foot :global(svg) { width: 9px; height: 9px; }
@@ -246,7 +240,7 @@
     from { opacity: 0; transform: translateY(6px) scale(.985); }
     to   { opacity: 1; transform: none; }
   }
-  .preview .stage .bigface { image-rendering: pixelated; width: 160px; height: 160px; border-radius: 16px; background: #202020; }
+  .preview .stage .bigface { height: min(360px, 100%); width: auto; max-width: 280px; object-fit: contain; }
   .preview .stage small { display: block; margin-top: 8px; font: 500 14px var(--font-ui); color: var(--text-mute); }
   .select-btn {
     min-width: 164px; height: 44px; padding: 0 28px; border-radius: var(--r-row); background: var(--bar);
