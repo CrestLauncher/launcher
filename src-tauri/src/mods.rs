@@ -78,9 +78,10 @@ fn environment_facets(e: &str) -> Vec<String> {
 }
 
 fn hit_is_excluded(categories: &[String], excludes: &[String]) -> bool {
-    categories
-        .iter()
-        .any(|c| excludes.contains(&facet_slug(c)))
+    categories.iter().any(|c| {
+        let cs = facet_slug(c);
+        excludes.iter().any(|e| facet_slug(e) == cs)
+    })
 }
 
 /// Parse GET /tag/game_version → release versions, newest first
