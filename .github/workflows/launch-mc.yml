@@ -1,8 +1,9 @@
 name: Launch Minecraft (smoke test)
 
-# Verifies the vanilla launch path end to end on a GitHub runner:
-# install (client/libraries/natives/assets) -> spawn JVM -> process stays
-# alive. Runs manually or weekly; it is too heavy for every push.
+# Verifies the launch path end to end on GitHub runners, in parallel via
+# a matrix over loader combos: install (client/libraries/natives/assets
+# + loader) -> spawn JVM -> process stays alive. Runs manually or
+# weekly; it is too heavy for every push.
 on:
   workflow_dispatch:
     inputs:
@@ -11,24 +12,6 @@ on:
         required: false
         default: "1.21.5"
         type: string
-      profile:
-        description: "Loader profile (Crest is Fabric-only)"
-        required: false
-        default: "Vanilla"
-        type: choice
-        options:
-          - Vanilla
-          - Crest
-      addon:
-        description: "Modloader to launch with"
-        required: false
-        default: "fabric"
-        type: choice
-        options:
-          - vanilla
-          - fabric
-          - forge
-          - neoforge
   schedule:
     - cron: "0 6 * * 1"
 
@@ -40,9 +23,23 @@ env:
 
 jobs:
   launch-mc:
-    name: Launch Minecraft headless
+    name: Launch ${{ matrix.profile }} + ${{ matrix.addon }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: Vanilla
+            addon: vanilla
+          - profile: Vanilla
+            addon: fabric
+          - profile: Vanilla
+            addon: forge
+          - profile: Vanilla
+            addon: neoforge
+          - profile: Crest
+            addon: fabric
     steps:
       - uses: actions/checkout@v7
 
@@ -120,8 +117,8 @@ jobs:
         timeout-minutes: 25
         env:
           CREST_LAUNCH_TEST_VERSION: ${{ inputs.version || '1.21.5' }}
-          CREST_LAUNCH_TEST_LOADER: ${{ inputs.profile || 'Vanilla' }}
-          CREST_LAUNCH_TEST_ADDON: ${{ inputs.addon || 'fabric' }}
+          CREST_LAUNCH_TEST_LOADER: ${{ matrix.profile }}
+          CREST_LAUNCH_TEST_ADDON: ${{ matrix.addon }}
           LIBGL_ALWAYS_SOFTWARE: "1"
           ALSOFT_DRIVERS: "null"
         run: |
@@ -135,7 +132,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: launch-smoke-logs
+          name: launch-smoke-logs-${{ matrix.profile }}-${{ matrix.addon }}
           if-no-files-found: ignore
           path: |
             launch-smoke.log
