@@ -100,8 +100,8 @@ export async function addRecentServer(name, address, players = "", tags = "") {
 export async function pingServer(address) {
   return invoke("ping_server", { address });
 }
-export async function browseServers(mode, query) {
-  return invoke("browse_servers", { mode, query });
+export async function browseServers(mode, query, page) {
+  return invoke("browse_servers", { mode, query, page: page ?? 1 });
 }
 
 export async function getSettings() {

@@ -6,7 +6,7 @@
   import { recent, toast } from "../stores.js";
 
   // ---------- mode menu ----------
-  const MODES = ["Cracked", "No Cracked", "All"];
+  const MODES = ["Cracked", "Premium"];
   let mode = $state("Cracked");
   let menuOpen = $state(false);
 
@@ -27,11 +27,11 @@
   let results = $state([]); // PingResult[]
   let loading = $state(false);
 
-  async function load() {
-    pageNum = 1;
+  async function load(forPage = 1) {
+    pageNum = forPage;
     loading = true;
     try {
-      const list = await api.browseServers(mode, q);
+      const list = await api.browseServers(mode, q, forPage);
       results = list;
     } catch (e) {
       toast(e?.message || String(e), "error");
@@ -60,12 +60,10 @@
     };
   });
 
-  // Client-side paging over the full result list (10 per page). On
+  // Server-side paging: each load fetches one listing page. On
   // page 1 the first two entries are the "#1/#2 Played Server" cards.
-  const PAGE_SIZE = 10;
-  const pageItems = $derived(results.slice((pageNum - 1) * PAGE_SIZE, pageNum * PAGE_SIZE));
-  const top = $derived(pageNum === 1 ? pageItems.slice(0, 2) : []);
-  const rest = $derived(pageNum === 1 ? pageItems.slice(2) : pageItems);
+  const top = $derived(pageNum === 1 ? results.slice(0, 2) : []);
+  const rest = $derived(pageNum === 1 ? results.slice(2) : results);
 
   const nameOf = (r) => r.name || r.address.split(":")[0];
   const authLabel = (r) =>
@@ -162,11 +160,11 @@
   {/if}
 
   <div class="pager">
-    <button disabled={pageNum === 1} onclick={() => (pageNum = Math.max(1, pageNum - 1))} aria-label="Previous page">
+    <button disabled={pageNum === 1 || loading} onclick={() => load(pageNum - 1)} aria-label="Previous page">
       <Icon name="Previouspage" />
     </button>
     <span>Page {pageNum}</span>
-    <button disabled={pageNum * PAGE_SIZE >= results.length} onclick={() => (pageNum += 1)} aria-label="Next page">
+    <button disabled={loading || !results.length} onclick={() => load(pageNum + 1)} aria-label="Next page">
       <Icon name="Nextpage" />
     </button>
   </div>

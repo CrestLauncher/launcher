@@ -2,11 +2,19 @@
 
 ## This revision
 
+- Servers browse now pulls live listings from
+  minecraft-serverlist.com (Java list for All/Premium with per-entry
+  Cracked badges, the dedicated cracked list for Cracked mode),
+  parsed from each page's JSON-LD ItemList and cached 10 minutes;
+  the curated built-in directory remains as the offline fallback.
+  Paging is server-side (the Prev/Next buttons fetch the next
+  listing page).
+
 - Servers page now has a real directory: a curated built-in list
   (premium: Hypixel, Wynncraft, CubeCraft, Mineplex; cracked:
   DonutSMP, PikaNetwork, JartexNetwork, BlocksMC, ExtremeCraft,
   LemonCloud) pinged live and ranked by players, with the
-  Cracked/No-Cracked/All menu actually filtering (auth type isn't
+  Cracked/Premium menu actually filtering (auth type isn't
   in the ping protocol, so the category comes from the directory;
   your recent servers join in All mode). Added an Add Server form
   (address + optional name) and made the pager functional

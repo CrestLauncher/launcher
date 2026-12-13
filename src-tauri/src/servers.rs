@@ -85,50 +85,184 @@ pub async fn ping_server(_app: AppHandle, address: String) -> Result<PingResult,
     slp_ping(&address).await
 }
 
-/// The browse page list: curated directory filtered by auth mode,
-/// plus the player's recent servers (unknown auth, "all" mode only),
-/// each pinged live in parallel and ranked online/players first.
-/// `mode` = "cracked" | "nocracked" | "all" mirrors the mockup menu.
+/// One directory entry (name/address/auth) before pinging.
+#[derive(Clone, Debug)]
+struct DirectoryEntry {
+    name: String,
+    address: String,
+    auth: String, // "premium" | "cracked" | "" (unknown)
+}
+
+/// Parse a minecraft-serverlist.com listing page. Entries come from
+/// the page's JSON-LD ItemList (name + "hosted on IP address …" in the
+/// description); the auth flag comes from each entry's "Cracked"
+/// badge in the HTML, unless `force_auth` is set (the cracked listing
+/// page, where every entry is cracked by definition).
+fn parse_msl_page(html: &str, force_auth: Option<&str>) -> Vec<DirectoryEntry> {
+    // Cracked badges: for each server link, does its HTML segment
+    // (up to the next server link) contain the Cracked badge?
+    let link_re = regex::Regex::new(r#"href="https://minecraft-serverlist\.com/server/(\d+)""#).unwrap();
+    let links: Vec<(usize, String)> = link_re
+        .captures_iter(html)
+        .map(|c| (c.get(0).unwrap().start(), c[1].to_string()))
+        .collect();
+    let mut cracked_ids = std::collections::HashSet::new();
+    for (i, (start, id)) in links.iter().enumerate() {
+        let end = links.get(i + 1).map(|l| l.0).unwrap_or(usize::MAX).min(html.len());
+        let seg_end = (*start + 4000).min(end);
+        if seg_end > *start && html[*start..seg_end].contains("Cracked") {
+            cracked_ids.insert(id.clone());
+        }
+    }
+
+    let Some(marker) = html.find("\"itemListElement\":[") else {
+        return Vec::new();
+    };
+    let slice = &html[marker + "\"itemListElement\":".len()..];
+    let mut de = serde_json::Deserializer::from_str(slice).into_iter::<Value>();
+    let Some(Ok(Value::Array(items))) = de.next() else {
+        return Vec::new();
+    };
+    let ip_re = regex::Regex::new(r"hosted on IP address ([A-Za-z0-9._:\[\-]+)").unwrap();
+    let mut out: Vec<DirectoryEntry> = Vec::new();
+    for it in &items {
+        let g = &it["item"];
+        let name = g["name"].as_str().unwrap_or_default().to_string();
+        let desc = g["description"].as_str().unwrap_or_default();
+        let Some(ip) = ip_re.captures(desc).map(|c| c[1].trim_end_matches('.').to_string()) else {
+            continue;
+        };
+        if name.is_empty() || ip.is_empty() {
+            continue;
+        }
+        if out.iter().any(|e| e.address.eq_ignore_ascii_case(&ip)) {
+            continue;
+        }
+        let id = g["url"]
+            .as_str()
+            .unwrap_or_default()
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_string();
+        let auth = match force_auth {
+            Some(a) => a.to_string(),
+            None if cracked_ids.contains(&id) => "cracked".to_string(),
+            None => "premium".to_string(),
+        };
+        out.push(DirectoryEntry { name, address: ip, auth });
+    }
+    out
+}
+
+/// Fetch one minecraft-serverlist.com listing page (cached 10 min —
+/// pages are ~250 KB and mode/page revisits should be instant).
+static MSL_CACHE: std::sync::OnceLock<
+    tokio::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, Vec<DirectoryEntry>)>>,
+> = std::sync::OnceLock::new();
+
+fn msl_cache() -> &'static tokio::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, Vec<DirectoryEntry>)>> {
+    MSL_CACHE.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+async fn fetch_msl_list(url: &str, force_auth: Option<&str>) -> Result<Vec<DirectoryEntry>, String> {
+    {
+        let cache = msl_cache().lock().await;
+        if let Some((at, entries)) = cache.get(url) {
+            if at.elapsed() < std::time::Duration::from_secs(600) {
+                return Ok(entries.clone());
+            }
+        }
+    }
+    let html = crate::http::get_text(url).await?;
+    let entries = parse_msl_page(&html, force_auth);
+    if entries.is_empty() {
+        Err(format!("No servers parsed from {url}"))
+    } else {
+        msl_cache()
+            .lock()
+            .await
+            .insert(url.to_string(), (std::time::Instant::now(), entries.clone()));
+        Ok(entries)
+    }
+}
+
+/// The browse page list: minecraft-serverlist.com's Java listings
+/// (cracked page for cracked mode, main list filtered by badge for
+/// premium/all), falling back to the curated DIRECTORY when the site
+/// is unreachable. Plus recent servers in "all" mode page 1 (their
+/// auth is unknown — the ping protocol doesn't reveal it). Each
+/// entry is pinged live and results rank online/players first.
+/// `mode` = "cracked" | "premium" mirrors the mockup menu.
 #[tauri::command]
 pub async fn browse_servers(
     _app: AppHandle,
     mode: String,
     query: String,
+    page: Option<u64>,
 ) -> Result<Vec<PingResult>, String> {
     let want = match mode.trim().to_lowercase().as_str() {
         "cracked" => "cracked",
         "nocracked" | "no cracked" | "premium" => "premium",
         _ => "all",
     };
+    let page = page.unwrap_or(1).max(1);
     let q = query.trim().to_lowercase();
     let matches_q = |name: &str, addr: &str| {
         q.is_empty() || name.to_lowercase().contains(&q) || addr.to_lowercase().contains(&q)
     };
 
-    // (display name, address, auth)
-    let mut entries: Vec<(String, String, String)> = Vec::new();
-    for (name, addr, auth) in DIRECTORY {
-        if (want == "all" || *auth == want) && matches_q(name, addr) {
-            entries.push((name.to_string(), addr.to_string(), auth.to_string()));
-        }
-    }
-    // Recent servers join the directory in "all" mode (their auth type
-    // is unknown — the ping protocol doesn't reveal it).
-    if want == "all" {
+    let (list_url, force_auth) = if want == "cracked" {
+        (
+            format!("https://minecraft-serverlist.com/list/edition/java/cracked/{page}"),
+            Some("cracked"),
+        )
+    } else {
+        (format!("https://minecraft-serverlist.com/list/java/{page}"), None)
+    };
+    let fetched = fetch_msl_list(&list_url, force_auth).await;
+    let mut entries: Vec<DirectoryEntry> = match fetched {
+        Ok(list) => list
+            .into_iter()
+            .filter(|e| want == "all" || e.auth == want)
+            .collect(),
+        Err(_) => DIRECTORY
+            .iter()
+            .filter(|(_, _, auth)| want == "all" || *auth == want)
+            .map(|(n, a, auth)| DirectoryEntry {
+                name: n.to_string(),
+                address: a.to_string(),
+                auth: auth.to_string(),
+            })
+            .collect(),
+    };
+    entries.retain(|e| matches_q(&e.name, &e.address));
+
+    // Recent servers join the directory on page 1 (auth unknown, so
+    // they appear under either mode — they're the user's own list).
+    if page == 1 {
         let state = state::State::global();
         let recents = state.recent_servers.read().await.clone();
         for r in &recents {
             let (host, port) = split_address(&r.address);
             let norm = format!("{host}:{port}").to_lowercase();
-            let dup = entries.iter().any(|(_, a, _)| {
-                let (h, p) = split_address(a);
+            let dup = entries.iter().any(|e| {
+                let (h, p) = split_address(&e.address);
                 format!("{h}:{p}").to_lowercase() == norm
             });
             if !dup && matches_q(&r.name, &r.address) {
-                entries.push((r.name.clone(), r.address.clone(), String::new()));
+                entries.push(DirectoryEntry {
+                    name: r.name.clone(),
+                    address: r.address.clone(),
+                    auth: String::new(),
+                });
             }
         }
     }
+    let entries: Vec<(String, String, String)> = entries
+        .into_iter()
+        .map(|e| (e.name, e.address, e.auth))
+        .collect();
 
     use futures::StreamExt;
     let mut tasks = futures::stream::iter(entries)
@@ -365,6 +499,23 @@ mod tests {
         assert_eq!(split_address("[::1]:25570"), ("::1".into(), 25570));
         assert_eq!(split_address("[::1]"), ("::1".into(), 25565));
         assert_eq!(split_address("example.com:bad"), ("example.com".into(), 25565));
+    }
+
+    #[test]
+    fn parse_msl_page_extracts_entries_and_auth() {
+        let html = r#"<script type="application/ld+json">{"@type":"ItemList","itemListElement":[{"@type":"ListItem","position":1,"item":{"@type":"GameServer","name":"FakeSMP","description":"FakeSMP is a great server hosted on IP address play.fakesmp.net.","url":"https://minecraft-serverlist.com/server/123","playersOnline":"10"}},{"@type":"ListItem","position":2,"item":{"@type":"GameServer","name":"CrackedOne","description":"CrackedOne is hosted on IP address mc.cracked.example:25566.","url":"https://minecraft-serverlist.com/server/124","playersOnline":"5"}}]}</script>
+<a href="https://minecraft-serverlist.com/server/123">FakeSMP</a> Java Edition
+<a href="https://minecraft-serverlist.com/server/124">CrackedOne</a> Java Edition <span>Cracked</span>"#;
+        let out = parse_msl_page(html, None);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].name, "FakeSMP");
+        assert_eq!(out[0].address, "play.fakesmp.net");
+        assert_eq!(out[0].auth, "premium");
+        assert_eq!(out[1].address, "mc.cracked.example:25566");
+        assert_eq!(out[1].auth, "cracked");
+        // Forced auth (cracked listing page) overrides badges.
+        let forced = parse_msl_page(html, Some("cracked"));
+        assert!(forced.iter().all(|e| e.auth == "cracked"));
     }
 
     #[test]
