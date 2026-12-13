@@ -21,13 +21,61 @@ pub fn client() -> &'static reqwest::Client {
     })
 }
 
-/// GET a URL as JSON.
+/// Decode a response body as JSON, decompressing gzip when the server
+/// sent it that way (our reqwest build has no gzip feature, so gzipped
+/// bodies from CDNs like Fabric's meta would otherwise fail decoding).
+fn decode_json_bytes(bytes: &[u8], content_encoding: Option<&str>, url: &str) -> Result<Value, String> {
+    use std::io::Read;
+    let decoded: Vec<u8> = match content_encoding {
+        Some(enc) if enc.to_ascii_lowercase().contains("gzip") => {
+            let mut d = Vec::new();
+            flate2::read::GzDecoder::new(bytes)
+                .read_to_end(&mut d)
+                .map_err(|e| format!("Failed to decompress gzip response from {url}: {e}"))?;
+            d
+        }
+        _ => bytes.to_vec(),
+    };
+    serde_json::from_slice(&decoded).map_err(|e| {
+        let snippet: String = String::from_utf8_lossy(&decoded[..decoded.len().min(120)])
+            .chars()
+            .take(80)
+            .collect();
+        format!("Failed to decode JSON from {url}: {e} (body starts: {snippet:?})")
+    })
+}
+
+/// GET a URL as JSON (retries transport/decode failures — CDNs
+/// occasionally truncate or gzip bodies on the way through).
 pub async fn get_json(url: &str) -> Result<Value, String> {
-    let resp = client().get(url).send().await.map_err(|e| e.to_string())?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {} for {url}", resp.status()));
+    let mut last_err = String::new();
+    for attempt in 0..3 {
+        match client().get(url).send().await {
+            Ok(resp) => {
+                let status = resp.status();
+                if !status.is_success() {
+                    return Err(format!("HTTP {status} for {url}"));
+                }
+                let encoding = resp
+                    .headers()
+                    .get(reqwest::header::CONTENT_ENCODING)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string);
+                match resp.bytes().await {
+                    Ok(bytes) => match decode_json_bytes(&bytes, encoding.as_deref(), url) {
+                        Ok(v) => return Ok(v),
+                        Err(e) => last_err = e,
+                    },
+                    Err(e) => last_err = format!("Failed to read response body from {url}: {e}"),
+                }
+            }
+            Err(e) => last_err = format!("Request to {url} failed: {e}"),
+        }
+        if attempt < 2 {
+            tokio::time::sleep(Duration::from_millis(300 * (attempt as u64 + 1))).await;
+        }
     }
-    resp.json::<Value>().await.map_err(|e| e.to_string())
+    Err(last_err)
 }
 
 /// GET bytes (used for skins, jars, icons).
@@ -184,6 +232,25 @@ mod tests {
         assert_eq!(pct(1, 4), 25);
         assert_eq!(pct(5, 4), 100);
         assert_eq!(pct(0, 0), 100);
+    }
+
+    #[test]
+    fn decode_json_handles_gzip_and_plain() {
+        use std::io::Write;
+        let plain = br#"{"ok":true}"#;
+        let mut enc =
+            flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(plain).unwrap();
+        let gz = enc.finish().unwrap();
+        assert_eq!(
+            decode_json_bytes(&gz, Some("gzip"), "https://example.test/x").unwrap(),
+            serde_json::json!({"ok": true})
+        );
+        assert_eq!(
+            decode_json_bytes(plain, None, "https://example.test/x").unwrap(),
+            serde_json::json!({"ok": true})
+        );
+        assert!(decode_json_bytes(b"not json", None, "https://example.test/x").is_err());
     }
 
     #[test]

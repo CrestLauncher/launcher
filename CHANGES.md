@@ -2,6 +2,11 @@
 
 ## This revision
 
+- HTTP JSON fetching hardened: `get_json` now decompresses gzip bodies
+  (CDNs such as Fabric's meta serve them, and our reqwest build has no
+  gzip feature — surfacing as "error decoding response body"),
+  retries transient transport/decode failures, and includes the URL in
+  errors.
 - Build warnings fixed: Svelte a11y/HTML warnings cleared (real buttons
   for menus/backdrops, `aria-pressed` on toggle buttons, keyboard support
   on filter rows, unused CSS removed) and the redundant dynamic import in
