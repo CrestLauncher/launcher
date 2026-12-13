@@ -2,6 +2,12 @@
 
 ## This revision
 
+- Server cards are black now (hover slightly lifted), the mode menu
+  gains a middle "All" option alongside Cracked/Premium, empty
+  searches show "Sorry, no server could be found matching this
+  search criteria.", and each card lists its gamemode tags (Prison,
+  Towny, Lifesteal, …) parsed from the listing's tag badges.
+
 - Server cards now show the server IP under the name and copy it on
   click; the SLP response parser is fixed (it mis-skipped the JSON
   string-length varint, so every ping failed and cards had no

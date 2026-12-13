@@ -26,6 +26,8 @@ pub struct PingResult {
     pub auth: String,
     /// Listing-site logo URL, used when the server sends no favicon.
     pub icon_url: Option<String>,
+    /// Gamemode tags from the listing (e.g. Prison, Towny, Lifesteal).
+    pub tags: Vec<String>,
 }
 
 /// Built-in server directory: (name, address, auth) where auth is
@@ -95,6 +97,7 @@ struct DirectoryEntry {
     address: String,
     auth: String, // "premium" | "cracked" | "" (unknown)
     icon_url: Option<String>,
+    tags: Vec<String>,
 }
 
 /// Parse a minecraft-serverlist.com listing page. Entries come from
@@ -103,20 +106,42 @@ struct DirectoryEntry {
 /// badge in the HTML, unless `force_auth` is set (the cracked listing
 /// page, where every entry is cracked by definition).
 fn parse_msl_page(html: &str, force_auth: Option<&str>) -> Vec<DirectoryEntry> {
-    // Cracked badges: for each server link, does its HTML segment
-    // (up to the next server link) contain the Cracked badge?
-    let link_re = regex::Regex::new(r#"href="https://minecraft-serverlist\.com/server/(\d+)""#).unwrap();
-    let links: Vec<(usize, String)> = link_re
+    // Per-entry HTML anchors: each card's copy-IP element carries
+    // data-server-id="<id>", and everything belonging to the entry
+    // (gamemode `.js-tag` badges, name, Cracked badge) sits between
+    // the previous card's anchor and its own. (Anchoring on the
+    // <a href> links instead lands in featured/repeat blocks.)
+    let anchor_re = regex::Regex::new(r#"data-server-id="(\d+)""#).unwrap();
+    let tag_re = regex::Regex::new(r#"<div class="js-tag[^>]*>([^<]+)</div>"#).unwrap();
+    let anchors: Vec<(usize, String)> = anchor_re
         .captures_iter(html)
         .map(|c| (c.get(0).unwrap().start(), c[1].to_string()))
         .collect();
     let mut cracked_ids = std::collections::HashSet::new();
-    for (i, (start, id)) in links.iter().enumerate() {
-        let end = links.get(i + 1).map(|l| l.0).unwrap_or(usize::MAX).min(html.len());
-        let seg_end = (*start + 4000).min(end);
-        if seg_end > *start && html[*start..seg_end].contains("Cracked") {
+    let mut tags_by_id: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    for (i, (pos, id)) in anchors.iter().enumerate() {
+        let start = if i == 0 {
+            pos.saturating_sub(6000)
+        } else {
+            anchors[i - 1].0
+        };
+        if *pos <= start {
+            continue;
+        }
+        let seg = &html[start..*pos];
+        if seg.contains(">Cracked<") {
             cracked_ids.insert(id.clone());
         }
+        let mut tags: Vec<String> = Vec::new();
+        for c in tag_re.captures_iter(seg) {
+            let t = c[1].trim().to_string();
+            if !t.is_empty() && !tags.contains(&t) {
+                tags.push(t);
+            }
+        }
+        tags.truncate(6);
+        tags_by_id.entry(id.clone()).or_insert(tags);
     }
 
     let Some(marker) = html.find("\"itemListElement\":[") else {
@@ -158,7 +183,8 @@ fn parse_msl_page(html: &str, force_auth: Option<&str>) -> Vec<DirectoryEntry> {
             .as_str()
             .filter(|u| u.starts_with("http"))
             .map(str::to_string);
-        out.push(DirectoryEntry { name, address: ip, auth, icon_url });
+        let tags = tags_by_id.get(&id).cloned().unwrap_or_default();
+        out.push(DirectoryEntry { name, address: ip, auth, icon_url, tags });
     }
     out
 }
@@ -264,6 +290,7 @@ pub async fn browse_servers(
                 address: a.to_string(),
                 auth: auth.to_string(),
                 icon_url: None,
+                tags: Vec::new(),
             })
             .collect(),
     };
@@ -287,6 +314,7 @@ pub async fn browse_servers(
                     address: r.address.clone(),
                     auth: String::new(),
                     icon_url: None,
+                    tags: Vec::new(),
                 });
             }
         }
@@ -301,6 +329,7 @@ pub async fn browse_servers(
             r.name = Some(e.name);
             r.auth = e.auth;
             r.icon_url = e.icon_url;
+            r.tags = e.tags;
             r
         })
         .buffer_unordered(16);
@@ -410,6 +439,7 @@ async fn slp_ping_timeout(address: &str, timeout: Duration) -> Result<PingResult
                 name: None,
                 auth: String::new(),
                 icon_url: None,
+                tags: Vec::new(),
             })
         }
         Ok(Err(_e)) => Ok(offline_result(&host, port)),
@@ -429,6 +459,7 @@ fn offline_result(host: &str, port: u16) -> PingResult {
         name: None,
         auth: String::new(),
         icon_url: None,
+        tags: Vec::new(),
     }
 }
 
@@ -576,15 +607,17 @@ mod tests {
     #[test]
     fn parse_msl_page_extracts_entries_and_auth() {
         let html = r#"<script type="application/ld+json">{"@type":"ItemList","itemListElement":[{"@type":"ListItem","position":1,"item":{"@type":"GameServer","name":"FakeSMP","description":"FakeSMP is a great server hosted on IP address play.fakesmp.net.","url":"https://minecraft-serverlist.com/server/123","playersOnline":"10"}},{"@type":"ListItem","position":2,"item":{"@type":"GameServer","name":"CrackedOne","description":"CrackedOne is hosted on IP address mc.cracked.example:25566.","url":"https://minecraft-serverlist.com/server/124","playersOnline":"5"}}]}</script>
-<a href="https://minecraft-serverlist.com/server/123">FakeSMP</a> Java Edition
-<a href="https://minecraft-serverlist.com/server/124">CrackedOne</a> Java Edition <span>Cracked</span>"#;
+<div class="js-tag x">Survival</div><div class="js-tag x">Prison</div><span>FakeSMP</span> Java Edition <div data-server-id="123">play.fakesmp.net</div>
+<div class="js-tag x">Towny</div><div class="js-tag x">Earth</div><span>CrackedOne</span> Java Edition <div class="badge">Cracked</div> <div data-server-id="124">mc.cracked.example:25566</div>"#;
         let out = parse_msl_page(html, None);
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].name, "FakeSMP");
         assert_eq!(out[0].address, "play.fakesmp.net");
         assert_eq!(out[0].auth, "premium");
+        assert_eq!(out[0].tags, vec!["Survival".to_string(), "Prison".to_string()]);
         assert_eq!(out[1].address, "mc.cracked.example:25566");
         assert_eq!(out[1].auth, "cracked");
+        assert_eq!(out[1].tags, vec!["Towny".to_string(), "Earth".to_string()]);
         // Forced auth (cracked listing page) overrides badges.
         let forced = parse_msl_page(html, Some("cracked"));
         assert!(forced.iter().all(|e| e.auth == "cracked"));

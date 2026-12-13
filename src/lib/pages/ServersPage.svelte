@@ -6,7 +6,7 @@
   import { recent, toast } from "../stores.js";
 
   // ---------- mode menu ----------
-  const MODES = ["Cracked", "Premium"];
+  const MODES = ["Cracked", "Premium", "All"];
   let mode = $state("Cracked");
   let menuOpen = $state(false);
 
@@ -205,7 +205,7 @@
       </div>
       <span class="sr-only" role="status">Fetching server statuses…</span>
     {:else if !results.length}
-      <div class="empty">No servers match. Try a different name or filter.</div>
+      <div class="empty">{q.trim() ? "Sorry, no server could be found matching this search criteria." : "No servers match. Try a different name or filter."}</div>
     {:else}
       {#if top.length}
         <div class="top">
@@ -213,6 +213,7 @@
             <button class="server list-in" style={`animation-delay:${i * 45}ms`} onclick={() => copyIp(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{i === 0 ? "#1" : "#2"} Played Server</div>
               <div class="banner"><Icon name="Image" />{#if faviconOf(r)}<img class="banner-img" src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</div>
+              {#if r.tags?.length}<div class="tags" title={r.tags.join(", ")}>{r.tags.join(" · ")}</div>{/if}
               <div class="row">
                 <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
                 <span class="meta">
@@ -231,6 +232,7 @@
             <button class="server list-in" style={`animation-delay:${Math.min((i + 2) * 40, 280)}ms`} onclick={() => copyIp(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{authLabel(r)}</div>
               <div class="banner"><Icon name="Image" />{#if faviconOf(r)}<img class="banner-img" src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</div>
+              {#if r.tags?.length}<div class="tags" title={r.tags.join(", ")}>{r.tags.join(" · ")}</div>{/if}
               <div class="row">
                 <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
                 <span class="meta">
@@ -248,7 +250,7 @@
 </section>
 
 <style>
-  :global(:root) { --tile: #636363; --tile-hi: #6e6e6e; --tile-icon: #bababa; --faint: #454545; }
+  :global(:root) { --tile: #000000; --tile-hi: #141414; --tile-icon: #bababa; --faint: #454545; }
 
   .browser {
     flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
@@ -313,7 +315,8 @@
   .server .banner img.banner-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; padding: 6px; }
   .rest .server { padding-top: 12px; }
   .rest .server .banner :global(svg) { width: 78px; height: 78px; }
-  .server .row { display: flex; align-items: center; gap: 8px; }
+  .server .tags { padding-top: 6px; font: 500 11px var(--font-ui); color: rgba(240, 237, 232, .55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .server .row { display: flex; align-items: center; gap: 8px; padding-top: 6px; }
   .server .logo { position: relative; width: 38px; height: 38px; border-radius: 7px; background: rgba(255,255,255,.14); color: #d0d0d0; display: grid; place-items: center; flex: none; overflow: hidden; }
   .server .logo :global(svg) { width: 22px; height: 22px; }
   .server .logo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
