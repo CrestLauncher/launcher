@@ -210,6 +210,10 @@ pub fn loaders_from_manifest(manifest: &Manifest) -> Vec<Loader> {
 /// list_versions error out, which left the picker's loader dropdown empty).
 pub async fn refresh_manifest(app: &AppHandle) -> Result<Manifest, String> {
     let state = state::State::global();
+    // Serialize refreshes: startup spawns one in the background while the UI
+    // or an install may request another. Without this both fetch and race
+    // to save the same cache file, and one fails with ENOENT.
+    let _refresh_guard = state.manifest_refresh.lock().await;
     if let Some(m) = state.manifest.read().await.clone() {
         let cache_file = paths::cache_dir(app).join("version-manifest.json");
         let age_ok = cache_file

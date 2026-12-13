@@ -4,6 +4,7 @@
 
 use serde_json::Value;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 use tauri::AppHandle;
 
@@ -16,6 +17,8 @@ pub struct State {
     pub accounts: tokio::sync::RwLock<Vec<Account>>,
     pub recent_servers: tokio::sync::RwLock<Vec<RecentServer>>,
     pub manifest: tokio::sync::RwLock<Option<Manifest>>,
+    /// Serializes manifest refreshes so startup and commands don't fetch/save concurrently.
+    pub manifest_refresh: tokio::sync::Mutex<()>,
     /// In-flight Microsoft device-code logins: handle -> login state.
     pub ms_logins: tokio::sync::RwLock<std::collections::HashMap<String, MsLogin>>,
 }
@@ -252,11 +255,32 @@ pub async fn save_manifest(app: &AppHandle, m: &Manifest) -> Result<(), String> 
 
 fn write_json(path: &std::path::Path, v: &Value) -> Result<(), String> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create directory {}: {e}", parent.display()))?;
     }
     let body = serde_json::to_vec_pretty(v).map_err(|e| e.to_string())?;
-    // Atomic-ish write: temp then rename.
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, &body).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    // Atomic-ish write: temp then rename. The temp name is unique per save
+    // so concurrent writers (e.g. the startup manifest refresh racing an
+    // install) cannot rename each other's temp file away mid-write.
+    static WRITE_SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = WRITE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = match path.file_name() {
+        Some(name) => path.with_file_name(format!(
+            "{}.{}.{}.tmp",
+            name.to_string_lossy(),
+            std::process::id(),
+            seq
+        )),
+        None => path.with_extension("json.tmp"),
+    };
+    std::fs::write(&tmp, &body)
+        .map_err(|e| format!("Failed to write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!(
+            "Failed to replace {} with {}: {e}",
+            path.display(),
+            tmp.display()
+        )
+    })
 }
