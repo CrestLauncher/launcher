@@ -666,7 +666,6 @@ aria-expanded={menu}
   .playpage .panel {
     flex: 1; min-height: 0; overflow: auto;
     background: var(--panel); border-radius: var(--r-panel); padding: 14px;
-    scrollbar-width: thin; scrollbar-color: #333 transparent;
   }
   .playpage .entry-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
   .playpage .entry-date { font-size: 13px; font-weight: 600; color: var(--text-dim); letter-spacing: .3px; }
@@ -715,11 +714,11 @@ aria-expanded={menu}
   }
   .p-pill.title { justify-content: center; font: 700 17px var(--font-display); letter-spacing: .2px; text-transform: uppercase; }
   .p-close { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 4px; font: 600 22px var(--font-display); color: var(--text); border-radius: 8px; white-space: nowrap; transition: color .15s, transform .15s; }
-  .p-close:hover { color: var(--accent); transform: translateX(-2px); }
+  .p-close:hover { color: var(--accent); }
   .p-close :global(svg) { width: 17px; height: 17px; }
 
   .loader-btn { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 4px; font: 600 19px var(--font-display); border-radius: 6px; transition: background .15s, transform .15s; }
-  .loader-btn:hover { background: rgba(255,255,255,.07); transform: translateY(-1px); }
+  .loader-btn:hover { background: rgba(255,255,255,.07); }
   .loader-btn .ico { width: 26px; height: 26px; display: grid; place-items: center; }
   .loader-btn .ico :global(img) { width: 24px; height: 24px; image-rendering: pixelated; }
   .loader-btn .ico :global(svg) { width: 22px; height: 22px; }
@@ -760,14 +759,14 @@ aria-expanded={menu}
   }
   .vcard::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, rgba(0,0,0,.08), rgba(0,0,0,.32)); }
   .vcard.mid { transform: scale(1); }
-  .vcard.mid:hover { transform: translateY(-2px) scale(1.006); box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  .vcard.mid:hover { box-shadow: 0 8px 24px rgba(0,0,0,.5); }
   .vcard:active { transform: scale(.985); }
   /* Unselected side cards get the reference blur. The art is only 700x394
      now, so filtering two small <img> cards no longer causes black tiles.
      Filter is deliberately not transitioned: interpolating blur radius on
      every frame is what flashed black in WebKitGTK while scrolling. */
   .vcard.side { filter: blur(3px) brightness(.75); opacity: .75; transform: scale(.93); }
-  .vcard.side:hover { filter: blur(3px) brightness(.85); opacity: .85; transform: scale(.95); }
+  .vcard.side:hover { filter: blur(3px) brightness(.85); opacity: .85; }
   .vcard .t { position: relative; z-index: 2; font: 700 clamp(26px, 14cqw, 52px)/1 var(--font-display); letter-spacing: -.5px; text-transform: uppercase; text-shadow: 0 2px 14px rgba(0,0,0,.45); padding: 0 6px; }
   .vcard.sub .t { font-size: clamp(30px, 19cqw, 62px); }
   .empty-note { height: 100%; display: grid; place-items: center; color: #8a8a8a; font: 500 15px var(--font-display); }
@@ -812,7 +811,7 @@ aria-expanded={menu}
     color: var(--text); border-radius: 50%; z-index: 2;
     transition: color .15s, background .15s, transform .15s;
   }
-  .car .arrow:hover { color: var(--accent); background: rgba(0,0,0,.35); transform: translate(-50%, -50%) scale(1.08); }
+  .car .arrow:hover { color: var(--accent); background: rgba(0,0,0,.35); }
   .car .arrow:active { transform: translate(-50%, -50%) scale(.95); }
   .car .arrow:disabled { opacity: 0; pointer-events: none; }
   .car .arrow :global(svg) { width: 22px; height: 22px; }
@@ -831,9 +830,9 @@ aria-expanded={menu}
     justify-self: center;
     align-self: center;
   }
-  .detail .vcard:hover { transform: none; box-shadow: none; }
+  .detail .vcard:hover { box-shadow: none; }
   .detail .vcard:active { transform: none; }
-  .d-info { display: flex; align-self: center; flex-direction: column; min-width: 0; padding: 0 6px 0 0; overflow-y: auto; scrollbar-width: thin; animation: detail-in .16s ease-out backwards; }
+  .d-info { display: flex; align-self: center; flex-direction: column; min-width: 0; padding: 0 6px 0 0; overflow-y: auto; animation: detail-in .16s ease-out backwards; }
   @keyframes detail-in {
     from { opacity: 0; }
     to   { opacity: 1; }
@@ -843,7 +842,7 @@ aria-expanded={menu}
   .d-addons { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; }
   .d-addons h3 { font: 600 20px var(--font-display); margin-right: 4px; }
   .tile { position: relative; width: 32px; height: 32px; border-radius: 7px; background: var(--tile); display: grid; place-items: center; transition: background .15s, transform .15s; }
-  .tile:hover { background: #34373c; transform: translateY(-1px); }
+  .tile:hover { background: #34373c; }
   .tile :global(img), .tile :global(svg) { filter: grayscale(1) brightness(.65); opacity: .55; transition: filter .15s, opacity .15s; }
   .tile :global(img) { width: 26px; height: 26px; image-rendering: pixelated; }
   .tile :global(svg) { width: 24px; height: 24px; color: #e8e8e8; }
@@ -859,7 +858,7 @@ aria-expanded={menu}
     animation: pop-in .18s ease-out both;
   }
   .pick { align-self: flex-start; height: 32px; padding: 0 12px; background: var(--accent); color: #fff; border-radius: 6px; font: 700 14px var(--font-display); letter-spacing: .2px; transition: background .18s, filter .15s, transform .15s; }
-  .pick:hover { filter: brightness(1.1); transform: translateY(-1px); }
+  .pick:hover { filter: brightness(1.1); }
   .pick.done { background: #1f9d55; animation: pop-in .2s ease-out backwards; }
   .d-note { margin-top: 6px; min-height: 14px; font: 500 11px var(--font-display); color: #9a9a9a; }
   @media (prefers-reduced-motion: reduce) { .vcard, .loader-btn .chev { transition: none; } }

@@ -205,7 +205,7 @@
     background: var(--card); border-radius: var(--r-row); font: 600 18px var(--font-ui); color: #a7a7a7; white-space: nowrap;
     transition: background .15s, transform .15s;
   }
-  .mode:hover { background: #1a1a1a; transform: translateY(-1px); }
+  .mode:hover { background: #1a1a1a; }
   .mode :global(svg) { width: 14px; height: 14px; transition: transform .18s ease-out; }
   .mode[aria-expanded="true"] :global(svg) { transform: rotate(180deg); }
   .menu {
@@ -231,7 +231,6 @@
   .pager :global(svg) { width: 14px; height: 14px; }
   .scroll {
     flex: 1; min-height: 0; overflow-y: auto; padding: 0 14px 4px 0; display: flex; flex-direction: column; gap: 16px;
-    scrollbar-width: thin; scrollbar-color: #303030 transparent;
   }
   .scroll.loading { opacity: .55; pointer-events: none; transition: opacity .18s; }
   .sk-server { display: flex; flex-direction: column; gap: 12px; padding: 14px; min-height: 100%; }
@@ -244,7 +243,7 @@
     background: var(--tile); border-radius: 8px; padding: 10px 14px 12px; overflow: hidden;
     transition: background .15s, box-shadow .15s, transform .18s ease-out;
   }
-  .server:hover { background: var(--tile-hi); transform: translateY(-2px); }
+  .server:hover { background: var(--tile-hi); }
   .server .rank { font: 600 16px var(--font-ui); color: var(--text); line-height: 1.2; min-height: 19px; }
   .server .banner { flex: 1; display: grid; place-items: center; color: var(--tile-icon); }
   .server .banner :global(svg) { width: 76px; height: 76px; }

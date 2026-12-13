@@ -246,17 +246,17 @@
   .d-head { display: flex; align-items: center; justify-content: space-between; min-height: 52px; }
   .d-head h2 { font: 600 27px var(--font-ui); letter-spacing: -.2px; }
   .d-close { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; background: var(--card2); border-radius: 8px; font: 600 19px var(--font-ui); transition: background .15s, transform .15s; }
-  .d-close:hover { background: #1a1a1a; transform: translateX(-1px); }
+  .d-close:hover { background: #1a1a1a; }
   .d-close :global(svg) { width: 16px; height: 16px; }
 
-  .d-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 8px; scrollbar-width: thin; scrollbar-color: #303030 transparent; }
+  .d-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 8px; }
   .acct {
     flex: none; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px;
     background: var(--card2); border-radius: 8px; padding: 6px 8px 8px 6px; min-height: 142px;
     animation: acct-in .16s ease-out backwards;
     transition: background .15s, transform .15s;
   }
-  .acct:hover { background: #151515; transform: translateY(-1px); }
+  .acct:hover { background: #151515; }
   @keyframes acct-in {
     from { opacity: 0; }
     to   { opacity: 1; }
@@ -270,7 +270,6 @@
   .acct .when :global(small) { font-size: 9px; }
   .acct .btns { margin-top: auto; display: flex; justify-content: space-between; align-items: center; padding-top: 6px; }
   .acct .btns button { height: 22px; padding: 0 9px; border-radius: 4px; font: 600 12px var(--font-ui); color: var(--text); background: var(--btn); transition: background .15s, filter .15s, transform .15s; }
-  .acct .btns button:hover { transform: translateY(-1px); }
   .acct .btns .sel:hover { background: #2a2a2a; }
   .acct .btns .sel[aria-pressed="true"] { font-weight: 500; background: var(--ok-dim); color: #d9d9d9; cursor: default; }
   .acct .btns .del { background: var(--danger); padding: 0 14px; font-size: 13px; }
@@ -284,7 +283,7 @@
 
   .d-add { display: flex; flex-direction: column; gap: 8px; }
   .d-add > button { display: flex; align-items: center; justify-content: center; gap: 10px; height: 46px; background: var(--card2); border-radius: 10px; font: 600 22px var(--font-ui); transition: background .15s, transform .15s; }
-  .d-add > button:hover { background: #1a1a1a; transform: translateY(-1px); }
+  .d-add > button:hover { background: #1a1a1a; }
   .d-add :global(svg) { width: 28px; height: 28px; }
   .offline-form { display: flex; gap: 6px; padding: 6px; background: var(--card2); border-radius: 10px; animation: form-in .14s ease-out backwards; }
   @keyframes form-in {

@@ -466,7 +466,7 @@
     transition: background .15s, color .15s, transform .15s, opacity .15s;
   }
   .m-nav button :global(svg) { width: 29px; height: 29px; flex: none; }
-  .m-nav button:hover { color: var(--text); transform: translateX(2px); }
+  .m-nav button:hover { color: var(--text); }
   .m-nav button[aria-pressed="true"] { background: var(--track); color: var(--text); }
   .m-nav button.dim { opacity: .35; }
   .m-foot { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 8px; color: #797979; font: 500 20px var(--font-ui); }
@@ -495,7 +495,6 @@
 
   .seg { display: flex; gap: 5px; padding: 5px; background: var(--seg); border-radius: 8px; }
   .seg button { height: 36px; padding: 0 16px; border-radius: 6px; font: 600 16px var(--font-ui); color: var(--text); transition: background .15s, transform .15s; }
-  .seg button:not([aria-pressed="true"]):hover { transform: translateY(-1px); }
   .seg button[aria-pressed="true"] { background: var(--accent); }
 
   .chk { position: relative; width: 26px; height: 26px; flex: none; }
@@ -504,7 +503,6 @@
   .chk i :global(svg) { width: 17px; height: 17px; color: #fff; opacity: 0; transform: scale(.65); transition: opacity .12s, transform .12s; }
   .chk input:checked + i { background: var(--accent); }
   .chk input:checked + i :global(svg) { opacity: 1; transform: none; }
-  .chk:hover i { transform: scale(1.06); }
   .chk input:focus-visible + i { outline: 2px solid #fff; outline-offset: 2px; }
 
   .slider { position: relative; width: 299px; padding-top: 21px; }
@@ -514,14 +512,12 @@
     background: linear-gradient(to right, var(--accent) var(--p, 50%), var(--track) var(--p, 50%));
   }
   .slider input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 0; transition: transform .12s; }
-  .slider input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.15); }
   .slider input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 0; transition: transform .12s; }
-  .slider input[type="range"]:hover::-moz-range-thumb { transform: scale(1.15); }
 
   .dd { position: relative; }
   .dd > button { display: flex; align-items: center; gap: 13px; height: 47px; padding: 0 16px; background: var(--field); border-radius: 8px; font: 600 16px var(--font-ui); color: var(--text); white-space: nowrap; transition: background .15s, transform .15s; }
   .dd > button.big { font-size: 29px; padding: 0 16px 0 29px; height: 49px; gap: 16px; }
-  .dd > button:hover { background: #181818; transform: translateY(-1px); }
+  .dd > button:hover { background: #181818; }
   .dd > button :global(svg) { width: 13px; height: 13px; color: #909090; transition: transform .18s ease-out; }
   .dd > button[aria-expanded="true"] :global(svg) { transform: rotate(180deg); }
   .dd ul { position: absolute; right: 0; top: calc(100% + 4px); z-index: 3; min-width: 100%; list-style: none; padding: 5px; background: #181818; border: 1px solid #222; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6); animation: settings-menu-in .14s ease-out; }
@@ -540,11 +536,11 @@
   .path .field { display: flex; align-items: center; margin-top: 10px; height: 36px; background: var(--field); border-radius: 6px; }
   .path .field input { flex: 1; min-width: 0; height: 100%; padding: 0 13px; background: none; border: 0; outline: 0; font: 400 16px var(--font-ui); color: #999; }
   .path .field button { height: 100%; padding: 0 16px; font: 500 16px var(--font-ui); color: var(--text); border-radius: 0 6px 6px 0; transition: background .15s, transform .15s; }
-  .path .field button:hover { background: #1c1c1c; transform: translateY(-1px); }
+  .path .field button:hover { background: #1c1c1c; }
 
   .m-actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 13px; }
   .m-actions button { height: 39px; padding: 0 16px; background: var(--field); border-radius: 6px; font: 500 17px var(--font-ui); color: var(--text); transition: background .15s, transform .15s; }
-  .m-actions button:hover { background: #1c1c1c; transform: translateY(-1px); }
+  .m-actions button:hover { background: #1c1c1c; }
   .m-actions .danger { background: transparent; color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
   .m-actions .danger:hover { background: var(--danger-soft); }
   .no-match { padding: 31px 0; color: var(--text-mute); font: 500 18px var(--font-ui); }

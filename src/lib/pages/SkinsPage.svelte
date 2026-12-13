@@ -179,7 +179,7 @@
     font: 600 16px var(--font-ui); color: #a7a7a7; white-space: nowrap;
     transition: background .15s, transform .15s;
   }
-  .tagbtn:hover { background: #1a1a1a; transform: translateY(-1px); }
+  .tagbtn:hover { background: #1a1a1a; }
   .search {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
     background: var(--card); border-radius: var(--r-row); padding: 0 14px; height: 42px; color: var(--text-mute);
@@ -212,7 +212,6 @@
   .grid {
     flex: 1; min-height: 0; overflow-y: auto; padding-right: 14px;
     display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: 280px; gap: 22px 22px;
-    scrollbar-width: thin; scrollbar-color: #303030 transparent;
   }
   .empty { grid-column: 1 / -1; text-align: center; padding: 40px 0; color: var(--text-mute); font: 500 15px var(--font-ui); }
   .grid.loading { opacity: .55; pointer-events: none; transition: opacity .18s; }
@@ -225,7 +224,7 @@
     background: var(--card); border-radius: 8px 8px 0 0; overflow: hidden; width: 100%;
     transition: background .15s, box-shadow .15s, transform .18s ease-out;
   }
-  .skin:hover { background: #151515; transform: translateY(-2px); }
+  .skin:hover { background: #151515; }
   .skin[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
   .skin .name { background: var(--bar); font: 500 15px var(--font-ui); line-height: 27px; height: 27px; color: var(--text); padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .skin .rank { text-align: left; font: 400 11px var(--font-ui); color: var(--muted); padding: 3px 5px 0; }
@@ -252,7 +251,7 @@
     min-width: 164px; height: 44px; padding: 0 28px; border-radius: var(--r-row); background: var(--bar);
     font: 600 26px var(--font-ui); color: var(--text); transition: background .18s, color .15s, transform .15s;
   }
-  .select-btn:not(:disabled):hover { background: #222; transform: translateY(-1px); }
+  .select-btn:not(:disabled):hover { background: #222; }
   .select-btn:disabled { color: var(--faint); cursor: default; background: var(--card); }
   .select-btn.done { background: var(--accent); color: #fff; animation: pop-in .2s ease-out backwards; }
 </style>

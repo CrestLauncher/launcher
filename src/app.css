@@ -252,12 +252,10 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   background: #0b0b0b; border-radius: var(--r-btn); color: var(--text);
   transition: background .15s, transform .15s;
 }
-.tool:hover { background: #1a1a1a; transform: translateY(-1px); }
+.tool:hover { background: #1a1a1a; }
 .tool svg { width: 24px; height: 24px; }
 .tool.close { background: var(--danger-soft); color: var(--danger); }
 .tool.close:hover { background: rgba(203, 69, 64, .3); }
-/* Window controls don't lift on hover (minimize/maximize/close). */
-.tool.window-btn:hover, .tool.close:hover { transform: none; }
 
 /* Compact top bar at narrow widths so nav and account never collide
    (the 0.9x minimum zoom makes this active near the 1180px window min). */
@@ -330,7 +328,6 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .panel {
   flex: 1; min-height: 0; overflow: auto;
   background: var(--panel); border-radius: var(--r-panel); padding: 14px;
-  scrollbar-width: thin; scrollbar-color: #333 transparent;
 }
 
 /* News + changelog */
@@ -370,7 +367,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   background: var(--card); border-radius: var(--r-row); padding: 6px 8px;
   text-align: left; width: 100%; transition: background .15s, transform .15s;
 }
-.servers .server:hover { background: #1a1a1a; transform: translateY(-1px); }
+.servers .server:hover { background: #1a1a1a; }
 .servers .server .icon {
   width: 38px; height: 38px; border-radius: 6px; background: var(--text);
   display: grid; place-items: center; color: #8d8a85;
@@ -392,9 +389,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   background: var(--panel); border-radius: var(--r-panel);
   padding: 14px 12px; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.32;
   white-space: pre-wrap; word-break: break-word; color: var(--text);
-  scrollbar-width: thin; scrollbar-color: #333 transparent;
 }
-/* Custom scrollbars (WebKitGTK), per modpage.html: thin 8px,
+/* Custom scrollbars (WebKitGTK), per modpage.html: thin 10px,
    #303030 thumb on a transparent track for the areas whose
    scrollbar is meant to be visible (mods list, skins grid, server
    list, accounts drawer, panels, console, version detail).
@@ -402,7 +398,7 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .panel::-webkit-scrollbar, .console pre::-webkit-scrollbar,
 .mods::-webkit-scrollbar, .grid::-webkit-scrollbar,
 .scroll::-webkit-scrollbar, .d-list::-webkit-scrollbar,
-.d-info::-webkit-scrollbar { width: 8px; height: 8px; }
+.d-info::-webkit-scrollbar { -webkit-appearance: none; width: 10px; height: 10px; }
 .panel::-webkit-scrollbar-track, .console pre::-webkit-scrollbar-track,
 .mods::-webkit-scrollbar-track, .grid::-webkit-scrollbar-track,
 .scroll::-webkit-scrollbar-track, .d-list::-webkit-scrollbar-track,

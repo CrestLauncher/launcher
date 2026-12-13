@@ -336,7 +336,7 @@
     font: 600 16px var(--font-ui); color: #a7a7a7; white-space: nowrap;
     transition: background .15s, transform .15s;
   }
-  .select:hover { background: #1a1a1a; transform: translateY(-1px); }
+  .select:hover { background: #1a1a1a; }
   .select b { color: var(--text-soft); font-weight: 600; }
   .select :global(svg) { width: 14px; height: 14px; color: var(--text-soft); transition: transform .18s ease-out; }
   .select[aria-expanded="true"] :global(svg) { transform: rotate(180deg); }
@@ -355,7 +355,6 @@
   .mods {
     flex: 1; min-height: 0; overflow-y: auto; padding-right: 14px;
     display: flex; flex-direction: column; gap: 18px;
-    scrollbar-width: thin; scrollbar-color: #303030 transparent;
   }
   .empty { text-align: center; padding: 40px 0; color: var(--text-mute); font: 500 15px var(--font-ui); }
   .mods.loading { opacity: .55; pointer-events: none; transition: opacity .18s; }
@@ -371,7 +370,7 @@
     background: var(--card); border-radius: var(--r-row); padding: 10px 12px; flex: none;
     transition: background .15s, transform .18s ease-out;
   }
-  .mod:hover { background: #151515; transform: translateY(-1px); }
+  .mod:hover { background: #151515; }
   .mod .icon {
     width: 76px; height: 76px; border-radius: 6px; background: #d9d9d9;
     display: grid; place-items: center; color: #a3a3a3; overflow: hidden;
@@ -397,7 +396,7 @@
     background: var(--accent); color: #fff; font: 600 10px var(--font-ui);
     transition: filter .15s, transform .15s, background .15s;
   }
-  .mod .install:not(:disabled):hover { filter: brightness(1.1); transform: translateY(-1px); }
+  .mod .install:not(:disabled):hover { filter: brightness(1.1); }
   .mod .install:disabled { background: #444; color: #999; }
 
   .side { grid-area: side; display: flex; flex-direction: column; min-height: 0; }
