@@ -144,7 +144,7 @@ fn html_unescape(s: &str) -> String {
 /// `<article class="m-card …">` blocks with name/icon/banner/
 /// description/IP inside; gamemode tags aren't printed on cards, so
 /// they're matched from the name+description text (plus the selected
-/// browse tag, which is prepended when present).
+/// browse tag, which is always placed first).
 fn parse_listing_page(html: &str, selected_tag: Option<&str>) -> Vec<DirectoryEntry> {
     let article_re = regex::Regex::new(r#"<article class="m-card"#).unwrap();
     let name_re = regex::Regex::new(r#"class="m-srv-name"[^>]*>([^<]+)<"#).unwrap();
@@ -180,9 +180,8 @@ fn parse_listing_page(html: &str, selected_tag: Option<&str>) -> Vec<DirectoryEn
         let mut tags = gamemode_tags(&format!("{name} {desc}"));
         if let Some(sel) = selected_tag {
             let label = tag_label(sel);
-            if !tags.contains(&label) {
-                tags.insert(0, label);
-            }
+            tags.retain(|t| t != &label);
+            tags.insert(0, label);
         }
         tags.truncate(6);
         out.push(DirectoryEntry {
