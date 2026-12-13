@@ -394,6 +394,28 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   white-space: pre-wrap; word-break: break-word; color: var(--text);
   scrollbar-width: thin; scrollbar-color: #333 transparent;
 }
+/* Custom scrollbars (WebKitGTK), per modpage.html: thin 8px,
+   #303030 thumb on a transparent track for the areas whose
+   scrollbar is meant to be visible (mods list, skins grid, server
+   list, accounts drawer, panels, console, version detail).
+   Areas the mockup hides (scrollbar-width: none) are not listed. */
+.panel::-webkit-scrollbar, .console pre::-webkit-scrollbar,
+.mods::-webkit-scrollbar, .grid::-webkit-scrollbar,
+.scroll::-webkit-scrollbar, .d-list::-webkit-scrollbar,
+.d-info::-webkit-scrollbar { width: 8px; height: 8px; }
+.panel::-webkit-scrollbar-track, .console pre::-webkit-scrollbar-track,
+.mods::-webkit-scrollbar-track, .grid::-webkit-scrollbar-track,
+.scroll::-webkit-scrollbar-track, .d-list::-webkit-scrollbar-track,
+.d-info::-webkit-scrollbar-track { background: transparent; }
+.panel::-webkit-scrollbar-thumb, .console pre::-webkit-scrollbar-thumb,
+.mods::-webkit-scrollbar-thumb, .grid::-webkit-scrollbar-thumb,
+.scroll::-webkit-scrollbar-thumb, .d-list::-webkit-scrollbar-thumb,
+.d-info::-webkit-scrollbar-thumb { background: #303030; border-radius: 4px; }
+.panel::-webkit-scrollbar-thumb:hover, .console pre::-webkit-scrollbar-thumb:hover,
+.mods::-webkit-scrollbar-thumb:hover, .grid::-webkit-scrollbar-thumb:hover,
+.scroll::-webkit-scrollbar-thumb:hover, .d-list::-webkit-scrollbar-thumb:hover,
+.d-info::-webkit-scrollbar-thumb:hover { background: #3d3d3d; }
+
 /* Console line kinds */
 .ln { border-left: 3px solid transparent; padding-left: 6px; margin-left: -9px; }
 .ln.ok { border-left-color: var(--accent); }
