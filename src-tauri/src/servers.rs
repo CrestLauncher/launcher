@@ -146,7 +146,7 @@ fn html_unescape(s: &str) -> String {
 /// they're matched from the name+description text (plus the selected
 /// browse tag, which is prepended when present).
 fn parse_listing_page(html: &str, selected_tag: Option<&str>) -> Vec<DirectoryEntry> {
-    let article_re = regex::Regex::new(r"<article class=\"m-card").unwrap();
+    let article_re = regex::Regex::new(r#"<article class="m-card"#).unwrap();
     let name_re = regex::Regex::new(r#"class="m-srv-name"[^>]*>([^<]+)<"#).unwrap();
     let addr_re = regex::Regex::new(r#"class="m-ip-addr">([^<]+)<"#).unwrap();
     let copy_re = regex::Regex::new(r#"data-copy="([^"]+)""#).unwrap();
