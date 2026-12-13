@@ -256,6 +256,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .tool svg { width: 24px; height: 24px; }
 .tool.close { background: var(--danger-soft); color: var(--danger); }
 .tool.close:hover { background: rgba(203, 69, 64, .3); }
+/* Window controls don't lift on hover (minimize/maximize/close). */
+.tool.window-btn:hover, .tool.close:hover { transform: none; }
 
 /* Compact top bar at narrow widths so nav and account never collide
    (the 0.9x minimum zoom makes this active near the 1180px window min). */
