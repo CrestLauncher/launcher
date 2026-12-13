@@ -124,6 +124,22 @@
     onclose();
   }
 
+  // Full-body 3D preview of the account's applied skin (falls back to
+  // the stored texture, then the placeholder avatar).
+  function bodySrc(a) {
+    const id = (a.skinSourceUuid || (a.kind !== "Offline" && a.skinUrl ? a.uuid : null))?.replaceAll("-", "");
+    return id ? `https://visage.surgeplay.com/full/512/${id}` : a.skinUrl || "/assets/avatars/pixel.png";
+  }
+  function bodyFallback(e, a) {
+    const el = e.currentTarget;
+    if (!el.dataset.fb) {
+      el.dataset.fb = "1";
+      el.src = a.skinUrl && a.skinUrl !== el.src ? a.skinUrl : "/assets/avatars/pixel.png";
+    } else if (el.src !== "/assets/avatars/pixel.png") {
+      el.src = "/assets/avatars/pixel.png";
+    }
+  }
+
   // Escape closes the drawer (not keyboard navigation).
   onMount(() => {
     const off = (e) => e.key === "Escape" && close();
@@ -160,11 +176,7 @@
       {#each $accounts as a, i (a.id)}
         <article class="acct" style={`animation-delay:${Math.min(i * 45, 225)}ms`} data-id={a.id}>
           <div class="skin">
-            {#if a.skinUrl}
-              <img src={a.skinUrl} alt="" />
-            {:else}
-              <img src="/assets/avatars/pixel.png" alt="" />
-            {/if}
+            <img src={bodySrc(a)} alt={a.name} loading="lazy" onerror={(e) => bodyFallback(e, a)} />
           </div>
           <div class="info">
             <div class="nm" title={a.name}>{a.name}</div>

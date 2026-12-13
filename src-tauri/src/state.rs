@@ -140,6 +140,10 @@ pub struct Account {
     pub kind: String, // "Offline" | "Microsoft"
     #[serde(default)]
     pub skin_url: Option<String>,
+    /// UUID of the player whose skin is applied locally (drives the
+    /// face/body preview renders). None for uploaded custom skins.
+    #[serde(default)]
+    pub skin_source_uuid: Option<String>,
     pub created: String,
     pub used: String,
     #[serde(default)]

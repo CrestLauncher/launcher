@@ -2,6 +2,16 @@
 
 ## This revision
 
+- Skins browsing now uses the SkinMC catalog for Trending (popular),
+  New (latest), Random, and Tagged (tag picker; `tagged:<slug>`
+  pages) — Mojang has no catalog/tags API, so entries are parsed
+  from SkinMC's public pages and fall back to the curated
+  famous-players list via Mojang when unreachable. Username search
+  still goes straight to Mojang. Applying a skin shows everywhere:
+  the topbar chip renders the skin's face and the accounts drawer
+  renders the full 3D body (both via the applied skin's source UUID;
+  uploads fall back to the stored texture).
+
 - Mods page now runs on live Modrinth data: the sidebar's game
   versions (all releases, newest first), loaders, and category tags
   are fetched from Modrinth's `/tag/game_version`, `/tag/loader`, and

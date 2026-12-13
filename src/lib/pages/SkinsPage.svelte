@@ -3,10 +3,13 @@
   import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
-  import { toast } from "../stores.js";
+  import { toast, refreshAccounts } from "../stores.js";
 
   const TABS = ["Trending", "Tagged", "New", "Random"];
+  // SkinMC catalog tags (backend validates against the same list).
+  const TAGS = ["animal", "black", "black-hair", "blue", "boy", "cat", "cat-ears", "christmas", "cool", "creeper", "cute", "dog", "dream-smp", "duck", "food", "fox", "furry", "girl", "green", "hoodie", "king", "long-hair", "maid", "mask", "onesie", "penguin", "pink", "pokemon", "purple", "red", "scarf", "snowman", "steve", "suit", "sunglasses", "youtuber"];
   let tab = $state("Trending");
+  let tagSel = $state("cool");
   let q = $state("");
   let pageNum = $state(1);
   let skins = $state([]);
@@ -15,7 +18,7 @@
   // 3D full-body preview rendered from the player's UUID (Mojang gives
   // us only the flat texture; Visage renders it back into a model).
   // Falls back to the flat Mojang texture if the render service fails.
-  const renderUrl = (s) => `https://visage.surgeplay.com/full/512/${s.uuid}`;
+  const renderUrl = (s) => s.previewUrl || `https://visage.surgeplay.com/full/512/${s.uuid}`;
   function imgFallback(e, s) {
     const el = e.currentTarget;
     if (!el.dataset.fb) {
@@ -35,7 +38,7 @@
     chosen = null;
     selected = false;
     try {
-      skins = await api.searchSkins(tab.toLowerCase(), q);
+      skins = await api.searchSkins(tab === "Tagged" ? `tagged:${tagSel}` : tab.toLowerCase(), q);
     } catch (e) {
       toast(e?.message || String(e), "error");
     } finally {
@@ -60,6 +63,11 @@
     load();
   }
 
+  function pickTag(t) {
+    tagSel = t;
+    load();
+  }
+
   function pick(i) {
     chosen = i;
     selected = false;
@@ -73,6 +81,7 @@
     const s = skins[chosen];
     try {
       await api.applySkin(s.name);
+      await refreshAccounts(); // topbar chip + drawer pick up the new skin
       toast(`Skin applied: ${s.name}`, "ok");
       selected = true;
       selectBtnLabel = "Selected";
@@ -84,7 +93,7 @@
 
 <section class="browser" aria-label="Browse skins">
   <div class="toolbar">
-    <button class="tagbtn" title="Filter by tags (coming soon)">Filter by Tags...</button>
+    <button class="tagbtn" title="Browse skins by tag" aria-pressed={tab === "Tagged"} onclick={() => setTab("Tagged")}>Filter by Tags...</button>
     <label class="search">
       <Icon name="Search" />
       <input type="search" placeholder="Search by username..." autocomplete="off" bind:value={q} />
@@ -96,6 +105,14 @@
       <button aria-pressed={t === tab} onclick={() => setTab(t)}>{t}</button>
     {/each}
   </div>
+
+  {#if tab === "Tagged"}
+    <div class="tagrow" aria-label="Skin tags">
+      {#each TAGS as t (t)}
+        <button aria-pressed={t === tagSel} onclick={() => pickTag(t)}>{t}</button>
+      {/each}
+    </div>
+  {/if}
 
   <div class="pager">
     <button disabled={pageNum === 1} onclick={() => (pageNum = Math.max(1, pageNum - 1))} aria-label="Previous page">
@@ -129,7 +146,7 @@
         </div>
         <div class="foot">
           <span>{i + 1}<Icon name="Heart" /></span>
-          <span>{tab}<Icon name="Star" /></span>
+          <span>{s.meta || tab}<Icon name="Star" /></span>
         </div>
       </button>
     {/each}
@@ -176,6 +193,11 @@
     transition: background .15s, transform .15s;
   }
   .tagbtn:hover { background: #1a1a1a; }
+  .tagbtn[aria-pressed="true"] { color: var(--text); background: var(--row, #202020); }
+  .tagrow { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; padding: 0 30px 12px 30px; }
+  .tagrow button { padding: 4px 11px; border-radius: 999px; background: var(--card); font: 500 13px var(--font-ui); color: var(--text-mute); transition: background .15s, color .15s; }
+  .tagrow button:hover { background: #1a1a1a; color: var(--text); }
+  .tagrow button[aria-pressed="true"] { background: var(--accent); color: #fff; }
   .search {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
     background: var(--card); border-radius: var(--r-row); padding: 0 14px; height: 42px; color: var(--text-mute);

@@ -90,11 +90,16 @@
   // defaults otherwise.
   const chipName = $derived(activeAccount ? activeAccount.name : "Guest");
   const chipLong = $derived(!!activeAccount && activeAccount.name.length > 6);
-  const chipAvatar = $derived(
-    activeAccount?.skinUrl
-      ? activeAccount.skinUrl
-      : "/assets/avatars/guest.jpg"
-  );
+  // Face render of the applied skin (source UUID if a skin was applied
+  // in-app, else the Microsoft account's own UUID); falls back to the
+  // stored texture, then the guest avatar.
+  const chipAvatar = $derived.by(() => {
+    const a = activeAccount;
+    if (!a) return "/assets/avatars/guest.jpg";
+    const faceId = (a.skinSourceUuid || (a.kind !== "Offline" && a.skinUrl ? a.uuid : null))?.replaceAll("-", "");
+    if (faceId) return `https://visage.surgeplay.com/face/116/${faceId}`;
+    return a.skinUrl || "/assets/avatars/guest.jpg";
+  });
 
   async function openGithub() {
     // The mockups point at the corecommit fork.
@@ -239,7 +244,7 @@
         aria-label="Open accounts"
         onclick={() => (drawerOpen = true)}
       >
-        <img id="user-avatar" src={chipAvatar} alt="" />
+        <img id="user-avatar" src={chipAvatar} alt="" onerror={(e) => { if (!e.currentTarget.dataset.fb) { e.currentTarget.dataset.fb = "1"; e.currentTarget.src = "/assets/avatars/guest.jpg"; } }} />
         <div>
           <small>Signed in as</small>
           <strong id="user-name" class:long={chipLong} title={chipName}>{chipName}</strong>

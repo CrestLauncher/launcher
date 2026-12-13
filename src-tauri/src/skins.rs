@@ -15,8 +15,13 @@ pub const SESSION_SERVER: &str = "https://sessionserver.mojang.com";
 #[serde(rename_all = "camelCase")]
 pub struct SkinEntry {
     pub name: String,
+    /// Player UUID (Mojang entries) or SkinMC skin UUID (catalog entries).
     pub uuid: String,
     pub skin_url: Option<String>,
+    /// Ready-to-use 3D preview image URL for catalog entries.
+    pub preview_url: Option<String>,
+    /// Short catalog caption (e.g. "30 seconds ago") when known.
+    pub meta: Option<String>,
 }
 
 /// Trending skins: a curated list of well-known players (deterministic, no
@@ -26,6 +31,110 @@ const TRENDING: &[&str] = &[
     "CaptainSparklez", "Skyth", "MumboJumbo", "Grian", "Etho", "Xisuma",
     "Keralis", "Docm77", "Zedaph", "Tango", "impulseSV", "PearlescentMoon",
 ];
+
+/// SkinMC skin tags (from https://skinmc.net/skins filter bar). Used to
+/// validate `tagged:<slug>` modes coming from the UI.
+pub const SKINMC_TAGS: &[&str] = &[
+    "animal", "black", "black-hair", "blue", "boy", "cat", "cat-ears", "christmas", "cool",
+    "creeper", "cute", "dog", "dream-smp", "duck", "food", "fox", "furry", "girl", "green",
+    "hoodie", "king", "long-hair", "maid", "mask", "onesie", "penguin", "pink", "pokemon",
+    "purple", "red", "scarf", "snowman", "steve", "suit", "sunglasses", "youtuber",
+];
+
+/// Parse SkinMC catalog HTML (`/skins`, `/skins?sort=popular`,
+/// `/skins/tagged/<tag>`, `?page=N`) into entries: skin UUID, wearer
+/// name, and the public 3D render URL for that skin. Fragile by
+/// nature (their markup, not a documented API) — callers fall back to
+/// the curated Mojang list when this yields nothing.
+fn parse_skinmc_cards(html: &str) -> Vec<SkinEntry> {
+    let card_re =
+        regex::Regex::new(r#"href="https://skinmc\.net/skins/([0-9a-f-]{36})""#).unwrap();
+    let name_re = regex::Regex::new(r"(?s)account-info.*?>\s*([A-Za-z0-9_]{3,16})\s*<").unwrap();
+    let time_re = regex::Regex::new(
+        r"(\d+\s+(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s+ago)",
+    )
+    .unwrap();
+    let hits: Vec<(usize, String)> = card_re
+        .captures_iter(html)
+        .map(|c| (c.get(0).unwrap().start(), c[1].to_string()))
+        .collect();
+    let mut out: Vec<SkinEntry> = Vec::new();
+    for (i, (start, uuid)) in hits.iter().enumerate() {
+        if out.iter().any(|e| &e.uuid == uuid) {
+            continue;
+        }
+        let next = hits.get(i + 1).map(|h| h.0).unwrap_or(usize::MAX);
+        let end = (start + 3500).min(next).min(html.len());
+        let seg = &html[*start..end];
+        let name = name_re
+            .captures(seg)
+            .map(|c| c[1].to_string())
+            .unwrap_or_else(|| format!("skin {}", &uuid[..8]));
+        let meta = time_re.captures(seg).map(|c| c[1].to_string());
+        out.push(SkinEntry {
+            name,
+            uuid: uuid.clone(),
+            skin_url: None,
+            preview_url: Some(format!(
+                "https://skinmc.net/api/v1/renders/skins/{uuid}/full"
+            )),
+            meta,
+        });
+    }
+    out
+}
+
+async fn fetch_skinmc_catalog(url: &str) -> Result<Vec<SkinEntry>, String> {
+    let bytes = http::get_bytes(url).await?;
+    let html = String::from_utf8_lossy(&bytes);
+    let mut entries = parse_skinmc_cards(&html);
+    entries.truncate(18);
+    if entries.is_empty() {
+        Err(format!("No skins parsed from {url}"))
+    } else {
+        Ok(entries)
+    }
+}
+
+fn shuffle_entries(v: &mut Vec<SkinEntry>) {
+    let mut seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(1);
+    let mut i = v.len();
+    while i > 1 {
+        i -= 1;
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let j = (seed >> 33) as usize % (i + 1);
+        v.swap(i, j);
+    }
+}
+
+#[cfg(test)]
+mod skinmc_tests {
+    use super::*;
+
+    #[test]
+    fn parse_cards_extracts_uuid_name_meta_preview() {
+        let html = r#"<a href="https://skinmc.net/skins/4a622009-12b1-44b5-8356-fd718e02fcd2" class="card"><img src="https://skinmc.net/api/v1/renders/skins/4a622009-12b1-44b5-8356-fd718e02fcd2/full"></a><div class="account-info w-100"><span class="text-truncate">liemac</span><span>30 seconds ago</span><span>1 profile</span></div>"#;
+        let out = parse_skinmc_cards(html);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].uuid, "4a622009-12b1-44b5-8356-fd718e02fcd2");
+        assert_eq!(out[0].name, "liemac");
+        assert_eq!(out[0].meta.as_deref(), Some("30 seconds ago"));
+        assert_eq!(
+            out[0].preview_url.as_deref(),
+            Some("https://skinmc.net/api/v1/renders/skins/4a622009-12b1-44b5-8356-fd718e02fcd2/full")
+        );
+    }
+
+    #[test]
+    fn parse_cards_empty_on_garbage() {
+        assert!(parse_skinmc_cards("<html>no skins here</html>").is_empty());
+    }
+}
 
 /// Fetch profile (name -> uuid + skin url) via Mojang's session server.
 /// GET sessionserver.mojang.com/session/minecraft/profile/<uuid> needs a
@@ -106,7 +215,11 @@ mod b64_tests {
     }
 }
 
-/// The skins grid command: `mode` = trending | new | random | tagged.
+/// The skins grid command: `mode` = trending | new | random |
+/// `tagged:<slug>`. Mojang has no catalog/tags API, so browse modes
+/// are fetched from SkinMC's catalog and parsed; any failure falls
+/// back to the curated famous-players list resolved via Mojang.
+/// A non-empty `query` always does a direct Mojang username lookup.
 #[tauri::command]
 pub async fn search_skins(
     app: AppHandle,
@@ -122,11 +235,41 @@ pub async fn search_skins(
                 name: q.to_string(),
                 uuid,
                 skin_url: skin,
+                preview_url: None,
+                meta: None,
             }]);
         }
         return Ok(vec![]);
     }
-    // Rotate/reorder the curated list per mode.
+
+    let random_page = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() % 10 + 1)
+        .unwrap_or(1);
+    let catalog_url = match mode.as_str() {
+        "new" => "https://skinmc.net/skins".to_string(),
+        "random" => format!("https://skinmc.net/skins?page={random_page}"),
+        _ if mode.starts_with("tagged:") => {
+            let slug = mode["tagged:".len()..].trim().to_lowercase();
+            let slug = if SKINMC_TAGS.contains(&slug.as_str()) {
+                slug
+            } else {
+                "cool".to_string()
+            };
+            format!("https://skinmc.net/skins/tagged/{slug}")
+        }
+        _ => "https://skinmc.net/skins?sort=popular".to_string(), // trending
+    };
+    if let Ok(mut entries) = fetch_skinmc_catalog(&catalog_url).await {
+        if mode == "random" {
+            shuffle_entries(&mut entries);
+        }
+        if !entries.is_empty() {
+            return Ok(entries);
+        }
+    }
+
+    // Fallback: rotate/reorder the curated list per mode.
     let names: Vec<String> = match mode.as_str() {
         "new" => TRENDING.iter().rev().map(|s| s.to_string()).collect(),
         "random" => {
@@ -154,6 +297,8 @@ pub async fn search_skins(
                 name: n.clone(),
                 uuid,
                 skin_url: skin,
+                preview_url: None,
+                meta: None,
             }),
             Err(_) => continue,
         }
@@ -170,6 +315,8 @@ pub async fn profile_skin(app: AppHandle, username: String) -> Result<SkinEntry,
         name: username,
         uuid,
         skin_url: skin,
+        preview_url: None,
+        meta: None,
     })
 }
 
@@ -183,9 +330,9 @@ pub async fn apply_skin(app: AppHandle, username: String) -> Result<serde_json::
     let mut accounts = state.accounts.write().await;
     if let Some(sel) = accounts.iter_mut().max_by_key(|a| a.id) {
         sel.skin_url = skin.clone();
-        let _ = uuid;
+        sel.skin_source_uuid = Some(uuid.clone());
         state::save_accounts(&app, &accounts).await?;
-        return Ok(serde_json::json!({ "applied": username, "skin": skin }));
+        return Ok(serde_json::json!({ "applied": username, "skin": skin, "skinSourceUuid": uuid }));
     }
     Err("No account selected".into())
 }
@@ -209,6 +356,7 @@ pub async fn upload_skin(app: AppHandle, path: String) -> Result<serde_json::Val
         let file = dest.join(format!("{}.png", sel.name));
         tokio::fs::write(&file, &bytes).await.map_err(|e| e.to_string())?;
         sel.skin_url = Some(format!("file://{}", file.to_string_lossy()));
+        sel.skin_source_uuid = None;
         state::save_accounts(&app, &accounts).await?;
         return Ok(serde_json::json!({ "uploaded": file.to_string_lossy() }));
     }

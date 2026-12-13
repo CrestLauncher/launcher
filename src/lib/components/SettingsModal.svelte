@@ -516,7 +516,6 @@
 
   .dd { position: relative; }
   .dd > button { display: flex; align-items: center; gap: 13px; height: 47px; padding: 0 16px; background: var(--field); border-radius: 8px; font: 600 16px var(--font-ui); color: var(--text); white-space: nowrap; transition: background .15s, transform .15s; }
-  .dd > button.big { font-size: 29px; padding: 0 16px 0 29px; height: 49px; gap: 16px; }
   .dd > button:hover { background: #181818; }
   .dd > button :global(svg) { width: 13px; height: 13px; color: #909090; transition: transform .18s ease-out; }
   .dd > button[aria-expanded="true"] :global(svg) { transform: rotate(180deg); }
@@ -559,7 +558,6 @@
     .s-lbl { font-size: 22px; }
     .slider { width: 262px; }
     .txt { width: 262px; }
-    .dd > button.big { font-size: 25px; }
     .panel-body { gap: 16px; }
   }
   @media (max-width: 1400px) {
@@ -588,7 +586,6 @@
     .slider output { font-size: 12px; }
     .txt { width: 225px; height: 42px; font-size: 15px; }
     .dd > button { height: 42px; font-size: 15px; }
-    .dd > button.big { height: 44px; font-size: 22px; }
     .dd ul button { padding: 7px 11px; font-size: 15px; }
     .path .s-lbl { font-size: 19px; }
     .path .field { height: 33px; margin-top: 8px; }
