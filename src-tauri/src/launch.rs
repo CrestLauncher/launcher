@@ -561,7 +561,7 @@ fn interpolate(arg: &str, tokens: &std::collections::HashMap<String, String>) ->
     let mut keys: Vec<&String> = tokens.keys().collect();
     keys.sort_by_key(|k| std::cmp::Reverse(k.len()));
     for k in keys {
-        if let Some(v) = tokens.get(*k) {
+        if let Some(v) = tokens.get(k) {
             rendered = rendered.replace(&format!("${{{k}}}"), v);
         }
     }
