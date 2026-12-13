@@ -25,6 +25,7 @@
   let loadersOn = $state([]); // included
   let loadersOff = $state([]); // excluded
   let catsOn = $state([]);
+  let catsOff = $state([]);
   let envSel = $state("Client");
   let closed = $state({}); // group id -> bool
 
@@ -34,7 +35,9 @@
       mods = await api.searchMods(q, {
         gameVersion: gvSel,
         loaders: loadersOn,
+        excludeLoaders: loadersOff,
         categories: catsOn,
+        excludeCategories: catsOff,
         environment: envSel,
         sort,
         limit: viewCount,
@@ -54,11 +57,21 @@
     return () => clearTimeout(t);
   });
 
+  // Facet options are {value: slug, label} objects fetched from
+  // Modrinth tags; tolerate plain strings from older backends.
+  const opt = (x) => (typeof x === "string" ? { value: x, label: x } : x);
+  const loaderOpts = $derived((facets.loaders || []).map(opt));
+  const categoryOpts = $derived((facets.categories || []).map(opt));
+
   onMount(async () => {
     try {
       const f = await api.getFacets();
       facets = f;
-      if (f.gameVersions?.length) gvSel = f.gameVersions[0];
+      // Default the version filter to the instance the user selected on
+      // the Play page when Modrinth offers it, else the newest release.
+      if (f.gameVersions?.length) {
+        gvSel = f.gameVersions.includes($selectedVersion) ? $selectedVersion : f.gameVersions[0];
+      }
     } catch (e) {
       /* offline: keep empty groups */
     }
@@ -94,7 +107,6 @@
     }
     load();
   }
-  let catsOff = $state([]);
   function toggleCat(c, exclude = false) {
     if (exclude) {
       catsOn = catsOn.filter((x) => x !== c);
@@ -117,6 +129,11 @@
     load();
   }
 
+  // Clicking a tag on a result card filters by that category tag.
+  function filterByTag(t) {
+    toggleCat(t);
+  }
+
   // Install into the currently selected version's mods folder.
   let installing = $state({});
   async function install(m) {
@@ -127,7 +144,9 @@
     installing[m.id] = true;
     installing = installing;
     try {
-      await api.installMod(m.slug, $selectedVersion);
+      // Prefer a build for the loader(s) selected in the filters;
+      // otherwise any loader this mod ships for the selected version.
+      await api.installMod(m.slug, $selectedVersion, loadersOn.length ? loadersOn : m.loaders);
       toast(`Installed ${m.name} for ${$selectedVersion}`, "ok");
     } catch (e) {
       toast(e?.message || String(e), "error");
@@ -202,7 +221,7 @@
         <div>
           <div class="title">{m.name} <span>by {m.author}</span></div>
           <p class="desc">{m.description}</p>
-          <div class="tags">{#each m.tags as t (t)}<span>{t}</span>{/each}</div>
+          <div class="tags">{#each m.tags as t (t)}<button type="button" class="tag" title={`Filter by ${t}`} aria-pressed={catsOn.includes(t)} onclick={() => filterByTag(t)}>{t}</button>{/each}</div>
           <button class="install" onclick={() => install(m)} disabled={installing[m.id]} title="Install into {$selectedVersion}">
             {installing[m.id] ? "Installing…" : "Install"}
           </button>
@@ -239,15 +258,15 @@
     <section class="group" class:closed={closed.ld}>
       <button class="head" onclick={() => toggleGroup("ld")}>Loader <Icon name="ChevDown" /></button>
       <div class="items">
-        {#each facets.loaders || [] as l (l)}
+        {#each loaderOpts as l (l.value)}
           <div
             class="item"
-            class:on={loadersOn.includes(l)}
-            class:off={loadersOff.includes(l)} role="button" tabindex="0" aria-pressed={loadersOn.includes(l)} onclick={() => toggleLoader(l)} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleLoader(l); } }} >
-            <span>{l}</span>
+            class:on={loadersOn.includes(l.value)}
+            class:off={loadersOff.includes(l.value)} role="button" tabindex="0" aria-pressed={loadersOn.includes(l.value)} onclick={() => toggleLoader(l.value)} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleLoader(l.value); } }} >
+            <span>{l.label}</span>
             <span class="marks">
               <span class="inc"><Icon name="Check" /></span>
-              <span class="exc" title="Exclude" role="button" tabindex="0" aria-label={`Exclude ${l}`} onclick={(e) => { e.stopPropagation(); toggleLoader(l, true); }} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleLoader(l, true); } }}>
+              <span class="exc" title="Exclude" role="button" tabindex="0" aria-label={`Exclude ${l.label}`} onclick={(e) => { e.stopPropagation(); toggleLoader(l.value, true); }} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleLoader(l.value, true); } }}>
                 <Icon name="Ban" />
               </span>
             </span>
@@ -261,15 +280,15 @@
     <section class="group" class:closed={closed.cat}>
       <button class="head" onclick={() => toggleGroup("cat")}>Categories <Icon name="ChevDown" /></button>
       <div class="items">
-        {#each facets.categories || [] as c (c)}
+        {#each categoryOpts as c (c.value)}
           <div
             class="item"
-            class:on={catsOn.includes(c)}
-            class:off={catsOff.includes(c)} role="button" tabindex="0" aria-pressed={catsOn.includes(c)} onclick={() => toggleCat(c)} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleCat(c); } }} >
-            <span>{c}</span>
+            class:on={catsOn.includes(c.value)}
+            class:off={catsOff.includes(c.value)} role="button" tabindex="0" aria-pressed={catsOn.includes(c.value)} onclick={() => toggleCat(c.value)} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleCat(c.value); } }} >
+            <span>{c.label}</span>
             <span class="marks">
               <span class="inc"><Icon name="Check" /></span>
-              <span class="exc" title="Exclude" role="button" tabindex="0" aria-label={`Exclude ${c}`} onclick={(e) => { e.stopPropagation(); toggleCat(c, true); }} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleCat(c, true); } }}>
+              <span class="exc" title="Exclude" role="button" tabindex="0" aria-label={`Exclude ${c.label}`} onclick={(e) => { e.stopPropagation(); toggleCat(c.value, true); }} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleCat(c.value, true); } }}>
                 <Icon name="Ban" />
               </span>
             </span>
@@ -364,6 +383,9 @@
   .mod .title span { font-size: 14px; font-weight: 400; color: #a7a7a7; }
   .mod .desc { font-size: 10px; line-height: 1.5; color: var(--text); margin: 0 0 3px; }
   .mod .tags { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--tag); }
+  .mod .tags .tag { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; transition: color .15s; }
+  .mod .tags .tag:hover { color: var(--text); text-decoration: underline; }
+  .mod .tags .tag[aria-pressed="true"] { color: var(--accent); }
   .mod .meta { display: grid; gap: 4px; justify-items: end; padding-top: 4px; font-size: 13px; color: var(--text-soft); }
   .mod .meta div { display: flex; align-items: center; gap: 14px; }
   .mod .meta span { display: inline-flex; align-items: center; gap: 6px; }

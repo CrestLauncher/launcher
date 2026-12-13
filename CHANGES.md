@@ -2,6 +2,20 @@
 
 ## This revision
 
+- Mods page now runs on live Modrinth data: the sidebar's game
+  versions (all releases, newest first), loaders, and category tags
+  are fetched from Modrinth's `/tag/game_version`, `/tag/loader`, and
+  `/tag/category` endpoints (cached for an hour, with manifest /
+  baked-in fallbacks when offline). Fixed the filters returning
+  nothing — facet values are now the lowercase slugs Modrinth stores
+  (`categories:fabric`, not `Fabric`; Environment maps to
+  required/optional client/server-side facets). Loader/category
+  exclusions (the Ban marks) are honored via backend post-filtering,
+  result-card tags are clickable category filters, the version filter
+  defaults to your selected Play-page version, and Install prefers a
+  build for the filtered loader and refuses incompatible-game jars
+  instead of installing the wrong file.
+
 - Modrinth API key: optional PAT in Settings → Mods & Loaders
   (`modrinthApiKey`, or `MODRINTH_API_KEY` / `MODRINTH_TOKEN` env vars),
   sent as the raw `Authorization` header on api.modrinth.com search and

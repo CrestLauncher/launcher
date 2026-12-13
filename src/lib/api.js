@@ -31,7 +31,9 @@ export async function searchMods(q, opts = {}) {
     query: q ?? "",
     gameVersion: opts.gameVersion ?? null,
     loaders: opts.loaders ?? null,
+    excludeLoaders: opts.excludeLoaders ?? null,
     categories: opts.categories ?? null,
+    excludeCategories: opts.excludeCategories ?? null,
     environment: opts.environment ?? null,
     sort: opts.sort ?? null,
     offset: opts.offset ?? 0,
@@ -44,8 +46,8 @@ export async function getFacets() {
 export async function listInstalledMods(version) {
   return invoke("list_installed_mods", { version });
 }
-export async function installMod(project, version) {
-  return invoke("install_mod", { project, version });
+export async function installMod(project, version, loaders) {
+  return invoke("install_mod", { project, version, loaders: loaders ?? null });
 }
 export async function uninstallMod(version, file) {
   return invoke("uninstall_mod", { version, file });

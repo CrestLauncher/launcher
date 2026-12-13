@@ -15,6 +15,208 @@ use tauri::AppHandle;
 
 pub const MODRINTH: &str = "https://api.modrinth.com/v2";
 
+/// Loader slugs Modrinth reports in a project's `categories` (from
+/// GET /tag/loader, filtered to loaders supporting mods). Used to split
+/// result categories into display tags vs. loaders.
+const LOADER_SLUGS: &[&str] = &[
+    "babric", "bta-babric", "bukkit", "bungeecord", "datapack", "fabric", "folia", "forge",
+    "geyser", "java-agent", "legacy-fabric", "liteloader", "modloader", "neoforge",
+    "nilloader", "ornithe", "paper", "purpur", "quilt", "rift", "spigot", "sponge",
+    "velocity", "waterfall",
+];
+
+/// Mod category slugs (GET /tag/category, project_type=mod,
+/// header=categories) used only as the offline fallback when the live
+/// fetch fails.
+const FALLBACK_CATEGORY_SLUGS: &[&str] = &[
+    "adventure", "cursed", "decoration", "economy", "equipment", "food", "game-mechanics",
+    "library", "magic", "management", "minigame", "mobs", "optimization", "social", "storage",
+    "technology", "transportation", "utility", "worldgen",
+];
+
+/// Normalize a facet value to the lowercase slug Modrinth stores
+/// (`categories:Fabric` matches nothing; `categories:fabric` does).
+fn facet_slug(s: &str) -> String {
+    s.trim().to_lowercase()
+}
+
+/// Display label for a slug: "game-mechanics" → "Game Mechanics",
+/// with a few hand-tuned spellings.
+fn tag_label(slug: &str) -> String {
+    match slug {
+        "neoforge" => return "NeoForge".into(),
+        "bta-babric" => return "BTA Babric".into(),
+        _ => {}
+    }
+    slug.split('-')
+        .map(|w| {
+            let mut c = w.chars();
+            match c.next() {
+                Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn tag_option(slug: &str) -> serde_json::Value {
+    serde_json::json!({ "value": slug, "label": tag_label(slug) })
+}
+
+/// Environment filter → Modrinth side facets. "Client" means usable on
+/// the client (required or optional), likewise "Server". Unknown values
+/// fall back to the old either-side form (lowercased).
+fn environment_facets(e: &str) -> Vec<String> {
+    match facet_slug(e).as_str() {
+        "" => Vec::new(),
+        "client" => vec!["client_side:required".into(), "client_side:optional".into()],
+        "server" => vec!["server_side:required".into(), "server_side:optional".into()],
+        other if other.contains(':') => vec![other.to_string()],
+        other => vec![format!("client_side:{other}"), format!("server_side:{other}")],
+    }
+}
+
+fn hit_is_excluded(categories: &[String], excludes: &[String]) -> bool {
+    categories
+        .iter()
+        .any(|c| excludes.contains(&facet_slug(c)))
+}
+
+/// Parse GET /tag/game_version → release versions, newest first
+/// (the API already returns them in date order).
+fn parse_game_versions(v: &serde_json::Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Some(arr) = v.as_array() {
+        for g in arr {
+            if g["version_type"].as_str() == Some("release") {
+                if let Some(ver) = g["version"].as_str() {
+                    if !ver.is_empty() && !out.contains(&ver.to_string()) {
+                        out.push(ver.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Parse GET /tag/category → mod categories as {value,label} options.
+fn parse_categories(v: &serde_json::Value) -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    if let Some(arr) = v.as_array() {
+        for c in arr {
+            if c["project_type"].as_str() == Some("mod")
+                && c["header"].as_str() == Some("categories")
+            {
+                if let Some(name) = c["name"].as_str() {
+                    let slug = facet_slug(name);
+                    if !slug.is_empty()
+                        && !out.iter().any(|o: &serde_json::Value| o["value"] == slug)
+                    {
+                        out.push(tag_option(&slug));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Parse GET /tag/loader → loaders supporting mods, as {value,label}.
+fn parse_loaders(v: &serde_json::Value) -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    if let Some(arr) = v.as_array() {
+        for l in arr {
+            let supports_mod = l["supported_project_types"]
+                .as_array()
+                .map(|a| a.iter().any(|t| t.as_str() == Some("mod")))
+                .unwrap_or(false);
+            if supports_mod {
+                if let Some(name) = l["name"].as_str() {
+                    let slug = facet_slug(name);
+                    if !slug.is_empty()
+                        && !out.iter().any(|o: &serde_json::Value| o["value"] == slug)
+                    {
+                        out.push(tag_option(&slug));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod facet_tests {
+    use super::*;
+
+    #[test]
+    fn slug_and_label() {
+        assert_eq!(facet_slug("  Fabric "), "fabric");
+        assert_eq!(tag_label("game-mechanics"), "Game Mechanics");
+        assert_eq!(tag_label("neoforge"), "NeoForge");
+        assert_eq!(tag_label("adventure"), "Adventure");
+    }
+
+    #[test]
+    fn environment_mapping() {
+        assert_eq!(
+            environment_facets("Client"),
+            vec!["client_side:required", "client_side:optional"]
+        );
+        assert_eq!(
+            environment_facets("server"),
+            vec!["server_side:required", "server_side:optional"]
+        );
+        assert!(environment_facets("").is_empty());
+        assert_eq!(environment_facets("client_side:required"), vec!["client_side:required"]);
+    }
+
+    #[test]
+    fn parse_game_versions_releases_only() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"[{"version":"26.4","version_type":"release"},{"version":"26.4-rc-1","version_type":"snapshot"},{"version":"1.21.5","version_type":"release"},{"version":"1.21.5","version_type":"release"}]"#,
+        )
+        .unwrap();
+        assert_eq!(parse_game_versions(&v), vec!["26.4", "1.21.5"]);
+    }
+
+    #[test]
+    fn parse_categories_mod_only() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"[{"name":"Adventure","project_type":"mod","header":"categories"},{"name":"audio","project_type":"resourcepack","header":"features"},{"name":"magic","project_type":"mod","header":"categories"}]"#,
+        )
+        .unwrap();
+        let out = parse_categories(&v);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0]["value"], "adventure");
+        assert_eq!(out[0]["label"], "Adventure");
+        assert_eq!(out[1]["value"], "magic");
+    }
+
+    #[test]
+    fn parse_loaders_mod_only() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"[{"name":"fabric","supported_project_types":["mod","project"]},{"name":"canvas","supported_project_types":["shader","project"]},{"name":"NeoForge","supported_project_types":["mod"]}]"#,
+        )
+        .unwrap();
+        let out = parse_loaders(&v);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0]["value"], "fabric");
+        assert_eq!(out[1]["value"], "neoforge");
+        assert_eq!(out[1]["label"], "NeoForge");
+    }
+
+    #[test]
+    fn excluded_hits_detected() {
+        let cats = vec!["fabric".to_string(), "optimization".to_string()];
+        assert!(hit_is_excluded(&cats, &["fabric".to_string()]));
+        assert!(!hit_is_excluded(&cats, &["forge".to_string()]));
+        assert!(hit_is_excluded(&cats, &["Fabric".to_string()]));
+    }
+}
+
 /// Normalize a user-supplied Modrinth token: trim whitespace and drop a
 /// `Bearer ` prefix if pasted with one (Modrinth PATs travel raw in the
 /// Authorization header, e.g. `Authorization: mrp_…`).
@@ -177,37 +379,62 @@ pub async fn search_mods(
     query: String,
     game_version: Option<String>,
     loaders: Option<Vec<String>>,
+    exclude_loaders: Option<Vec<String>>,
     categories: Option<Vec<String>>,
+    exclude_categories: Option<Vec<String>>,
     environment: Option<String>,
     sort: Option<String>,
     offset: Option<u64>,
     limit: Option<u64>,
 ) -> Result<Vec<ModResult>, String> {
     // Build a Modrinth "facet" filter: [["versions:1.21.5"],["categories:fabric"],["project_type:mod"]]
+    // Facet values must be the lowercase slugs Modrinth stores —
+    // `categories:Fabric` matches nothing (verified live).
     let mut facets: Vec<Vec<String>> = Vec::new();
     if let Some(v) = game_version.as_deref() {
+        let v = v.trim();
         if !v.is_empty() {
             facets.push(vec![format!("versions:{v}")]);
         }
     }
-    if let Some(ls) = &loaders {
-        let group: Vec<String> = ls.iter().filter(|l| !l.is_empty()).map(|l| format!("categories:{l}")).collect();
-        if !group.is_empty() {
-            facets.push(group);
-        }
-    }
-    if let Some(cs) = &categories {
-        let group: Vec<String> = cs.iter().filter(|c| !c.is_empty()).map(|c| format!("categories:{c}")).collect();
-        if !group.is_empty() {
-            facets.push(group);
+    for group_src in [&loaders, &categories] {
+        if let Some(vals) = group_src {
+            let group: Vec<String> = vals
+                .iter()
+                .map(|l| facet_slug(l))
+                .filter(|l| !l.is_empty())
+                .map(|l| format!("categories:{l}"))
+                .collect();
+            if !group.is_empty() {
+                facets.push(group);
+            }
         }
     }
     if let Some(e) = environment.as_deref() {
-        if !e.is_empty() {
-            facets.push(vec![format!("client_side:{e}"), format!("server_side:{e}")]);
+        let ef = environment_facets(e);
+        if !ef.is_empty() {
+            facets.push(ef);
         }
     }
     facets.push(vec!["project_type:mod".into()]);
+
+    // Modrinth facets have no NOT form, so exclusions post-filter hits.
+    // With exclusions we page through search results (100 at a time,
+    // capped at 1000 raw hits) collecting matches until the requested
+    // count is filled — a single over-fetch can miss almost everything
+    // when the excluded loader dominates the top hits.
+    let requested = limit.unwrap_or(20).clamp(1, 100);
+    let mut excludes: Vec<String> = Vec::new();
+    for src in [&exclude_loaders, &exclude_categories] {
+        if let Some(vals) = src {
+            for v in vals {
+                let s = facet_slug(v);
+                if !s.is_empty() && !excludes.contains(&s) {
+                    excludes.push(s);
+                }
+            }
+        }
+    }
 
     let sort_param = match sort.as_deref() {
         Some("Downloads") => "downloads",
@@ -217,34 +444,68 @@ pub async fn search_mods(
         _ => "relevance",
     };
 
-    let mut url = format!(
-        "{MODRINTH}/search?query={}&limit={}&offset={}&index={}",
-        urlencoding::encode(&query),
-        limit.unwrap_or(20).clamp(1, 100),
-        offset.unwrap_or(0),
-        sort_param
-    );
-    if !facets.is_empty() {
-        let f = serde_json::to_string(&facets).map_err(|e| e.to_string())?;
-        url.push_str(&format!("&facets={}", urlencoding::encode(&f)));
-    }
+    let facets_q = if facets.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "&facets={}",
+            urlencoding::encode(&serde_json::to_string(&facets).map_err(|e| e.to_string())?)
+        )
+    };
+    let base_offset = offset.unwrap_or(0);
+    let search_url = |lim: u64, off: u64| {
+        format!(
+            "{MODRINTH}/search?query={}&limit={}&offset={}&index={}{}",
+            urlencoding::encode(&query),
+            lim,
+            off,
+            sort_param,
+            facets_q
+        )
+    };
 
-    let v = modrinth_get_json(&app, &url).await?;
-    let hits = v["hits"].as_array().cloned().unwrap_or_default();
+    let mut hits: Vec<serde_json::Value> = Vec::new();
+    if excludes.is_empty() {
+        let v = modrinth_get_json(&app, &search_url(requested, base_offset)).await?;
+        hits = v["hits"].as_array().cloned().unwrap_or_default();
+    } else {
+        let mut raw_fetched: u64 = 0;
+        loop {
+            let v = modrinth_get_json(&app, &search_url(100, base_offset + raw_fetched)).await?;
+            let total = v["total_hits"].as_u64().unwrap_or(0);
+            let page = v["hits"].as_array().cloned().unwrap_or_default();
+            if page.is_empty() {
+                break;
+            }
+            raw_fetched += page.len() as u64;
+            for h in page {
+                let cats: Vec<String> = h["categories"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default();
+                if !hit_is_excluded(&cats, &excludes) {
+                    hits.push(h);
+                }
+            }
+            if hits.len() as u64 >= requested
+                || raw_fetched >= 1000
+                || (total > 0 && base_offset + raw_fetched >= total)
+            {
+                break;
+            }
+        }
+    }
+    hits.truncate(requested as usize);
     let mut out = Vec::new();
     for h in hits {
         let cat: Vec<String> = h["categories"]
             .as_array()
             .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect())
             .unwrap_or_default();
-        // filter out loader names from categories for display tags
-        let loader_names = ["fabric", "forge", "neoforge", "quilt", "liteloader"];
-        let tags: Vec<String> = cat
-            .iter()
-            .filter(|c| !loader_names.contains(&c.as_str()))
-            .take(4)
-            .cloned()
-            .collect();
+        // Split categories into display tags vs. loaders (Modrinth
+        // reports loaders inside the same `categories` array).
+        let is_loader = |c: &String| LOADER_SLUGS.contains(&facet_slug(c).as_str());
+        let tags: Vec<String> = cat.iter().filter(|c| !is_loader(c)).cloned().collect();
         let versions: Vec<String> = h["versions"]
             .as_array()
             .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect())
@@ -260,21 +521,27 @@ pub async fn search_mods(
             updated: rel(h["date_modified"].as_str().unwrap_or_default()),
             icon_url: h["icon_url"].as_str().map(str::to_string),
             tags,
-            loaders: cat.iter().filter(|c| loader_names.contains(&c.as_str())).cloned().collect(),
+            loaders: cat.iter().filter(|c| is_loader(c)).cloned().collect(),
             versions,
         });
     }
     Ok(out)
 }
 
-/// The filter groups the UI sidebar shows, mirroring modpage.html:
-/// Game Version (single), Loader (multi), Categories, Environment (single).
-#[tauri::command]
-pub async fn get_facets(app: AppHandle) -> Result<serde_json::Value, String> {
+/// Facets cache: Modrinth's tag lists change rarely, so a successful
+/// fetch is reused for an hour (failed fetches aren't cached — the
+/// next Mods-page visit retries instead of sticking to fallbacks).
+static FACETS_CACHE: std::sync::OnceLock<
+    tokio::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
+> = std::sync::OnceLock::new();
+
+fn facets_cache() -> &'static tokio::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>> {
+    FACETS_CACHE.get_or_init(|| tokio::sync::Mutex::new(None))
+}
+
+async fn fallback_game_versions() -> Vec<String> {
     let state = crate::state::State::global();
     let manifest = state.manifest.read().await;
-    // The mockup list (26.1.2 … 1.21.9); when the manifest has these they
-    // are used as-is, newest first.
     let mut versions: Vec<String> = manifest
         .as_ref()
         .map(|m| {
@@ -286,22 +553,101 @@ pub async fn get_facets(app: AppHandle) -> Result<serde_json::Value, String> {
                 .collect()
         })
         .unwrap_or_default();
-    let reference = [
-        "26.1.2", "26.1.1", "26.1", "1.21.11", "1.21.10", "1.21.9",
-    ];
-    for r in reference {
-        if !versions.iter().any(|v| v == r) {
-            versions.insert(0, r.to_string());
+    if versions.is_empty() {
+        versions = ["26.4", "1.21.5", "1.21.4", "1.21.1", "1.20.4", "1.16.5"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+    }
+    versions
+}
+
+/// The filter groups the UI sidebar shows, mirroring modpage.html:
+/// Game Version (single), Loader (multi), Categories, Environment (single).
+/// Versions/tags/loaders are fetched live from Modrinth's tag endpoints
+/// (releases only for versions); each section falls back independently
+/// (Mojang manifest / baked-in lists) when Modrinth is unreachable.
+#[tauri::command]
+pub async fn get_facets(app: AppHandle) -> Result<serde_json::Value, String> {
+    {
+        let cache = facets_cache().lock().await;
+        if let Some((at, v)) = cache.as_ref() {
+            if at.elapsed() < std::time::Duration::from_secs(3600) {
+                return Ok(v.clone());
+            }
         }
     }
-    versions.truncate(6);
-    let _ = app;
-    Ok(serde_json::json!({
-        "gameVersions": versions,
-        "loaders": ["Fabric", "Forge", "NeoForge"],
-        "categories": ["Adventure", "Cursed", "Decoration", "Economy", "Equipment", "Food"],
+
+    let (gv_r, cat_r, ld_r) = tokio::join!(
+        modrinth_get_json(&app, &format!("{MODRINTH}/tag/game_version")),
+        modrinth_get_json(&app, &format!("{MODRINTH}/tag/category")),
+        modrinth_get_json(&app, &format!("{MODRINTH}/tag/loader")),
+    );
+
+    let mut fetched_all = true;
+
+    let game_versions: Vec<String> = match &gv_r {
+        Ok(v) => {
+            let parsed = parse_game_versions(v);
+            if parsed.is_empty() {
+                fetched_all = false;
+                fallback_game_versions().await
+            } else {
+                parsed
+            }
+        }
+        Err(e) => {
+            fetched_all = false;
+            events::log(&app, ConsoleLineKind::Warn, &format!("[Mods] Modrinth game versions fetch failed ({e}); using manifest fallback"));
+            fallback_game_versions().await
+        }
+    };
+
+    let categories: Vec<serde_json::Value> = match &cat_r {
+        Ok(v) => {
+            let parsed = parse_categories(v);
+            if parsed.is_empty() {
+                fetched_all = false;
+                FALLBACK_CATEGORY_SLUGS.iter().map(|s| tag_option(s)).collect()
+            } else {
+                parsed
+            }
+        }
+        Err(e) => {
+            fetched_all = false;
+            events::log(&app, ConsoleLineKind::Warn, &format!("[Mods] Modrinth categories fetch failed ({e}); using baked-in list"));
+            FALLBACK_CATEGORY_SLUGS.iter().map(|s| tag_option(s)).collect()
+        }
+    };
+
+    let loaders: Vec<serde_json::Value> = match &ld_r {
+        Ok(v) => {
+            let parsed = parse_loaders(v);
+            if parsed.is_empty() {
+                fetched_all = false;
+                ["fabric", "forge", "neoforge", "quilt"].iter().map(|s| tag_option(s)).collect()
+            } else {
+                parsed
+            }
+        }
+        Err(e) => {
+            fetched_all = false;
+            events::log(&app, ConsoleLineKind::Warn, &format!("[Mods] Modrinth loaders fetch failed ({e}); using baked-in list"));
+            ["fabric", "forge", "neoforge", "quilt"].iter().map(|s| tag_option(s)).collect()
+        }
+    };
+
+    let out = serde_json::json!({
+        "gameVersions": game_versions,
+        "loaders": loaders,
+        "categories": categories,
         "environments": ["Client", "Server"]
-    }))
+    });
+
+    if fetched_all {
+        *facets_cache().lock().await = Some((std::time::Instant::now(), out.clone()));
+    }
+    Ok(out)
 }
 
 /// Installed mods for a version (reads the mods dir).
@@ -329,17 +675,42 @@ pub async fn install_mod(
     app: AppHandle,
     project: String, // slug or id
     version: String, // game version, e.g. "1.21.5"
+    loaders: Option<Vec<String>>, // preferred loader slugs (UI filter / card loaders)
 ) -> Result<serde_json::Value, String> {
     // 1. find the right file (all versions of this project, then pick one
-    //    compatible with the requested game version)
+    //    compatible with the requested game version — preferring a build
+    //    for one of the requested loaders, never silently installing an
+    //    incompatible game's jar).
     let url = format!("{MODRINTH}/project/{}/version", urlencoding::encode(&project));
     let list = modrinth_get_json(&app, &url).await?;
     let arr = list.as_array().cloned().unwrap_or_default();
+    let wanted: Vec<String> = loaders
+        .unwrap_or_default()
+        .iter()
+        .map(|l| facet_slug(l))
+        .filter(|l| !l.is_empty())
+        .collect();
+    let for_game = |v: &serde_json::Value| {
+        v["game_versions"]
+            .as_array()
+            .map(|g| g.iter().any(|gv| gv.as_str() == Some(version.as_str())))
+            .unwrap_or(false)
+    };
     let pick = arr
         .iter()
-        .find(|v| v["game_versions"].as_array().map(|g| g.iter().any(|gv| gv.as_str() == Some(version.as_str()))).unwrap_or(false))
-        .or_else(|| arr.first())
-        .ok_or("No compatible version found")?;
+        .find(|v| {
+            for_game(v)
+                && (wanted.is_empty()
+                    || v["loaders"]
+                        .as_array()
+                        .map(|ls| {
+                            ls.iter()
+                                .any(|l| l.as_str().is_some_and(|s| wanted.contains(&facet_slug(s))))
+                        })
+                        .unwrap_or(false))
+        })
+        .or_else(|| arr.iter().find(|v| for_game(v)))
+        .ok_or_else(|| format!("No version of {project} for Minecraft {version}"))?;
     let file = pick["files"]
         .as_array()
         .and_then(|f| f.iter().find(|f| f["primary"].as_bool().unwrap_or(false)).or_else(|| f.first()))
