@@ -50,7 +50,8 @@
   });
 
   onMount(() => {
-    load();
+    // Initial load comes from the debounced search effect above
+    // (calling load() here too fetched/pinged everything twice).
     // Close the mode menu on outside click.
     const off1 = () => closeMenu();
     window.addEventListener("click", off1);
@@ -100,21 +101,32 @@
   const latency = (r) => (r.latencyMs ? `${r.latencyMs}ms` : "—");
   const players = (r) => r.players || "—";
 
-  // Join a server: remember it in recents (with live players/latency info),
-  // toast, and let the game connect from there.
-  async function join(r) {
+  // Clicking a server card copies its IP (paste it into Minecraft's
+  // multiplayer Add Server screen).
+  async function copyIp(r) {
     try {
-      await api.addRecentServer(
-        nameOf(r),
-        r.address,
-        r.players || "",
-        `${r.online ? "Online" : "Offline"}${r.latencyMs ? " • " + r.latencyMs + "ms" : ""}`
-      );
-      toast(`Joining ${r.address}… launch the game to connect.`, "ok");
-      recent.set(await api.recentServers());
-    } catch (e) {
-      toast(e?.message || String(e), "error");
+      await navigator.clipboard.writeText(r.address);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = r.address;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch {}
+      ta.remove();
     }
+    toast(`Copied IP: ${r.address}`, "ok");
+  }
+
+  // Server icon: SLP favicon first, listing-site logo as fallback.
+  const faviconOf = (r) => r.favicon || r.iconUrl || "";
+  function faviconErr(e, r) {
+    const el = e.currentTarget;
+    if (!el.dataset.fb && r.favicon && r.iconUrl) {
+      el.dataset.fb = "1";
+      el.src = r.iconUrl;
+      return;
+    }
+    el.remove(); // reveal the placeholder icon underneath
   }
 </script>
 
@@ -198,13 +210,14 @@
       {#if top.length}
         <div class="top">
           {#each top as r, i (r.address)}
-            <button class="server list-in" style={`animation-delay:${i * 45}ms`} onclick={() => join(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
+            <button class="server list-in" style={`animation-delay:${i * 45}ms`} onclick={() => copyIp(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{i === 0 ? "#1" : "#2"} Played Server</div>
-              <div class="banner">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</div>
+              <div class="banner"><Icon name="Image" />{#if faviconOf(r)}<img class="banner-img" src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</div>
               <div class="row">
-                <span class="logo">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</span>
+                <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
                 <span class="meta">
                   <span>{nameOf(r)}</span>
+                  <span class="ip">{r.address}</span>
                   <span>{descOf(r)}</span>
                 </span>
               </div>
@@ -215,13 +228,14 @@
       {#if rest.length}
         <div class="rest">
           {#each rest as r, i (r.address)}
-            <button class="server list-in" style={`animation-delay:${Math.min((i + 2) * 40, 280)}ms`} onclick={() => join(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
+            <button class="server list-in" style={`animation-delay:${Math.min((i + 2) * 40, 280)}ms`} onclick={() => copyIp(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{authLabel(r)}</div>
-              <div class="banner">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</div>
+              <div class="banner"><Icon name="Image" />{#if faviconOf(r)}<img class="banner-img" src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</div>
               <div class="row">
-                <span class="logo">{#if r.favicon}<img src={r.favicon} alt="" />{:else}<Icon name="Image" />{/if}</span>
+                <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
                 <span class="meta">
                   <span>{nameOf(r)}</span>
+                  <span class="ip">{r.address}</span>
                   <span>{descOf(r)}</span>
                 </span>
               </div>
@@ -294,15 +308,16 @@
   }
   .server:hover { background: var(--tile-hi); }
   .server .rank { font: 600 16px var(--font-ui); color: var(--text); line-height: 1.2; min-height: 19px; }
-  .server .banner { flex: 1; display: grid; place-items: center; color: var(--tile-icon); }
+  .server .banner { flex: 1; display: grid; place-items: center; color: var(--tile-icon); position: relative; }
   .server .banner :global(svg) { width: 76px; height: 76px; }
-  .server .banner img { image-rendering: pixelated; max-width: 100%; max-height: 100%; }
+  .server .banner img.banner-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; padding: 6px; }
   .rest .server { padding-top: 12px; }
   .rest .server .banner :global(svg) { width: 78px; height: 78px; }
   .server .row { display: flex; align-items: center; gap: 8px; }
-  .server .logo { width: 38px; height: 38px; border-radius: 7px; background: rgba(255,255,255,.14); color: #d0d0d0; display: grid; place-items: center; flex: none; overflow: hidden; }
+  .server .logo { position: relative; width: 38px; height: 38px; border-radius: 7px; background: rgba(255,255,255,.14); color: #d0d0d0; display: grid; place-items: center; flex: none; overflow: hidden; }
   .server .logo :global(svg) { width: 22px; height: 22px; }
-  .server .logo img { width: 100%; height: 100%; image-rendering: pixelated; }
+  .server .logo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+  .server .meta .ip { color: var(--text-mute); font-family: var(--font-mono); font-size: 11px; }
   .server .meta { min-width: 0; font: 400 12px/1.5 var(--font-ui); color: var(--text); text-align: left; }
   .server .meta span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .empty { padding: 40px 0; text-align: center; color: var(--text-mute); font: 500 15px var(--font-ui); }

@@ -2,6 +2,14 @@
 
 ## This revision
 
+- Server cards now show the server IP under the name and copy it on
+  click; the SLP response parser is fixed (it mis-skipped the JSON
+  string-length varint, so every ping failed and cards had no
+  favicon/MOTD/players), MOTDs flatten chat components properly,
+  listing-site logos back up missing favicons, and browse loads faster
+  (2.5 s ping timeout at 16-way concurrency, 60 s result cache, no
+  duplicate initial fetch).
+
 - Servers browse now pulls live listings from
   minecraft-serverlist.com (Java list for All/Premium with per-entry
   Cracked badges, the dedicated cracked list for Cracked mode),

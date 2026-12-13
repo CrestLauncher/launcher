@@ -24,6 +24,8 @@ pub struct PingResult {
     /// The SLP protocol itself never reveals a server's online-mode
     /// setting, so this only comes from the curated directory below.
     pub auth: String,
+    /// Listing-site logo URL, used when the server sends no favicon.
+    pub icon_url: Option<String>,
 }
 
 /// Built-in server directory: (name, address, auth) where auth is
@@ -76,6 +78,7 @@ pub async fn add_recent_server(
     );
     list.truncate(10);
     state::save_recent_servers(&app, &list).await?;
+    browse_cache().lock().await.clear();
     Ok(true)
 }
 
@@ -91,6 +94,7 @@ struct DirectoryEntry {
     name: String,
     address: String,
     auth: String, // "premium" | "cracked" | "" (unknown)
+    icon_url: Option<String>,
 }
 
 /// Parse a minecraft-serverlist.com listing page. Entries come from
@@ -150,7 +154,11 @@ fn parse_msl_page(html: &str, force_auth: Option<&str>) -> Vec<DirectoryEntry> {
             None if cracked_ids.contains(&id) => "cracked".to_string(),
             None => "premium".to_string(),
         };
-        out.push(DirectoryEntry { name, address: ip, auth });
+        let icon_url = g["image"]
+            .as_str()
+            .filter(|u| u.starts_with("http"))
+            .map(str::to_string);
+        out.push(DirectoryEntry { name, address: ip, auth, icon_url });
     }
     out
 }
@@ -187,6 +195,19 @@ async fn fetch_msl_list(url: &str, force_auth: Option<&str>) -> Result<Vec<Direc
     }
 }
 
+/// Browse-result cache (60 s): re-pinging 20+ servers on every
+/// mode/page revisit made the page feel broken-slow. Cleared when a
+/// recent server is added so the new entry shows up immediately.
+static BROWSE_CACHE: std::sync::OnceLock<
+    tokio::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, Vec<PingResult>)>>,
+> = std::sync::OnceLock::new();
+
+fn browse_cache(
+) -> &'static tokio::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, Vec<PingResult>)>>
+{
+    BROWSE_CACHE.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
 /// The browse page list: minecraft-serverlist.com's Java listings
 /// (cracked page for cracked mode, main list filtered by badge for
 /// premium/all), falling back to the curated DIRECTORY when the site
@@ -208,6 +229,15 @@ pub async fn browse_servers(
     };
     let page = page.unwrap_or(1).max(1);
     let q = query.trim().to_lowercase();
+    let cache_key = format!("{want}|{page}|{q}");
+    {
+        let cache = browse_cache().lock().await;
+        if let Some((at, results)) = cache.get(&cache_key) {
+            if at.elapsed() < std::time::Duration::from_secs(60) {
+                return Ok(results.clone());
+            }
+        }
+    }
     let matches_q = |name: &str, addr: &str| {
         q.is_empty() || name.to_lowercase().contains(&q) || addr.to_lowercase().contains(&q)
     };
@@ -233,6 +263,7 @@ pub async fn browse_servers(
                 name: n.to_string(),
                 address: a.to_string(),
                 auth: auth.to_string(),
+                icon_url: None,
             })
             .collect(),
     };
@@ -255,27 +286,24 @@ pub async fn browse_servers(
                     name: r.name.clone(),
                     address: r.address.clone(),
                     auth: String::new(),
+                    icon_url: None,
                 });
             }
         }
     }
-    let entries: Vec<(String, String, String)> = entries
-        .into_iter()
-        .map(|e| (e.name, e.address, e.auth))
-        .collect();
-
     use futures::StreamExt;
     let mut tasks = futures::stream::iter(entries)
-        .map(|(name, addr, auth)| async move {
-            let (host, port) = split_address(&addr);
-            let mut r = slp_ping(&addr)
+        .map(|e| async move {
+            let (host, port) = split_address(&e.address);
+            let mut r = slp_ping_timeout(&e.address, Duration::from_millis(2500))
                 .await
                 .unwrap_or_else(|_| offline_result(&host, port));
-            r.name = Some(name);
-            r.auth = auth;
+            r.name = Some(e.name);
+            r.auth = e.auth;
+            r.icon_url = e.icon_url;
             r
         })
-        .buffer_unordered(8);
+        .buffer_unordered(16);
     let mut out: Vec<PingResult> = Vec::new();
     while let Some(r) = tasks.next().await {
         out.push(r);
@@ -291,6 +319,10 @@ pub async fn browse_servers(
                     .cmp(&b.latency_ms.unwrap_or(u64::MAX))
             })
     });
+    browse_cache()
+        .lock()
+        .await
+        .insert(cache_key, (std::time::Instant::now(), out.clone()));
     Ok(out)
 }
 
@@ -306,9 +338,12 @@ fn players_online(r: &PingResult) -> i64 {
 /// Handshake: [packet id 0x00][protocol version][host][port][next state 1]
 /// then Status request, then read the JSON response.
 pub async fn slp_ping(address: &str) -> Result<PingResult, String> {
+    slp_ping_timeout(address, Duration::from_secs(6)).await
+}
+
+async fn slp_ping_timeout(address: &str, timeout: Duration) -> Result<PingResult, String> {
     let (host, port) = split_address(address);
     let started = std::time::Instant::now();
-    let timeout = Duration::from_secs(6);
 
     let fut = async {
         let mut stream = tokio::net::TcpStream::connect((host.as_str(), port))
@@ -370,13 +405,11 @@ pub async fn slp_ping(address: &str) -> Result<PingResult, String> {
                         p.get("max").and_then(|m| m.as_i64()).unwrap_or(0)
                     )
                 }),
-                motd: v["description"]
-                    .as_str()
-                    .map(str::to_string)
-                    .or_else(|| v["description"]["text"].as_str().map(str::to_string)),
+                motd: motd_text(&v["description"]),
                 favicon: v["favicon"].as_str().map(str::to_string),
                 name: None,
                 auth: String::new(),
+                icon_url: None,
             })
         }
         Ok(Err(_e)) => Ok(offline_result(&host, port)),
@@ -395,6 +428,7 @@ fn offline_result(host: &str, port: u16) -> PingResult {
         favicon: None,
         name: None,
         auth: String::new(),
+        icon_url: None,
     }
 }
 
@@ -422,18 +456,56 @@ pub fn split_address(a: &str) -> (String, u16) {
 }
 
 /// Try to parse a full SLP response from buffered bytes.
+/// Frame: [packet length][packet id][string length][JSON], where the
+/// packet length counts everything after itself. (Skipping the
+/// string-length varint matters: with it included, JSON parsing
+/// always failed and every server looked offline with no favicon.)
 fn try_parse_response(buf: &[u8]) -> Option<Value> {
-    let mut pos = 0usize;
-    let (len, id_off) = read_varint(buf, pos)?;
-    pos = id_off;
-    if buf.len() < pos + len as usize + 1 {
+    let (len, after_len) = read_varint(buf, 0)?;
+    if len < 0 || buf.len() < after_len + len as usize {
         return None; // need more bytes
     }
-    // packet id
-    let (_pid, p_off) = read_varint(buf, pos)?;
-    let json_len = len as usize - varint_len(_pid);
-    let json_bytes = buf.get(p_off..p_off + json_len)?;
+    let (_pid, after_pid) = read_varint(buf, after_len)?;
+    let (_slen, after_slen) = read_varint(buf, after_pid)?;
+    let json_bytes = buf.get(after_slen..after_len + len as usize)?;
     serde_json::from_slice(json_bytes).ok()
+}
+
+/// Flatten a status `description` (string, or chat-component object
+/// with text + extra[]) into plain MOTD text.
+fn motd_text(v: &Value) -> Option<String> {
+    fn collect(v: &Value, out: &mut String, depth: u32) {
+        if depth > 4 {
+            return;
+        }
+        match v {
+            Value::String(s) => out.push_str(s),
+            Value::Object(o) => {
+                if let Some(t) = o.get("text").and_then(Value::as_str) {
+                    out.push_str(t);
+                }
+                if let Some(extra) = o.get("extra").and_then(Value::as_array) {
+                    for e in extra {
+                        collect(e, out, depth + 1);
+                    }
+                }
+            }
+            Value::Array(a) => {
+                for e in a {
+                    collect(e, out, depth + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut s = String::new();
+    collect(v, &mut s, 0);
+    let t = s.trim();
+    if t.is_empty() {
+        None
+    } else {
+        Some(t.to_string())
+    }
 }
 
 fn read_varint(buf: &[u8], mut pos: usize) -> Option<(i32, usize)> {
@@ -516,6 +588,22 @@ mod tests {
         // Forced auth (cracked listing page) overrides badges.
         let forced = parse_msl_page(html, Some("cracked"));
         assert!(forced.iter().all(|e| e.auth == "cracked"));
+    }
+
+    #[test]
+    fn parse_response_skips_string_length_varint() {
+        // Regression: the JSON string-length varint must be skipped
+        // or parsing always fails (every server showed offline).
+        let json = r#"{"version":{"name":"1.21","protocol":767},"players":{"online":3,"max":20},"description":{"text":"hi"},"favicon":"data:image/png;base64,AAAA"}"#;
+        let mut body = vec![0u8]; // packet id
+        write_string(&mut body, json);
+        let mut packet = Vec::new();
+        write_varint(&mut packet, body.len() as i32);
+        packet.extend_from_slice(&body);
+        let v = try_parse_response(&packet).unwrap();
+        assert_eq!(v["players"]["online"], 3);
+        assert_eq!(v["favicon"].as_str().unwrap().len(), "data:image/png;base64,AAAA".len());
+        assert!(try_parse_response(&packet[..packet.len() - 5]).is_none());
     }
 
     #[test]
