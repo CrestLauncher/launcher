@@ -76,7 +76,7 @@ pub async fn add_offline(app: AppHandle, name: String) -> Result<AccountView, St
     let mut list = state.accounts.write().await;
     if !offline_allowed(&list, require_ms) {
         events::log(
-            app,
+            &app,
             ConsoleLineKind::Warn,
             &format!("[Crest Launcher] Offline account blocked (requireMsForOffline={require_ms})"),
         );
