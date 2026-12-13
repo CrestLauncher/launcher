@@ -206,6 +206,9 @@ jobs:
       - name: Normalize names and checksum
         working-directory: release
         run: |
+          # Artifacts keep their bundle subfolders (appimage/, deb/, nsis/, msi/); flatten them.
+          find . -mindepth 2 -type f -exec mv -t . {} +
+          find . -mindepth 1 -type d -empty -delete
           # Tauri names files after the product ("Crest Launcher_..."); GitHub would rewrite the spaces.
           for f in *\ *; do [[ -e "$f" ]] && mv "$f" "${f// /-}"; done
           sha256sum * > SHA256SUMS.txt
