@@ -64,12 +64,6 @@ fn apply_one(s: &mut Settings, k: &str, v: Value) {
         "jvmArgs" => {
             if let Some(x) = as_str() { s.jvm_args = x; }
         }
-        "installer" => {
-            if let Some(x) = as_str() { s.installer = x; }
-        }
-        "modrinthApiKey" => {
-            if let Some(x) = as_str() { s.modrinth_api_key = x.trim().to_string(); }
-        }
         "compat" => {
             if let Some(x) = as_b() { s.compat = x; }
         }
@@ -422,15 +416,13 @@ mod tests {
     #[test]
     fn patch_apply() {
         let mut s = Settings::default();
-        assert_eq!(s.modrinth_api_key, "");
         let patch: Value =
-            serde_json::from_str(r#"{"maxRam": 8, "jvmArgs": "-XX:+UseZGC", "resolution": "windowed", "requireMsForOffline": false, "modrinthApiKey": "  mrp_test123  "}"#).unwrap();
+            serde_json::from_str(r#"{"maxRam": 8, "jvmArgs": "-XX:+UseZGC", "resolution": "windowed", "requireMsForOffline": false}"#).unwrap();
         new_vals_guard(&mut s, patch);
         assert_eq!(s.max_ram, 8.0);
         assert_eq!(s.jvm_args, "-XX:+UseZGC");
         assert_eq!(s.resolution, "windowed");
         assert!(!s.require_ms_for_offline);
-        assert_eq!(s.modrinth_api_key, "mrp_test123");
     }
 
     #[test]

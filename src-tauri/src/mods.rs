@@ -1,11 +1,7 @@
-//! Modrinth mod browsing (search, facets, install/uninstall into a version's
-//! mods folder). CurseForge is a settings option but Modrinth is the default
-//! and implemented here; CurseForge needs an API key and is left as a stub.
-//!
-//! Modrinth needs no key for public search/downloads, but if the user
-//! saved a PAT (Settings → Mods & Loaders, or MODRINTH_API_KEY /
-//! MODRINTH_TOKEN env vars) it is sent as the Authorization header on
-//! api.modrinth.com requests only — never to CDN file URLs.
+//! Modrinth mod browsing (search, facets/tags, install/uninstall into a
+//! version's mods folder). Modrinth is the only mod provider, and its
+//! public endpoints need no API key — requests go anonymously to
+//! api.modrinth.com with our identifying User-Agent (see http.rs).
 
 use crate::events::{self, ConsoleLineKind};
 use crate::http;
@@ -240,88 +236,6 @@ mod facet_tests {
     }
 }
 
-/// Normalize a user-supplied Modrinth token: trim whitespace and drop a
-/// `Bearer ` prefix if pasted with one (Modrinth PATs travel raw in the
-/// Authorization header, e.g. `Authorization: mrp_…`).
-fn normalize_modrinth_token(raw: &str) -> String {
-    let t = raw.trim();
-    let t = if t.get(..7).is_some_and(|p| p.eq_ignore_ascii_case("bearer ")) {
-        t[7..].trim()
-    } else {
-        t
-    };
-    t.to_string()
-}
-
-/// Pick the effective token: the Settings value wins, then the
-/// MODRINTH_API_KEY / MODRINTH_TOKEN environment variables (handy for
-/// dev/CI launches). Empty means anonymous.
-fn pick_modrinth_key(setting: &str, env_key: Option<String>, env_token: Option<String>) -> String {
-    for cand in [Some(setting.to_string()), env_key, env_token] {
-        if let Some(k) = cand.map(|v| normalize_modrinth_token(&v)).filter(|v| !v.is_empty()) {
-            return k;
-        }
-    }
-    String::new()
-}
-
-async fn current_modrinth_key() -> String {
-    let setting = crate::state::State::global()
-        .settings
-        .read()
-        .await
-        .modrinth_api_key
-        .clone();
-    pick_modrinth_key(
-        &setting,
-        std::env::var("MODRINTH_API_KEY").ok(),
-        std::env::var("MODRINTH_TOKEN").ok(),
-    )
-}
-
-/// GET a Modrinth API URL, sending the configured PAT when present.
-/// The token goes ONLY to api.modrinth.com (never to CDN file URLs).
-/// If Modrinth rejects the token (401/403 — expired/revoked/typo), we
-/// log it and retry anonymously so a bad key can't break browsing.
-async fn modrinth_get_json(app: &AppHandle, url: &str) -> Result<serde_json::Value, String> {
-    let key = current_modrinth_key().await;
-    let auth = if key.is_empty() { None } else { Some(key.as_str()) };
-    match http::get_json_with_authorization(url, auth).await {
-        Ok(v) => Ok(v),
-        Err(e) if !key.is_empty() && (e.contains("HTTP 401") || e.contains("HTTP 403")) => {
-            events::log(
-                app,
-                ConsoleLineKind::Warn,
-                &format!("[Mods] Modrinth API key rejected ({e}) — retrying anonymously. Check Settings → Mods & Loaders."),
-            );
-            http::get_json(url).await
-        }
-        Err(e) => Err(e),
-    }
-}
-
-#[cfg(test)]
-mod token_tests {
-    use super::{normalize_modrinth_token, pick_modrinth_key};
-
-    #[test]
-    fn normalize_strips_bearer_and_space() {
-        assert_eq!(normalize_modrinth_token("  mrp_abc  "), "mrp_abc");
-        assert_eq!(normalize_modrinth_token("Bearer mrp_abc"), "mrp_abc");
-        assert_eq!(normalize_modrinth_token("bearer  mrp_abc "), "mrp_abc");
-        assert_eq!(normalize_modrinth_token(""), "");
-        assert_eq!(normalize_modrinth_token("   "), "");
-    }
-
-    #[test]
-    fn pick_prefers_setting_then_env() {
-        assert_eq!(pick_modrinth_key("mrp_set", Some("mrp_env".into()), None), "mrp_set");
-        assert_eq!(pick_modrinth_key("", Some("mrp_env".into()), Some("mrp_tok".into())), "mrp_env");
-        assert_eq!(pick_modrinth_key(" ", None, Some("Bearer mrp_tok".into())), "mrp_tok");
-        assert_eq!(pick_modrinth_key("", None, None), "");
-    }
-}
-
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct ModResult {
@@ -398,7 +312,6 @@ mod rel_tests {
 /// Search Modrinth. `query` is the text, filters mirror the mockup sidebar.
 #[tauri::command]
 pub async fn search_mods(
-    app: AppHandle,
     query: String,
     game_version: Option<String>,
     loaders: Option<Vec<String>>,
@@ -489,12 +402,12 @@ pub async fn search_mods(
 
     let mut hits: Vec<serde_json::Value> = Vec::new();
     if excludes.is_empty() {
-        let v = modrinth_get_json(&app, &search_url(requested, base_offset)).await?;
+        let v = http::get_json(&search_url(requested, base_offset)).await?;
         hits = v["hits"].as_array().cloned().unwrap_or_default();
     } else {
         let mut raw_fetched: u64 = 0;
         loop {
-            let v = modrinth_get_json(&app, &search_url(100, base_offset + raw_fetched)).await?;
+            let v = http::get_json(&search_url(100, base_offset + raw_fetched)).await?;
             let total = v["total_hits"].as_u64().unwrap_or(0);
             let page = v["hits"].as_array().cloned().unwrap_or_default();
             if page.is_empty() {
@@ -619,9 +532,9 @@ pub async fn get_facets(app: AppHandle) -> Result<serde_json::Value, String> {
     let cat_url = format!("{MODRINTH}/tag/category");
     let ld_url = format!("{MODRINTH}/tag/loader");
     let (gv_r, cat_r, ld_r) = tokio::join!(
-        modrinth_get_json(&app, &gv_url),
-        modrinth_get_json(&app, &cat_url),
-        modrinth_get_json(&app, &ld_url),
+        http::get_json(&gv_url),
+        http::get_json(&cat_url),
+        http::get_json(&ld_url),
     );
 
     let mut fetched_all = true;
@@ -722,7 +635,7 @@ pub async fn install_mod(
     //    for one of the requested loaders, never silently installing an
     //    incompatible game's jar).
     let url = format!("{MODRINTH}/project/{}/version", urlencoding::encode(&project));
-    let list = modrinth_get_json(&app, &url).await?;
+    let list = http::get_json(&url).await?;
     let arr = list.as_array().cloned().unwrap_or_default();
     let wanted: Vec<String> = loaders
         .unwrap_or_default()

@@ -9,7 +9,7 @@
   const TABS = [
     { id: "general", label: "General", icon: "General", title: "General Settings", q: "game resolution window size on launch fullscreen windowed maximum ram memory cap for the game process minimum allocated auto-update launcher download automatically check for game updates notify when a new minecraft version is out" },
     { id: "java", label: "Java & Runtime", icon: "Java", title: "Java & Runtime Settings", q: "java runtime select the jvm used to launch the game jvm arguments extra flags passed to the jvm" },
-    { id: "mods", label: "Mods & Loaders", icon: "Mods", title: "Mods & Loaders Settings", q: "mod installer select the to download mods from modrinth api key token pat personal access token authentication compatibility checking warn before launching if conflicts are detected check missing dependencies detect and offer to install required block launch on conflict prevent when a hard is found auto-update all mods automatically and apply on" },
+    { id: "mods", label: "Mods & Loaders", icon: "Mods", title: "Mods & Loaders Settings", q: "mods modrinth compatibility checking warn before launching if conflicts are detected check missing dependencies detect and offer to install required block launch on conflict prevent when a hard is found auto-update all mods automatically and apply on" },
     { id: "folders", label: "Folders", icon: "Folders", title: "Folders Settings", q: "crest game folder .crest root directory screenshots saves" },
     { id: "privacy", label: "Privacy", icon: "Privacy", title: "Privacy Settings", q: "enable analytics send anonymous crash reports discord rich presence show game activity in" },
     // Hidden until unlocked by Ctrl/Cmd+clicking the version 7 times.
@@ -54,7 +54,7 @@
   // list is used to pick the "Auto Detect (JAVA n)" default label.
   const JAVA_OPTIONS = ["Auto Detect (JAVA 21)", "Java 17", "Java 21", "Java 8"];
   let javaOptions = $state(JAVA_OPTIONS);
-  let javaMenu = $state(null); // which dd is open: 'java' | 'installer' | null
+  let javaMenu = $state(null); // whether the Java dropdown is open
 
   $effect(() => {
     if (open) {
@@ -314,33 +314,6 @@
           </div>
 
           <div class="panel-body" class:on={tab === "mods"} data-panel="mods">
-            <div class="s-row" data-q="mod installer select the mod installer to download mods from" hidden={!rowVisible("mod installer select the mod installer to download mods from")}>
-              <span>
-                <span class="s-lbl">Mod Installer</span>
-                <span class="s-sub">Select the Mod Installer to download mods from</span>
-              </span>
-              <div class="dd">
-                <button class="big" aria-haspopup="listbox" aria-expanded={javaMenu === "installer"} onclick={() => (javaMenu = javaMenu === "installer" ? null : "installer")}>
-                  <span>{s.installer}</span><Icon name="ChevDown" />
-                </button>
-                {#if javaMenu === "installer"}
-                  <ul>
-                    {#each ["Modrinth", "CurseForge"] as i (i)}
-                      <li><button type="button" aria-pressed={i === s.installer} onclick={() => { set({ installer: i }); javaMenu = null; }}>{i}</button></li>
-                    {/each}
-                  </ul>
-                {/if}
-              </div>
-            </div>
-
-            <div class="s-row" data-q="modrinth api key token pat personal access token authentication" hidden={!rowVisible("modrinth api key token pat personal access token authentication")}>
-              <span>
-                <span class="s-lbl">Modrinth API key</span>
-                <span class="s-sub">Optional PAT from <a href="https://modrinth.com/settings/account">Modrinth settings</a> — only sent to api.modrinth.com</span>
-              </span>
-              <input class="txt" type="password" placeholder="mrp_… (optional)" spellcheck="false" autocomplete="off" aria-label="Modrinth API key" value={s.modrinthApiKey ?? ""} onchange={(e) => set({ modrinthApiKey: e.target.value })} />
-            </div>
-
             {#each [
               { k: "compat", lbl: "Compatibility checking", sub: "Warn before launching if mod conflicts are detected", q: "compatibility checking warn before launching if mod conflicts are detected" },
               { k: "deps", lbl: "Check missing dependencies", sub: "Detect and offer to install required mod dependencies", q: "check missing dependencies detect and offer to install required mod dependencies" },

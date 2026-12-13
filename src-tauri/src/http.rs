@@ -48,23 +48,9 @@ fn decode_json_bytes(bytes: &[u8], content_encoding: Option<&str>, url: &str) ->
 /// GET a URL as JSON (retries transport/decode failures — CDNs
 /// occasionally truncate or gzip bodies on the way through).
 pub async fn get_json(url: &str) -> Result<Value, String> {
-    get_json_with_authorization(url, None).await
-}
-
-/// GET a URL as JSON with an optional raw `Authorization` header value
-/// (e.g. a Modrinth PAT, which Modrinth expects unprefixed). Only ever
-/// pass tokens to the API that issued them.
-pub async fn get_json_with_authorization(
-    url: &str,
-    authorization: Option<&str>,
-) -> Result<Value, String> {
     let mut last_err = String::new();
     for attempt in 0..3 {
-        let mut req = client().get(url);
-        if let Some(a) = authorization.map(str::trim).filter(|a| !a.is_empty()) {
-            req = req.header("Authorization", a);
-        }
-        match req.send().await {
+        match client().get(url).send().await {
             Ok(resp) => {
                 let status = resp.status();
                 if !status.is_success() {

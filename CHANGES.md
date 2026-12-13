@@ -16,13 +16,11 @@
   build for the filtered loader and refuses incompatible-game jars
   instead of installing the wrong file.
 
-- Modrinth API key: optional PAT in Settings → Mods & Loaders
-  (`modrinthApiKey`, or `MODRINTH_API_KEY` / `MODRINTH_TOKEN` env vars),
-  sent as the raw `Authorization` header on api.modrinth.com search and
-  project-version requests only (never to CDN downloads). Public
-  fetching works anonymously without one, and a token Modrinth rejects
-  (401/403) is logged and retried anonymously instead of breaking the
-  Mods page.
+- Removed the Modrinth API key setting and the Mod Installer provider
+  dropdown from Settings → Mods & Loaders: Modrinth is the only mod
+  provider, and its public endpoints need no key — the launcher
+  fetches anonymously from the api.modrinth.com endpoint URL (the
+  persisted `modrinthApiKey`/`installer` settings are dropped).
 
 - Settings folders fixed: the Folders tab now shows real resolved paths
   (`~/.crest/versions/<selected>/screenshots` etc.) instead of the
