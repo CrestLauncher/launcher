@@ -2,6 +2,10 @@
 
 ## This revision
 
+- File downloads retry transient mid-stream failures (CDN connection
+  resets showed up as "error decoding response body" on asset downloads),
+  use a longer per-download timeout, and assets download 8-at-a-time
+  instead of 16.
 - HTTP JSON fetching hardened: `get_json` now decompresses gzip bodies
   (CDNs such as Fabric's meta serve them, and our reqwest build has no
   gzip feature — surfacing as "error decoding response body"),

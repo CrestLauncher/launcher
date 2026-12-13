@@ -685,7 +685,7 @@ pub async fn install_version(
                 }
             }
         })
-        .buffer_unordered(16);
+        .buffer_unordered(8);
     use futures::StreamExt;
     while tasks.next().await.is_some() {
         done_assets += 1;

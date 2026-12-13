@@ -136,8 +136,30 @@ pub async fn post_form(url: &str, form: &[(&str, &str)]) -> Result<Value, String
 }
 
 /// Stream a file download to `dest`, calling `on_progress(done_bytes, total_bytes)`
-/// every ~64 KiB. Uses SHA-1 verification when `sha1` is Some.
+/// every ~256 KiB. Uses SHA-1 verification when `sha1` is Some. Retries
+/// transient failures (connection resets/truncated bodies mid-stream are
+/// common when many assets download in parallel from the Mojang CDN).
 pub async fn download_file(
+    url: &str,
+    dest: &std::path::Path,
+    sha1: Option<&str>,
+    size: Option<u64>,
+    on_progress: &(dyn Fn(u64, u64) + Send + Sync),
+) -> Result<(), String> {
+    let mut last_err = String::new();
+    for attempt in 0..4 {
+        match download_file_once(url, dest, sha1, size, on_progress).await {
+            Ok(()) => return Ok(()),
+            Err(e) => last_err = e,
+        }
+        if attempt < 3 {
+            tokio::time::sleep(Duration::from_millis(400 * (attempt as u64 + 1))).await;
+        }
+    }
+    Err(format!("Failed to download {url} after 4 attempts: {last_err}"))
+}
+
+async fn download_file_once(
     url: &str,
     dest: &std::path::Path,
     sha1: Option<&str>,
@@ -166,7 +188,14 @@ pub async fn download_file(
         }
     }
 
-    let resp = client().get(url).send().await.map_err(|e| e.to_string())?;
+    // Per-download timeout (the client-wide 30s is meant for API calls;
+    // large jars/assets on slow links need longer).
+    let resp = client()
+        .get(url)
+        .timeout(Duration::from_secs(180))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("HTTP {} for {url}", resp.status()));
     }
