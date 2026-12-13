@@ -1,22 +1,18 @@
 <script>
   import { scrollbar } from "../scrollbar.js";
-  import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
   import { recent, toast } from "../stores.js";
 
-  // ---------- mode menu ----------
-  const MODES = ["Cracked", "Premium", "All"];
-  let mode = $state("Cracked");
-  let menuOpen = $state(false);
+  // ---------- gamemode tag filter ----------
+  // Slugs double as /sort/<Tag>/ path segments on minecraft-server-list.com.
+  const TAGS = ["Survival", "SkyBlock", "LifeSteal", "Cobblemon", "Bedwars", "Anarchy", "Prison", "Factions", "RPG", "Pixelmon", "Vanilla", "Towny", "OneBlock", "PvP", "KitPvP", "PvE", "Creative", "Minigames", "Earth"];
+  const tagLabel = (t) => (t === "Bedwars" ? "BedWars" : t);
+  let tagSel = $state("All");
 
-  function closeMenu() {
-    menuOpen = false;
-  }
-  function pickMode(m) {
-    mode = m;
-    closeMenu();
-    load();
+  function pickTag(t) {
+    tagSel = t;
+    load(1);
   }
 
   // ---------- search + pager ----------
@@ -31,7 +27,7 @@
     pageNum = forPage;
     loading = true;
     try {
-      const list = await api.browseServers(mode, q, forPage);
+      const list = await api.browseServers(tagSel, q, forPage);
       results = list;
     } catch (e) {
       toast(e?.message || String(e), "error");
@@ -49,17 +45,8 @@
     return () => clearTimeout(t);
   });
 
-  onMount(() => {
-    // Initial load comes from the debounced search effect above
-    // (calling load() here too fetched/pinged everything twice).
-    // Close the mode menu on outside click.
-    const off1 = () => closeMenu();
-    window.addEventListener("click", off1);
-    return () => {
-      window.removeEventListener("click", off1);
-
-    };
-  });
+  // (Initial load comes from the debounced search effect above;
+  // calling load() on mount too fetched/pinged everything twice.)
 
   // Server-side paging: each load fetches one listing page. On
   // page 1 the first two entries are the "#1/#2 Played Server" cards.
@@ -128,26 +115,23 @@
     }
     el.remove(); // reveal the placeholder icon underneath
   }
+  // Card banner: listing banner first, then SLP favicon, then logo.
+  const bannerOf = (r) => r.bannerUrl || r.favicon || r.iconUrl || "";
+  function bannerErr(e, r) {
+    const el = e.currentTarget;
+    const stages = [r.bannerUrl, r.favicon, r.iconUrl].filter(Boolean);
+    const idx = Number(el.dataset.stage || 0);
+    if (idx + 1 < stages.length) {
+      el.dataset.stage = idx + 1;
+      el.src = stages[idx + 1];
+      return;
+    }
+    el.remove();
+  }
 </script>
 
 <section class="browser" aria-label="Browse servers">
   <div class="toolbar">
-    <button
-      class="mode"
-      aria-haspopup="true"
-      aria-expanded={menuOpen}
-      onclick={(e) => { e.stopPropagation(); menuOpen = !menuOpen; }}
-    >
-      <span>{mode}</span>
-      <Icon name="ChevDown" />
-    </button>
-    {#if menuOpen}
-      <div class="menu">
-        {#each MODES as m (m)}
-          <button aria-pressed={m === mode} onclick={() => pickMode(m)}>{m}</button>
-        {/each}
-      </div>
-    {/if}
     <label class="search">
       <Icon name="Search" />
       <input
@@ -160,6 +144,13 @@
     <button type="button" class="mode addbtn" aria-expanded={showAdd} onclick={() => (showAdd = !showAdd)}>
       <Icon name="Plus" /><span>Add Server</span>
     </button>
+  </div>
+
+  <div class="tagrow" aria-label="Gamemode tags">
+    <button aria-pressed={tagSel === "All"} onclick={() => pickTag("All")}>All</button>
+    {#each TAGS as t (t)}
+      <button aria-pressed={tagSel === t} onclick={() => pickTag(t)}>{tagLabel(t)}</button>
+    {/each}
   </div>
 
   {#if showAdd}
@@ -212,7 +203,7 @@
           {#each top as r, i (r.address)}
             <button class="server list-in" style={`animation-delay:${i * 45}ms`} onclick={() => copyIp(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{i === 0 ? "#1" : "#2"} Played Server</div>
-              <div class="banner"><Icon name="Image" />{#if faviconOf(r)}<img class="banner-img" src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</div>
+              <div class="banner"><Icon name="Image" />{#if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{/if}</div>
               {#if r.tags?.length}<div class="tags" title={r.tags.join(", ")}>{r.tags.join(" · ")}</div>{/if}
               <div class="row">
                 <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
@@ -231,7 +222,7 @@
           {#each rest as r, i (r.address)}
             <button class="server list-in" style={`animation-delay:${Math.min((i + 2) * 40, 280)}ms`} onclick={() => copyIp(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{authLabel(r)}</div>
-              <div class="banner"><Icon name="Image" />{#if faviconOf(r)}<img class="banner-img" src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</div>
+              <div class="banner"><Icon name="Image" />{#if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{/if}</div>
               {#if r.tags?.length}<div class="tags" title={r.tags.join(", ")}>{r.tags.join(" · ")}</div>{/if}
               <div class="row">
                 <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
@@ -265,14 +256,10 @@
   .mode:hover { background: #1a1a1a; }
   .mode :global(svg) { width: 14px; height: 14px; transition: transform .18s ease-out; }
   .mode[aria-expanded="true"] :global(svg) { transform: rotate(180deg); }
-  .menu {
-    position: absolute; z-index: 5; top: 48px; left: 44px; min-width: 150px; padding: 4px;
-    background: var(--card); border: 1px solid #202020; border-radius: var(--r-row); box-shadow: 0 10px 30px rgba(0,0,0,.6);
-    animation: menu-in .14s ease-out;
-  }
-  .menu button { display: block; width: 100%; text-align: left; padding: 7px 10px; border-radius: 5px; font: 500 15px var(--font-ui); color: #a7a7a7; }
-  .menu button:hover { background: #202020; color: var(--text); }
-  .menu button[aria-pressed="true"] { color: var(--text); }
+  .tagrow { display: flex; gap: 6px; overflow-x: auto; padding: 12px 40px 0 44px; scrollbar-width: none; }
+  .tagrow button { flex: none; padding: 5px 12px; border-radius: 999px; background: var(--card); font: 500 13px var(--font-ui); color: var(--text-mute); transition: background .15s, color .15s; }
+  .tagrow button:hover { background: #1a1a1a; color: var(--text); }
+  .tagrow button[aria-pressed="true"] { background: #2a2a2a; color: var(--text); }
   .search {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
     background: var(--card); border-radius: var(--r-row); padding: 0 14px; height: 42px; color: var(--text-mute);

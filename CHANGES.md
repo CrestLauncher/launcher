@@ -17,10 +17,11 @@
   duplicate initial fetch).
 
 - Servers browse now pulls live listings from
-  minecraft-serverlist.com (Java list for All/Premium with per-entry
-  Cracked badges, the dedicated cracked list for Cracked mode),
-  parsed from each page's JSON-LD ItemList and cached 10 minutes;
-  the curated built-in directory remains as the offline fallback.
+  minecraft-server-list.com (`/`, `/page/N/`, `/sort/<Tag>/…`),
+  replacing the Cracked/Premium dropdown with gamemode tag chips
+  (All, Survival, SkyBlock, Prison, Earth, …); cards use the
+  listing's banner/logo when a server sends no favicon, and the
+  curated built-in directory remains as the offline fallback.
   Paging is server-side (the Prev/Next buttons fetch the next
   listing page).
 
