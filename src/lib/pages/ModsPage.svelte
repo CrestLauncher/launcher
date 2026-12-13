@@ -416,7 +416,7 @@
     padding: 2px 6px 4px; font-size: 21px; font-weight: 600; line-height: 1.4;
   }
   .group > button.head :global(svg) { width: 16px; height: 16px; transition: transform .18s ease-out; }
-  .group > button.head:hover { transform: translateX(1px); }
+  .group > button.head:hover { color: var(--text); }
   .group.closed > button.head :global(svg) { transform: rotate(-90deg); }
   .items {
     display: flex; flex-direction: column; max-height: 130px; overflow-y: auto;
@@ -430,7 +430,7 @@
     font-size: 14px; font-weight: 500; color: var(--text-soft); cursor: pointer; user-select: none;
     transition: background .15s, color .15s, transform .12s;
   }
-  .item:hover { background: #1a1a1a; transform: translateX(1px); }
+  .item:hover { background: #1a1a1a; }
   .item.on { background: var(--row); color: var(--text); }
   .item .marks { display: flex; gap: 8px; align-items: center; }
   .item .marks :global(svg) { width: 14px; height: 14px; }
