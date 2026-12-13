@@ -232,14 +232,14 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 .top-right { display: flex; align-items: center; justify-content: flex-end; gap: 20px; min-width: 0; }
 .user {
   display: flex; align-items: center; gap: 8px;
-  padding: 6px 10px 6px 6px; background: #0b0b0b; border-radius: 10px;
+  padding: 6px 10px 6px 6px; background: #0b0b0b; border-radius: 8px;
   min-width: 0; text-align: left;
 }
 /* account.html: the chip opens the accounts drawer */
 .user { cursor: pointer; max-width: 190px; transition: background .15s; }
 .user:hover { background: #141414; }
 .user > div { min-width: 0; }
-.user img { width: 42px; height: 42px; border-radius: 6px; image-rendering: pixelated; flex: none; }
+.user img { width: 42px; height: 42px; border-radius: 4px; image-rendering: pixelated; flex: none; }
 .user small { display: block; font-size: 11px; color: var(--text-dim); line-height: 1; font-weight: 500; }
 .user strong {
   display: block; font-size: 21px; line-height: 1.05; font-weight: 700;
