@@ -91,42 +91,80 @@ pub(crate) fn rules_allow(rules: Option<&Value>) -> bool {
     allow
 }
 
-/// Pick the natives classifier for this OS/arch from a library's
-/// `downloads.classifiers` map (e.g. "natives-linux", "natives-windows").
-fn natives_classifier<'a>(classifiers: &'a serde_json::Map<String, Value>) -> Option<&'a Value> {
-    let os = std::env::consts::OS;
-    let arch = std::env::consts::ARCH;
-    let os_tokens: &[&str] = match os {
+/// Score a natives classifier key ("natives-linux", "natives-macos-arm64",
+/// "natives-windows-x86", ...) against this OS/arch. `None` = not for us;
+/// higher = better match (arch-specific beats generic for the same library).
+fn natives_match_score(key: &str) -> Option<i32> {
+    let k = key.to_lowercase();
+    if !k.contains("natives") {
+        return None;
+    }
+    let os_tokens: &[&str] = match std::env::consts::OS {
         "windows" => &["windows"],
         "macos" => &["macos", "osx"],
         _ => &["linux"],
     };
-    let mut best: Option<(i32, &Value)> = None;
-    for (key, value) in classifiers {
-        let k = key.to_lowercase();
-        if !k.contains("natives") || !os_tokens.iter().any(|t| k.contains(t)) {
-            continue;
-        }
-        let is_arm = k.contains("arm64") || k.contains("aarch64");
-        let is_x86 = k.contains("x86_64");
-        if is_arm && arch != "aarch64" && arch != "arm" {
-            continue;
-        }
-        if is_x86 && arch != "x86_64" {
-            continue;
-        }
-        let mut score = 1;
-        if (k.contains("arm64") && arch == "aarch64")
-            || (k.contains("aarch64") && arch == "aarch64")
-            || (k.contains("x86_64") && arch == "x86_64")
-        {
-            score += 2;
-        }
-        if best.as_ref().map_or(true, |(s, _)| score > *s) {
-            best = Some((score, value));
+    if !os_tokens.iter().any(|t| k.contains(t)) {
+        return None;
+    }
+    let arch = std::env::consts::ARCH;
+    let is_arm = k.contains("arm64") || k.contains("aarch64") || k.contains("aarch_64");
+    if is_arm && arch != "aarch64" && arch != "arm" {
+        return None;
+    }
+    if k.contains("x86_64") && arch != "x86_64" {
+        return None;
+    }
+    // "-x86" but not "x86_64" is the 32-bit Windows variant.
+    let is_x86_32 = k.contains("-x86") && !k.contains("x86_64");
+    if is_x86_32 && arch != "x86" {
+        return None;
+    }
+    let mut score = 1;
+    if is_arm && (arch == "aarch64" || arch == "arm") {
+        score += 2;
+    }
+    if k.contains("x86_64") && arch == "x86_64" {
+        score += 2;
+    }
+    if is_x86_32 && arch == "x86" {
+        score += 2;
+    }
+    Some(score)
+}
+
+struct NativesCandidate {
+    score: i32,
+    url: String,
+    sha1: Option<String>,
+    size: Option<u64>,
+    path: String,
+}
+
+fn consider_natives_candidate(
+    map: &mut std::collections::BTreeMap<String, NativesCandidate>,
+    group: String,
+    score: i32,
+    download: &Value,
+) {
+    let Some(path) = download["path"].as_str() else {
+        return;
+    };
+    if let Some(existing) = map.get(&group) {
+        if existing.score >= score {
+            return;
         }
     }
-    best.map(|(_, v)| v)
+    map.insert(
+        group,
+        NativesCandidate {
+            score,
+            url: download["url"].as_str().unwrap_or_default().to_string(),
+            sha1: download["sha1"].as_str().map(str::to_string),
+            size: download["size"].as_u64(),
+            path: path.to_string(),
+        },
+    );
 }
 
 /// Group manifest versions into families (the major cards in the picker).
@@ -327,10 +365,14 @@ fn dir_size_mb(dir: &std::path::Path) -> Option<f64> {
     Some(((bytes as f64 / 1048576.0) * 10.0).round() / 10.0)
 }
 
-/// Download each library's natives classifier jar for this OS/arch and
-/// extract it into the instance `natives/` folder (what
-/// `-Djava.library.path` points at). Skips extraction when native libs are
-/// already present. Returns the number of files extracted.
+/// Download each library's natives jar for this OS/arch and extract it
+/// into the instance `natives/` folder (what `-Djava.library.path` points
+/// at). Handles both Mojang formats: pre-1.21.5 `downloads.classifiers`
+/// entries, and 1.21.5+ separate library entries whose artifact *is* the
+/// natives jar (name classifier like `natives-linux`). Per library
+/// (group:artifact:version) only the best OS/arch match is extracted.
+/// Skips extraction when native libs are already present. Returns the
+/// number of files extracted.
 pub(crate) async fn ensure_natives(
     app: &AppHandle,
     version_id: &str,
@@ -341,28 +383,63 @@ pub(crate) async fn ensure_natives(
     if natives_dir_has_libs(&natives_dir) {
         return Ok(0);
     }
-    let mut extracted = 0usize;
+    let mut by_group: std::collections::BTreeMap<String, NativesCandidate> =
+        std::collections::BTreeMap::new();
     if let Some(libs) = detail["libraries"].as_array() {
         for lib in libs {
             if !rules_allow(lib.get("rules")) {
                 continue;
             }
-            let Some(classifiers) = lib["downloads"]["classifiers"].as_object() else {
-                continue;
-            };
-            let Some(classifier) = natives_classifier(classifiers) else {
-                continue;
-            };
-            let Some(path) = classifier["path"].as_str() else {
-                continue;
-            };
-            let url = classifier["url"].as_str().unwrap_or_default().to_string();
-            let sha = classifier["sha1"].as_str().map(str::to_string);
-            let size = classifier["size"].as_u64();
-            let dest = paths::library_path(app, path);
-            http::download_file(&url, &dest, sha.as_deref(), size, &|_d, _t| {}).await?;
-            extracted += extract_jar(&dest, &natives_dir).unwrap_or(0);
+            let base = lib["name"]
+                .as_str()
+                .map(|n| n.split(':').take(3).collect::<Vec<&str>>().join(":"))
+                .filter(|s| !s.is_empty());
+            // Old format: downloads.classifiers map.
+            if let Some(classifiers) = lib["downloads"]["classifiers"].as_object() {
+                for (key, value) in classifiers {
+                    if let Some(score) = natives_match_score(key) {
+                        consider_natives_candidate(
+                            &mut by_group,
+                            base.clone()
+                                .unwrap_or_else(|| value["path"].as_str().unwrap_or("").to_string()),
+                            score,
+                            value,
+                        );
+                    }
+                }
+            }
+            // New format (1.21.5+): the artifact itself is the natives jar.
+            let artifact = &lib["downloads"]["artifact"];
+            if let Some(path) = artifact["path"].as_str() {
+                let classifier = lib["name"]
+                    .as_str()
+                    .and_then(|n| n.split(':').nth(3))
+                    .filter(|c| c.starts_with("natives"))
+                    .map(str::to_string)
+                    .or_else(|| {
+                        path.split("-natives-")
+                            .nth(1)
+                            .map(|s| format!("natives-{}", s.trim_end_matches(".jar")))
+                    });
+                if let Some(key) = classifier {
+                    if let Some(score) = natives_match_score(&key) {
+                        consider_natives_candidate(
+                            &mut by_group,
+                            base.clone().unwrap_or_else(|| path.to_string()),
+                            score,
+                            artifact,
+                        );
+                    }
+                }
+            }
         }
+    }
+    let mut extracted = 0usize;
+    for cand in by_group.into_values() {
+        let dest = paths::library_path(app, &cand.path);
+        http::download_file(&cand.url, &dest, cand.sha1.as_deref(), cand.size, &|_d, _t| {})
+            .await?;
+        extracted += extract_jar(&dest, &natives_dir).unwrap_or(0);
     }
     Ok(extracted)
 }
@@ -735,6 +812,22 @@ mod tests {
         assert!(rules_allow(Some(
             &json!([{"action": "allow", "os": {"name": cur}}])
         )));
+    }
+
+    #[test]
+    fn natives_match_score_filters_os_and_arch() {
+        let is_linux = std::env::consts::OS == "linux";
+        if is_linux {
+            assert!(natives_match_score("natives-linux").is_some());
+            assert!(natives_match_score("natives-windows").is_none());
+            assert!(natives_match_score("natives-osx").is_none());
+            // Wrong-arch variants never match; the generic one always does.
+            assert!(natives_match_score("natives-linux-aarch_64").is_none() || std::env::consts::ARCH == "aarch64");
+        } else {
+            assert!(natives_match_score("natives-linux").is_none());
+        }
+        assert!(natives_match_score("sources").is_none());
+        assert!(natives_match_score("natives-windows-x86").is_none() || std::env::consts::ARCH == "x86");
     }
 
     #[test]

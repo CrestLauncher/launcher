@@ -390,7 +390,15 @@ pub(crate) async fn launch_game_inner(handle: AppHandle, version_id: String) -> 
     // Java), minus the classpath/library-path ones we add manually.
     if let Some(jvm_args) = detail["arguments"]["jvm"].as_array() {
         for a in resolve_version_args(jvm_args, &tokens) {
-            if a == "-cp" || a == "${classpath}" || a.starts_with("-Djava.library.path=") {
+            // resolve_version_args already interpolated ${classpath} into
+            // the real classpath string, so compare against both forms.
+            // Letting it through makes Java treat the classpath as the
+            // main class ("Could not find or load main class ...jar...").
+            if a == "-cp"
+                || a == "${classpath}"
+                || a.as_str() == classpath.as_str()
+                || a.starts_with("-Djava.library.path=")
+            {
                 continue;
             }
             jvm.push(a);
