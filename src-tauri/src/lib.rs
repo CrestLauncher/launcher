@@ -39,6 +39,19 @@ fn dev_mode_enabled() -> bool {
         )
 }
 
+/// Exit the smoke-test process without running atexit handlers.
+/// `std::process::exit` segfaulted inside WebKitGTK's atexit cleanup in CI
+/// (after printing PASS), turning a successful run into a failure.
+fn smoke_exit(code: i32) -> ! {
+    use std::io::Write;
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    extern "C" {
+        fn _exit(status: i32) -> !;
+    }
+    unsafe { _exit(code) }
+}
+
 /// CI smoke mode (`--launch-smoke-test`, see .github/workflows/launch-mc.yml):
 /// launch a version, verify the game process stays alive, then exit 0/1.
 fn launch_smoke_test_enabled() -> bool {
@@ -172,21 +185,21 @@ pub fn run() {
                                     Ok(true) => {}
                                     Ok(false) => {
                                         eprintln!("[smoke-test] FAIL: game exited early");
-                                        std::process::exit(1);
+                                        smoke_exit(1);
                                     }
                                     Err(_) => {
                                         eprintln!("[smoke-test] FAIL: timed out checking game process");
-                                        std::process::exit(1);
+                                        smoke_exit(1);
                                     }
                                 }
                             }
                             eprintln!("[smoke-test] PASS: {version} stayed running for 180s");
                             let _ = crate::launch::kill_game().await;
-                            std::process::exit(0);
+                            smoke_exit(0);
                         }
                         Err(e) => {
                             eprintln!("[smoke-test] FAIL: {e}");
-                            std::process::exit(1);
+                            smoke_exit(1);
                         }
                     }
                 });

@@ -41,8 +41,10 @@
     `--launch-smoke-test`, and fails unless the game stays alive. The
     running-check is async (the old `blocking_lock()` panicked inside the
     runtime and hung the smoke task), the exit watcher no longer holds
-    the child lock while sleeping, and the workflow has a hard step
-    timeout with logs uploaded on every run.
+    the child lock while sleeping, smoke exits via `_exit()` (plain
+    `process::exit` segfaulted in WebKitGTK atexit cleanup after PASS),
+    and the workflow has a hard step timeout with logs uploaded on
+    every run.
 - Performance pass for opening UI (pages, picker, settings, drawer):
   the stutter/black flashes came from full-screen `backdrop-filter` blur,
   animating `filter: blur()` on carousel cards, the layout-animating hero
