@@ -2,6 +2,14 @@
 
 ## This revision
 
+- Skins page: real pagination (Page 1/2/… now reloads the next
+  SkinMC catalog page), faster loads (gzip-decoded catalog fetch,
+  10-minute catalog cache, and parallel Mojang lookups in the
+  fallback), a mouse-draggable 3D preview in the sidebar
+  (skinview3d, lazily loaded, static render as fallback), and no
+  orange selected-card/tab borders. Mods page view sizes are now
+  5/10/20/50/100.
+
 - Skins browsing now uses the SkinMC catalog for Trending (popular),
   New (latest), Random, and Tagged (tag picker; `tagged:<slug>`
   pages) — Mojang has no catalog/tags API, so entries are parsed

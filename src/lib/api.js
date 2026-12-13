@@ -53,8 +53,8 @@ export async function uninstallMod(version, file) {
   return invoke("uninstall_mod", { version, file });
 }
 
-export async function searchSkins(mode, query) {
-  return invoke("search_skins", { mode, query });
+export async function searchSkins(mode, query, page) {
+  return invoke("search_skins", { mode, query, page: page ?? 1 });
 }
 export async function profileSkin(username) {
   return invoke("profile_skin", { username });

@@ -74,7 +74,11 @@ fn parse_skinmc_cards(html: &str) -> Vec<SkinEntry> {
         out.push(SkinEntry {
             name,
             uuid: uuid.clone(),
-            skin_url: None,
+            // Raw skin file (SkinMC's documented download endpoint) —
+            // used as the texture source for the 3D preview viewer.
+            skin_url: Some(format!(
+                "https://skinmc.net/api/v1/renders/skins/{uuid}/skin"
+            )),
             preview_url: Some(format!(
                 "https://skinmc.net/api/v1/renders/skins/{uuid}/full"
             )),
@@ -84,14 +88,39 @@ fn parse_skinmc_cards(html: &str) -> Vec<SkinEntry> {
     out
 }
 
+/// Catalog cache (URL -> entries, 10 min): SkinMC pages are ~750 KB
+/// and slow to fetch; tab/page revisits should be instant.
+static CATALOG_CACHE: std::sync::OnceLock<
+    tokio::sync::Mutex<
+        std::collections::HashMap<String, (std::time::Instant, Vec<SkinEntry>)>,
+    >,
+> = std::sync::OnceLock::new();
+
+fn catalog_cache()
+-> &'static tokio::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, Vec<SkinEntry>)>>
+{
+    CATALOG_CACHE.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
 async fn fetch_skinmc_catalog(url: &str) -> Result<Vec<SkinEntry>, String> {
-    let bytes = http::get_bytes(url).await?;
-    let html = String::from_utf8_lossy(&bytes);
+    {
+        let cache = catalog_cache().lock().await;
+        if let Some((at, entries)) = cache.get(url) {
+            if at.elapsed() < std::time::Duration::from_secs(600) {
+                return Ok(entries.clone());
+            }
+        }
+    }
+    let html = http::get_text(url).await?;
     let mut entries = parse_skinmc_cards(&html);
     entries.truncate(18);
     if entries.is_empty() {
         Err(format!("No skins parsed from {url}"))
     } else {
+        catalog_cache()
+            .lock()
+            .await
+            .insert(url.to_string(), (std::time::Instant::now(), entries.clone()));
         Ok(entries)
     }
 }
@@ -225,6 +254,7 @@ pub async fn search_skins(
     app: AppHandle,
     mode: String,
     query: String,
+    page: Option<u64>,
 ) -> Result<Vec<SkinEntry>, String> {
     let _ = app;
     let q = query.trim();
@@ -246,8 +276,9 @@ pub async fn search_skins(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.subsec_nanos() % 10 + 1)
         .unwrap_or(1);
+    let page = page.unwrap_or(1).max(1);
     let catalog_url = match mode.as_str() {
-        "new" => "https://skinmc.net/skins".to_string(),
+        "new" => format!("https://skinmc.net/skins?page={page}"),
         "random" => format!("https://skinmc.net/skins?page={random_page}"),
         _ if mode.starts_with("tagged:") => {
             let slug = mode["tagged:".len()..].trim().to_lowercase();
@@ -256,9 +287,9 @@ pub async fn search_skins(
             } else {
                 "cool".to_string()
             };
-            format!("https://skinmc.net/skins/tagged/{slug}")
+            format!("https://skinmc.net/skins/tagged/{slug}?page={page}")
         }
-        _ => "https://skinmc.net/skins?sort=popular".to_string(), // trending
+        _ => format!("https://skinmc.net/skins?sort=popular&page={page}"), // trending
     };
     if let Ok(mut entries) = fetch_skinmc_catalog(&catalog_url).await {
         if mode == "random" {
@@ -270,7 +301,7 @@ pub async fn search_skins(
     }
 
     // Fallback: rotate/reorder the curated list per mode.
-    let names: Vec<String> = match mode.as_str() {
+    let mut names: Vec<String> = match mode.as_str() {
         "new" => TRENDING.iter().rev().map(|s| s.to_string()).collect(),
         "random" => {
             let mut v: Vec<String> = TRENDING.iter().map(|s| s.to_string()).collect();
@@ -290,19 +321,27 @@ pub async fn search_skins(
         }
         _ => TRENDING.iter().map(|s| s.to_string()).collect(), // trending (also "tagged")
     };
-    let mut out = Vec::new();
-    for n in names.iter().take(18) {
-        match lookup_profile(n).await {
-            Ok((uuid, skin)) => out.push(SkinEntry {
+    // Later pages rotate the fallback list so page 2+ differs.
+    if page > 1 && !names.is_empty() {
+        let shift = ((page - 1) * 6) as usize % names.len();
+        names.rotate_left(shift);
+    }
+    // Resolve profiles in parallel (was 18 sequential Mojang lookups —
+    // the main source of fallback-mode slowness).
+    let results = futures::future::join_all(names.iter().take(18).map(|n| lookup_profile(n))).await;
+    let out = results
+        .into_iter()
+        .zip(names.iter())
+        .filter_map(|(r, n)| {
+            r.ok().map(|(uuid, skin)| SkinEntry {
                 name: n.clone(),
                 uuid,
                 skin_url: skin,
                 preview_url: None,
                 meta: None,
-            }),
-            Err(_) => continue,
-        }
-    }
+            })
+        })
+        .collect();
     Ok(out)
 }
 

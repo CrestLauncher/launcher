@@ -6,7 +6,7 @@
   import { toast, selectedVersion } from "../stores.js";
 
   const SORTS = ["Relevance", "Downloads", "Follows", "Recently updated", "Newest"];
-  const VIEWS = [10, 20, 40];
+  const VIEWS = [5, 10, 20, 50, 100];
 
   let q = $state("");
   let sort = $state("Relevance");

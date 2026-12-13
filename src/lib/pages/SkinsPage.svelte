@@ -1,6 +1,6 @@
 <script>
   import { scrollbar } from "../scrollbar.js";
-  import { onMount } from "svelte";
+  import { onMount, onDestroy } from "svelte";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
   import { toast, refreshAccounts } from "../stores.js";
@@ -33,12 +33,52 @@
   let chosen = $state(null); // index into skins
   let selected = $state(false);
 
-  async function load() {
+  // Draggable 3D preview (skinview3d, lazily imported so three.js only
+  // loads when someone actually opens the preview). Falls back to the
+  // static render <img> underneath if WebGL/texture loading fails.
+  let stageWrap = $state(null);
+  let show3d = $state(false);
+  let viewer3d = null;
+  $effect(() => {
+    const entry = chosen != null ? skins[chosen] : null;
+    const tex = entry?.skinUrl;
+    show3d = false;
+    if (!entry || !tex || !stageWrap) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { SkinViewer } = await import("skinview3d");
+        if (cancelled || !stageWrap) return;
+        if (!viewer3d) {
+          const canvas = document.createElement("canvas");
+          stageWrap.prepend(canvas);
+          viewer3d = new SkinViewer({ canvas, width: 260, height: 360, preserveDrawingBuffer: true });
+          viewer3d.controls.enablePan = false;
+          viewer3d.playerWrapper.rotation.y = -0.45; // angled like the mockup shot
+        }
+        await viewer3d.loadSkin(tex);
+        if (cancelled) return;
+        show3d = true;
+      } catch {
+        show3d = false; // static render below stays visible
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  });
+  onDestroy(() => {
+    viewer3d?.dispose();
+    viewer3d = null;
+  });
+
+  async function load(forPage = 1) {
+    pageNum = forPage;
     loading = true;
     chosen = null;
     selected = false;
     try {
-      skins = await api.searchSkins(tab === "Tagged" ? `tagged:${tagSel}` : tab.toLowerCase(), q);
+      skins = await api.searchSkins(tab === "Tagged" ? `tagged:${tagSel}` : tab.toLowerCase(), q, forPage);
     } catch (e) {
       toast(e?.message || String(e), "error");
     } finally {
@@ -115,11 +155,11 @@
   {/if}
 
   <div class="pager">
-    <button disabled={pageNum === 1} onclick={() => (pageNum = Math.max(1, pageNum - 1))} aria-label="Previous page">
+    <button disabled={pageNum === 1 || loading} onclick={() => load(Math.max(1, pageNum - 1))} aria-label="Previous page">
       <Icon name="Previouspage" />
     </button>
     <span>Page {pageNum}</span>
-    <button onclick={() => (pageNum += 1)} aria-label="Next page">
+    <button disabled={loading} onclick={() => load(pageNum + 1)} aria-label="Next page">
       <Icon name="Nextpage" />
     </button>
   </div>
@@ -160,7 +200,10 @@
       {#key chosen != null && skins[chosen] ? skins[chosen].uuid : "empty"}
         <div class="stage-pop">
           {#if chosen != null && skins[chosen]}
-            <img class="bigface" src={renderUrl(skins[chosen])} alt={skins[chosen].name} onerror={(e) => imgFallback(e, skins[chosen])} />
+            <div class="stage3d" bind:this={stageWrap} class:on={show3d} aria-label="3D skin preview — drag to rotate">
+              <img class="bigface" src={renderUrl(skins[chosen])} alt={skins[chosen].name} onerror={(e) => imgFallback(e, skins[chosen])} />
+            </div>
+            {#if show3d}<span class="drag-hint">drag to rotate · scroll to zoom</span>{/if}
             <small>{skins[chosen].name}</small>
           {:else}
             Select a skin
@@ -213,7 +256,7 @@
   .tabs button:hover { color: #8a8a8a; }
   .tabs button[aria-pressed="true"] { color: var(--text); }
   .tabs button[aria-pressed="true"]::after {
-    content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; border-radius: 2px; background: var(--accent);
+    content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; border-radius: 2px; background: #f0ede8;
     transform-origin: left center;
     animation: tab-in .18s ease-out;
   }
@@ -243,7 +286,7 @@
     transition: background .15s, box-shadow .15s, transform .18s ease-out;
   }
   .skin:hover { background: #151515; }
-  .skin[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+  .skin[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgba(240, 237, 232, .35); background: #151515; }
   .skin .name { background: var(--bar); font: 500 15px var(--font-ui); line-height: 27px; height: 27px; color: var(--text); padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .skin .rank { text-align: left; font: 400 11px var(--font-ui); color: var(--muted); padding: 3px 5px 0; }
   .skin .art { flex: 1; display: grid; place-items: center; font: 500 15px var(--font-ui); color: var(--text); padding: 0 4px; }
@@ -263,6 +306,12 @@
     to   { opacity: 1; transform: none; }
   }
   .preview .stage .bigface { height: min(360px, 100%); width: auto; max-width: 280px; object-fit: contain; }
+  .stage3d { position: relative; width: 260px; height: 360px; }
+  .stage3d :global(canvas) { display: block; cursor: grab; }
+  .stage3d :global(canvas:active) { cursor: grabbing; }
+  .stage3d:not(.on) :global(canvas) { display: none; }
+  .stage3d.on .bigface { display: none; }
+  .drag-hint { font: 400 11px var(--font-ui); color: var(--text-mute); }
   .preview .stage small { display: block; margin-top: 8px; font: 500 14px var(--font-ui); color: var(--text-mute); }
   .select-btn {
     min-width: 164px; height: 44px; padding: 0 28px; border-radius: var(--r-row); background: var(--bar);
