@@ -346,6 +346,50 @@ fn find_generated_version(staging: &Path, mc_version: &str) -> Option<(PathBuf, 
     None
 }
 
+/// Copy any files the installer produced under `<staging>/libraries`
+/// into the shared library cache (only missing ones). The generated
+/// version JSON does not list every produced artifact — NeoForge's
+/// ProductionClientProvider loads its srg/extra/patched-client jars
+/// straight from the library directory at runtime, so they must exist
+/// there even though they are not classpath libraries.
+fn copy_staging_libraries(app: &AppHandle, staging: &Path) -> Result<usize, String> {
+    let src_root = staging.join("libraries");
+    if !src_root.is_dir() {
+        return Ok(0);
+    }
+    let dst_root = paths::library_path(app, "");
+    let mut copied = 0usize;
+    let mut stack = vec![src_root.clone()];
+    while let Some(dir) = stack.pop() {
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(_) => continue,
+        };
+        for entry in rd.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let Ok(rel) = path.strip_prefix(&src_root) else {
+                continue;
+            };
+            let dst = dst_root.join(rel);
+            if dst.exists() {
+                continue;
+            }
+            if let Some(parent) = dst.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
+            }
+            std::fs::copy(&path, &dst)
+                .map_err(|e| format!("Failed to copy {} -> {}: {e}", path.display(), dst.display()))?;
+            copied += 1;
+        }
+    }
+    Ok(copied)
+}
+
 async fn ensure_cached_library(app: &AppHandle, lib: &Value, staging: &Path) -> Result<(), String> {
     let artifact = &lib["downloads"]["artifact"];
     let Some(path) = artifact["path"].as_str() else {
@@ -530,6 +574,10 @@ async fn forge_like_detail(
             staging.display()
         ));
     };
+    // Installer-produced artifacts that are not classpath libraries
+    // (NeoForge's srg/extra/patched-client jars) must also land in the
+    // shared library cache — FML loads them from there at runtime.
+    copy_staging_libraries(app, &staging)?;
 
     let mut loader_libs: Vec<Value> = Vec::new();
     for lib in gen["libraries"].as_array().cloned().unwrap_or_default() {

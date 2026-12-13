@@ -11,8 +11,10 @@
     (libraries merged with the vanilla ones, loader main class/args).
     Loader libraries win by group:artifact:classifier during the merge
     (so Fabric's ASM replaces vanilla's instead of duplicating classes),
-    and Forge/NeoForge staging dirs get a seeded
-    `launcher_profiles.json` their installers require.
+    Forge/NeoForge staging dirs get a seeded `launcher_profiles.json`
+    their installers require, and installer-produced libraries are
+    copied into the shared library cache (NeoForge loads its
+    srg/extra/patched-client jars from there at runtime).
   - Native libraries are now downloaded per-library (OS/arch classifier
     jars) and extracted into the instance `natives/` folder during install
     and repaired on launch for older installs. Previously natives were
