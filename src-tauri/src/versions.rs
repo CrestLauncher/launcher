@@ -474,7 +474,7 @@ fn u32le(b: &[u8], off: usize) -> Option<u32> {
 /// Minimal ZIP reader for natives jars: walks the central directory and
 /// writes stored/deflated entries under `dest` (path-traversal safe).
 /// Bad entries are skipped; returns the number of files written.
-fn extract_jar(jar: &std::path::Path, dest: &std::path::Path) -> Result<usize, String> {
+pub(crate) fn extract_jar(jar: &std::path::Path, dest: &std::path::Path) -> Result<usize, String> {
     use std::io::Read;
     let data = std::fs::read(jar).map_err(|e| e.to_string())?;
     // Find End Of Central Directory record (scan the last 64 KiB).

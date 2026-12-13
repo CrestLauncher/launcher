@@ -170,6 +170,290 @@ pub fn java_major(java: &str) -> Option<u32> {
     caps.get(1)?.as_str().parse().ok()
 }
 
+fn java_exe_name() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "java.exe"
+    } else {
+        "java"
+    }
+}
+
+/// Java major to download when a version JSON pins none (pre-1.17
+/// versions predate javaVersion metadata and need Java 8).
+fn default_major_for(version_id: &str, required: Option<u32>) -> u32 {
+    if let Some(m) = required {
+        return m;
+    }
+    let mut parts = version_id.split('.');
+    let major: u32 = parts.next().and_then(|p| p.parse().ok()).unwrap_or(1);
+    let minor_digits: String = parts
+        .next()
+        .unwrap_or("")
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    let minor: u32 = minor_digits.parse().unwrap_or(0);
+    match (major, minor) {
+        (1, m) if m < 17 => 8,
+        (1, 17) => 16,
+        _ => 21,
+    }
+}
+
+fn adoptium_platform() -> (&'static str, &'static str) {
+    let os = match std::env::consts::OS {
+        "windows" => "windows",
+        "macos" => "mac",
+        _ => "linux",
+    };
+    let arch: &'static str = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "aarch64",
+        "x86" => "x86",
+        "arm" => "arm",
+        other => other,
+    };
+    (os, arch)
+}
+
+fn find_runtime_java(app: &AppHandle, major: u32) -> Option<String> {
+    let root = paths::crest_root(app)
+        .join("runtimes")
+        .join(format!("java-{major}"));
+    let exe = java_exe_name();
+    let direct = root.join("bin").join(exe);
+    if direct.exists() {
+        return Some(direct.to_string_lossy().into_owned());
+    }
+    if let Ok(rd) = std::fs::read_dir(&root) {
+        for entry in rd.flatten() {
+            for cand in [
+                entry.path().join("bin").join(exe),
+                entry.path().join("Contents/Home/bin").join(exe),
+            ] {
+                if cand.exists() {
+                    return Some(cand.to_string_lossy().into_owned());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn tar_cstr(bytes: &[u8]) -> String {
+    let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+    String::from_utf8_lossy(&bytes[..end]).into_owned()
+}
+
+fn tar_octal(bytes: &[u8]) -> usize {
+    let s = String::from_utf8_lossy(bytes);
+    let t = s.trim_matches(|c| c == '\0' || c == ' ');
+    usize::from_str_radix(t, 8).unwrap_or(0)
+}
+
+fn sanitize_rel(path: &str) -> Option<std::path::PathBuf> {
+    let rel: std::path::PathBuf = std::path::Path::new(path)
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s.to_os_string()),
+            _ => None,
+        })
+        .collect();
+    if rel.as_os_str().is_empty() {
+        None
+    } else {
+        Some(rel)
+    }
+}
+
+/// Minimal streaming tar.gz extractor (ustar + GNU long names) for the
+/// Adoptium JRE archives. Path-traversal safe like extract_jar.
+fn extract_tar_gz(archive: &std::path::Path, dest: &std::path::Path) -> Result<usize, String> {
+    use std::io::Read;
+    let file = std::fs::File::open(archive)
+        .map_err(|e| format!("Failed to open {}: {e}", archive.display()))?;
+    let mut gz = flate2::read::GzDecoder::new(file);
+    let mut written = 0usize;
+    let mut long_name: Option<String> = None;
+    loop {
+        let mut header = [0u8; 512];
+        match gz.read_exact(&mut header) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+            Err(e) => {
+                return Err(format!(
+                    "Failed to read tar archive {}: {e}",
+                    archive.display()
+                ))
+            }
+        }
+        if header.iter().all(|b| *b == 0) {
+            break;
+        }
+        let mut name = tar_cstr(&header[0..100]);
+        let prefix = tar_cstr(&header[345..500]);
+        if !prefix.is_empty() {
+            name = format!("{prefix}/{name}");
+        }
+        if let Some(ln) = long_name.take() {
+            name = ln;
+        }
+        let size = tar_octal(&header[124..136]);
+        let typeflag = header[156];
+        let padded = ((size + 511) / 512) * 512;
+        let mut remaining = padded;
+        match typeflag {
+            b'L' => {
+                let mut buf = vec![0u8; size];
+                gz.read_exact(&mut buf)
+                    .map_err(|e| format!("Failed to read tar long name in {}: {e}", archive.display()))?;
+                long_name = Some(tar_cstr(&buf));
+                remaining -= size;
+            }
+            b'5' => {
+                if let Some(rel) = sanitize_rel(&name) {
+                    let _ = std::fs::create_dir_all(dest.join(rel));
+                }
+            }
+            b'0' | 0 => {
+                if let Some(rel) = sanitize_rel(&name) {
+                    if !name.ends_with('/') {
+                        let out = dest.join(&rel);
+                        if let Some(parent) = out.parent() {
+                            let _ = std::fs::create_dir_all(parent);
+                        }
+                        let mut f = std::fs::File::create(&out).map_err(|e| {
+                            format!("Failed to create {}: {e}", out.display())
+                        })?;
+                        let mut limited = gz.by_ref().take(size as u64);
+                        std::io::copy(&mut limited, &mut f).map_err(|e| {
+                            format!("Failed to extract {}: {e}", out.display())
+                        })?;
+                        written += 1;
+                        remaining -= size;
+                    }
+                }
+            }
+            _ => {}
+        }
+        if remaining > 0 {
+            let mut sink = std::io::sink();
+            std::io::copy(&mut gz.by_ref().take(remaining as u64), &mut sink)
+                .map_err(|e| format!("Failed to skip tar data in {}: {e}", archive.display()))?;
+        }
+    }
+    Ok(written)
+}
+
+async fn download_java_runtime(app: &AppHandle, major: u32) -> Result<String, String> {
+    let (os, arch) = adoptium_platform();
+    let api_url = format!(
+        "https://api.adoptium.net/v3/assets/feature_releases/{major}/ga?architecture={arch}&heap_size=normal&image_type=jre&jvm_impl=hotspot&os={os}&project=jdk&vendor=eclipse"
+    );
+    events::log(
+        app,
+        ConsoleLineKind::Info,
+        &format!("[Crest Launcher] Downloading Java {major} runtime ({os}/{arch}) from Adoptium..."),
+    );
+    let data = crate::http::get_json(&api_url)
+        .await
+        .map_err(|e| format!("Failed to query Adoptium for Java {major}: {e}"))?;
+    let pkg = data
+        .as_array()
+        .and_then(|a| a.first())
+        .and_then(|r| r["binaries"].as_array())
+        .and_then(|b| b.first())
+        .map(|b| &b["package"])
+        .filter(|p| p["link"].as_str().is_some())
+        .ok_or_else(|| format!("No Java {major} JRE download found for {os}/{arch}"))?;
+    let link = pkg["link"].as_str().unwrap().to_string();
+    let name = pkg["name"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("java-{major}-jre.tar.gz"));
+    let size = pkg["size"].as_u64();
+    let cache_dir = paths::cache_dir(app).join("runtimes");
+    tokio::fs::create_dir_all(&cache_dir)
+        .await
+        .map_err(|e| format!("Failed to create {}: {e}", cache_dir.display()))?;
+    let archive = cache_dir.join(&name);
+    let h = app.clone();
+    crate::http::download_file(&link, &archive, None, size, &move |done, total| {
+        events::progress(&h, (50 + done.saturating_mul(49) / total.max(1)) as u8, "");
+    })
+    .await
+    .map_err(|e| format!("Failed to download Java {major} runtime: {e}"))?;
+    let dest = paths::crest_root(app)
+        .join("runtimes")
+        .join(format!("java-{major}"));
+    tokio::fs::create_dir_all(&dest)
+        .await
+        .map_err(|e| format!("Failed to create {}: {e}", dest.display()))?;
+    if name.ends_with(".zip") {
+        crate::versions::extract_jar(&archive, &dest)?;
+    } else {
+        extract_tar_gz(&archive, &dest)?;
+    }
+    let java = find_runtime_java(app, major)
+        .ok_or_else(|| format!("Downloaded Java {major} runtime did not contain a java binary"))?;
+    events::log(
+        app,
+        ConsoleLineKind::Ok,
+        &format!("[Crest Launcher] Java {major} runtime ready: {java}"),
+    );
+    Ok(java)
+}
+
+/// Resolve a Java binary for this launch: user's setting/JAVA_HOME/PATH
+/// first (an explicit Settings choice always wins), then a previously
+/// downloaded runtime, then system installs for the required major —
+/// and finally auto-download Temurin JRE for that major.
+async fn ensure_java(
+    app: &AppHandle,
+    settings: &Settings,
+    required: Option<u32>,
+    version_id: &str,
+) -> Result<String, String> {
+    let need = default_major_for(version_id, required);
+    let choice = settings.java.trim();
+    let explicit = !choice.is_empty() && !choice.starts_with("Auto Detect");
+    if let Ok(found) = find_java(settings) {
+        if explicit {
+            return Ok(found);
+        }
+        match java_major(&found) {
+            Some(m) if m >= need => return Ok(found),
+            Some(m) => events::log(
+                app,
+                ConsoleLineKind::Warn,
+                &format!("[Crest Launcher] Java {m} is too old for {version_id} (needs Java {need}) — downloading Java {need} runtime..."),
+            ),
+            None => {
+                if required.is_none() {
+                    return Ok(found);
+                }
+                events::log(
+                    app,
+                    ConsoleLineKind::Warn,
+                    &format!("[Crest Launcher] Could not determine Java version of {found} — downloading Java {need} runtime..."),
+                );
+            }
+        }
+    }
+    if let Some(p) = find_runtime_java(app, need) {
+        return Ok(p);
+    }
+    if let Some(p) = find_java_for_major(need) {
+        events::log(
+            app,
+            ConsoleLineKind::Info,
+            &format!("[Crest Launcher] Java {need} found at {p}"),
+        );
+        return Ok(p);
+    }
+    download_java_runtime(app, need).await
+}
+
 /// Is a game currently running? Async helper for in-runtime callers (the
 /// smoke test): never use `blocking_lock()` there — Tokio panics with
 /// "Cannot block the current thread from within a runtime".
@@ -267,19 +551,22 @@ pub(crate) async fn launch_game_inner(
         None => ("Guest".into(), offline_uuid("Guest"), "0".to_string()),
     };
 
-    // ---- java ----
-    let java = find_java(&settings)?;
-    let major = java_major(&java);
-    if let Some(m) = major {
-        events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher] Java {m} detected."));
-    }
-
-    // ---- version detail ----
+    // ---- version detail (read first: its javaVersion drives runtime resolution) ----
     let vjson_path = inst_dir.join("version.json");
     let vanilla_detail: Value = tokio::fs::read(&vjson_path)
         .await
         .map_err(|e| e.to_string())
         .and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()))?;
+
+    // ---- java (auto-downloads the required runtime when none is found) ----
+    let required_major = vanilla_detail["javaVersion"]["majorVersion"]
+        .as_u64()
+        .and_then(|v| u32::try_from(v).ok());
+    let java = ensure_java(&handle, &settings, required_major, &version_id).await?;
+    let major = java_major(&java);
+    if let Some(m) = major {
+        events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher] Java {m} detected."));
+    }
 
     // ---- modloader (Fabric/Forge/NeoForge; Crest is Fabric-only) ----
     let selection = crate::loaders::resolve_selection(
@@ -672,5 +959,56 @@ mod tests {
     #[test]
     fn sort_key_ordering() {
         assert!(crate::versions::version_sort_key("1.21.4") > crate::versions::version_sort_key("1.8.9"));
+    }
+
+    #[test]
+    fn extract_tar_gz_writes_entries_safely() {
+        use std::io::Write;
+        fn tar_entry(name: &str, data: &[u8]) -> Vec<u8> {
+            let mut h = vec![0u8; 512];
+            h[0..name.len()].copy_from_slice(name.as_bytes());
+            let size_oct = format!("{:011o}\0", data.len());
+            h[124..124 + size_oct.len()].copy_from_slice(size_oct.as_bytes());
+            h[156] = b'0';
+            h[257..263].copy_from_slice(b"ustar\0");
+            let mut out = h;
+            out.extend_from_slice(data);
+            let pad = (512 - data.len() % 512) % 512;
+            out.extend(vec![0u8; pad]);
+            out
+        }
+        let mut tar = Vec::new();
+        tar.extend(tar_entry("jdk-21/bin/java", b"fake-java"));
+        tar.extend(tar_entry("../evil.txt", b"evil"));
+        tar.extend(vec![0u8; 1024]);
+        let mut enc =
+            flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(&tar).unwrap();
+        let gz = enc.finish().unwrap();
+
+        let dir = std::env::temp_dir().join(format!("crest-tar-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let archive = dir.join("jre.tar.gz");
+        std::fs::write(&archive, gz).unwrap();
+        let dest = dir.join("out");
+        let written = extract_tar_gz(&archive, &dest).unwrap();
+        assert_eq!(written, 2);
+        assert_eq!(
+            std::fs::read(dest.join("jdk-21/bin/java")).unwrap(),
+            b"fake-java"
+        );
+        assert!(dest.join("evil.txt").exists());
+        assert!(!dir.join("evil.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn default_major_mapping() {
+        assert_eq!(default_major_for("26.4", Some(25)), 25);
+        assert_eq!(default_major_for("1.21.5", Some(21)), 21);
+        assert_eq!(default_major_for("1.16.5", None), 8);
+        assert_eq!(default_major_for("1.17.1", None), 16);
+        assert_eq!(default_major_for("1.20.4", None), 21);
     }
 }

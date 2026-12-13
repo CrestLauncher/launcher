@@ -52,6 +52,9 @@
     `--enable-native-access`) are included.
   - Java selection resolves explicit labels like "Java 21" to a real
     binary, and launching checks the version's required Java major.
+    When no suitable Java is found (or it's too old), the launcher
+    auto-downloads the required Temurin JRE from Adoptium into
+    `~/.crest/runtimes/java-<major>` and uses it.
   - Launch failures reset the UI state to error instead of sticking on
     LAUNCHING. Console prefixes are now `[Crest Launcher]` (was
     `[Crest Launcher JAR]`).
