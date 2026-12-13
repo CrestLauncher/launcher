@@ -2,6 +2,11 @@
 
 ## This revision
 
+- Server search now queries the whole minecraft-server-list.com
+  catalog (its POST `/searcher/` form) instead of filtering only
+  the 20 servers on the current listing page — searching
+  "hypixel" now finds Hypixel even though it isn't on page 1.
+
 - Server cards are black now (hover slightly lifted), the mode menu
   gains a middle "All" option alongside Cracked/Premium, empty
   searches show "Sorry, no server could be found matching this

@@ -228,6 +228,35 @@ async fn fetch_msl_list(url: &str, selected_tag: Option<&str>) -> Result<Vec<Dir
     }
 }
 
+fn msl_csrf_token(html: &str) -> Option<String> {
+    let re = regex::Regex::new(r#"name="csrf" value="([^"]+)""#).unwrap();
+    re.captures(html).map(|c| c[1].to_string())
+}
+
+/// Whole-site search via minecraft-server-list.com's POST search form
+/// (`/searcher/` with a homepage-issued CSRF token + cookies).
+/// Returns the site's top-20 matches for the query (page 1 only —
+/// the form has no paging). This replaces filtering just the
+/// current listing page, which missed anything outside its top 20
+/// (e.g. Hypixel when browsing the homepage list).
+async fn fetch_msl_search(query: &str) -> Result<Vec<DirectoryEntry>, String> {
+    let (home, cookies) =
+        crate::http::get_text_with_cookies("https://minecraft-server-list.com/").await?;
+    let csrf = msl_csrf_token(&home).ok_or("No CSRF token on minecraft-server-list.com homepage")?;
+    let html = crate::http::post_form_text(
+        "https://minecraft-server-list.com/searcher/",
+        &[("search", query), ("csrf", csrf.as_str())],
+        &cookies,
+    )
+    .await?;
+    let entries = parse_listing_page(&html, None);
+    if entries.is_empty() {
+        Err(format!("No servers parsed from search for {query}"))
+    } else {
+        Ok(entries)
+    }
+}
+
 /// Browse-result cache (60 s): re-pinging 20+ servers on every
 /// mode/page revisit made the page feel broken-slow. Cleared when a
 /// recent server is added so the new entry shows up immediately.
@@ -275,37 +304,50 @@ pub async fn browse_servers(
         q.is_empty() || name.to_lowercase().contains(&q) || addr.to_lowercase().contains(&q)
     };
 
-    let list_url = if tag == "All" {
-        if page == 1 {
-            "https://minecraft-server-list.com/".to_string()
-        } else {
-            format!("https://minecraft-server-list.com/page/{page}/")
-        }
-    } else if page == 1 {
-        format!("https://minecraft-server-list.com/sort/{tag}/")
+    // A non-empty query searches the whole site first (its own
+    // ranked top 20); filtering just the current listing page missed
+    // anything outside that page (e.g. "hypixel" on the homepage).
+    let searched = if q.is_empty() {
+        None
     } else {
-        format!("https://minecraft-server-list.com/sort/{tag}/page/{page}/")
+        fetch_msl_search(query.trim()).await.ok()
     };
-    let selected_tag = if tag == "All" { None } else { Some(tag.as_str()) };
-    let fetched = fetch_msl_list(&list_url, selected_tag).await;
-    let mut entries: Vec<DirectoryEntry> = match fetched {
-        Ok(list) => list,
-        Err(_) => DIRECTORY
-            .iter()
-            .map(|(n, a, _auth)| DirectoryEntry {
-                name: n.to_string(),
-                address: a.to_string(),
-                auth: String::new(),
-                icon_url: None,
-                banner_url: None,
-                tags: Vec::new(),
-            })
-            .collect(),
+    let mut entries: Vec<DirectoryEntry> = if let Some(list) = searched {
+        list
+    } else {
+        let list_url = if tag == "All" {
+            if page == 1 {
+                "https://minecraft-server-list.com/".to_string()
+            } else {
+                format!("https://minecraft-server-list.com/page/{page}/")
+            }
+        } else if page == 1 {
+            format!("https://minecraft-server-list.com/sort/{tag}/")
+        } else {
+            format!("https://minecraft-server-list.com/sort/{tag}/page/{page}/")
+        };
+        let selected_tag = if tag == "All" { None } else { Some(tag.as_str()) };
+        let fetched = fetch_msl_list(&list_url, selected_tag).await;
+        let mut list: Vec<DirectoryEntry> = match fetched {
+            Ok(list) => list,
+            Err(_) => DIRECTORY
+                .iter()
+                .map(|(n, a, _auth)| DirectoryEntry {
+                    name: n.to_string(),
+                    address: a.to_string(),
+                    auth: String::new(),
+                    icon_url: None,
+                    banner_url: None,
+                    tags: Vec::new(),
+                })
+                .collect(),
+        };
+        list.retain(|e| {
+            matches_q(&e.name, &e.address)
+                || e.tags.iter().any(|t| t.to_lowercase().contains(&q))
+        });
+        list
     };
-    entries.retain(|e| {
-        matches_q(&e.name, &e.address)
-            || e.tags.iter().any(|t| t.to_lowercase().contains(&q))
-    });
 
     // Recent servers join the directory in the All view, page 1.
     if tag == "All" && page == 1 {
@@ -633,6 +675,13 @@ mod tests {
         assert!(out[0].tags.contains(&"Cobblemon".to_string()));
         assert_eq!(out[1].tags, vec!["Prison".to_string(), "Towny".to_string(), "Earth".to_string()]);
         assert!(parse_listing_page("<html>nothing</html>", None).is_empty());
+    }
+
+    #[test]
+    fn csrf_token_extraction() {
+        let html = r#"<form action="/searcher/" method="post"><input type="search" name="search"><input type="hidden" name="csrf" value="abc123"></form>"#;
+        assert_eq!(msl_csrf_token(html).as_deref(), Some("abc123"));
+        assert_eq!(msl_csrf_token("<html>no form</html>"), None);
     }
 
     #[test]

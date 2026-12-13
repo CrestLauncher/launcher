@@ -114,6 +114,78 @@ pub async fn get_text(url: &str) -> Result<String, String> {
     Err(last_err)
 }
 
+fn cookie_pairs(headers: &reqwest::header::HeaderMap) -> Vec<String> {
+    headers
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .filter_map(|s| s.split(';').next())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// GET text plus the response's cookies (name=value pairs) so callers
+/// can replay them on a follow-up POST (e.g. the CSRF-protected
+/// minecraft-server-list.com search form). Our shared client has no
+/// cookie store, hence the manual hand-off.
+pub async fn get_text_with_cookies(url: &str) -> Result<(String, Vec<String>), String> {
+    let resp = client()
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| format!("Request to {url} failed: {e}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {status} for {url}"));
+    }
+    let cookies = cookie_pairs(resp.headers());
+    let encoding = resp
+        .headers()
+        .get(reqwest::header::CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Failed to read response body from {url}: {e}"))?;
+    let text = decompress_bytes(&bytes, encoding.as_deref(), url)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())?;
+    Ok((text, cookies))
+}
+
+/// POST a form and return the response text (gzip-aware), replaying
+/// cookies from a previous get_text_with_cookies call.
+pub async fn post_form_text(
+    url: &str,
+    form: &[(&str, &str)],
+    cookies: &[String],
+) -> Result<String, String> {
+    let mut req = client().post(url).form(form);
+    if !cookies.is_empty() {
+        req = req.header("Cookie", cookies.join("; "));
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Request to {url} failed: {e}"))?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {status} for {url}"));
+    }
+    let encoding = resp
+        .headers()
+        .get(reqwest::header::CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Failed to read response body from {url}: {e}"))?;
+    decompress_bytes(&bytes, encoding.as_deref(), url)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
 /// GET bytes (used for skins, jars, icons).
 pub async fn get_bytes(url: &str) -> Result<Vec<u8>, String> {
     let resp = client().get(url).send().await.map_err(|e| e.to_string())?;
