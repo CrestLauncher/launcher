@@ -105,6 +105,9 @@ fn apply_one(s: &mut Settings, k: &str, v: Value) {
         "keepConsoleOpen" => {
             if let Some(x) = as_b() { s.keep_console_open = x; }
         }
+        "requireMsForOffline" => {
+            if let Some(x) = as_b() { s.require_ms_for_offline = x; }
+        }
         _ => {}
     }
 }
@@ -268,11 +271,12 @@ mod tests {
     fn patch_apply() {
         let mut s = Settings::default();
         let patch: Value =
-            serde_json::from_str(r#"{"maxRam": 8, "jvmArgs": "-XX:+UseZGC", "resolution": "windowed"}"#).unwrap();
+            serde_json::from_str(r#"{"maxRam": 8, "jvmArgs": "-XX:+UseZGC", "resolution": "windowed", "requireMsForOffline": false}"#).unwrap();
         new_vals_guard(&mut s, patch);
         assert_eq!(s.max_ram, 8.0);
         assert_eq!(s.jvm_args, "-XX:+UseZGC");
         assert_eq!(s.resolution, "windowed");
+        assert!(!s.require_ms_for_offline);
     }
 
     #[test]

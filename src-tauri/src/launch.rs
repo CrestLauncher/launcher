@@ -251,7 +251,7 @@ pub(crate) async fn launch_game_inner(
     let accounts = state::State::global().accounts.read().await.clone();
     let selected = accounts.first(); // select_account keeps it at the front
     let is_ms = selected.map_or(false, crate::accounts::is_microsoft);
-    if !is_ms && !crate::accounts::offline_allowed(&accounts) {
+    if !is_ms && !crate::accounts::offline_allowed(&accounts, settings.require_ms_for_offline) {
         return Err("Sign in with a Microsoft account that owns Minecraft first.".into());
     }
     let (username, uuid, access_token) = match selected {

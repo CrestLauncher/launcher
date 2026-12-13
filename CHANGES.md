@@ -2,6 +2,11 @@
 
 ## This revision
 
+- Hidden Debug settings: Ctrl/Cmd+click the version number in Settings
+  7 times to reveal a Debug tab (hammer icon) with a "Require Microsoft
+  account for offline" toggle, backed by the new persisted
+  `requireMsForOffline` setting (defaults to the compiled
+  `REQUIRE_MS_FOR_OFFLINE` policy, so CI can still flip the default).
 - Minecraft launching (vanilla + modloaders):
   - Fabric/Forge/NeoForge installs are wired into launch. Vanilla
     profiles can run plain, Fabric, Forge, or NeoForge; Crest profiles

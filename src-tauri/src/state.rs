@@ -49,6 +49,9 @@ pub struct Settings {
     pub selected_addon: String,  // "fabric" | "forge" | "neoforge" | "vanilla" | "base"
     pub last_page: String,
     pub keep_console_open: bool,
+    /// Debug setting: require a Microsoft account before offline accounts
+    /// / Guest can be used. Defaults to accounts::REQUIRE_MS_FOR_OFFLINE.
+    pub require_ms_for_offline: bool,
 }
 
 impl Default for Settings {
@@ -77,6 +80,7 @@ impl Default for Settings {
             last_page: "play".into(),
             // Ship with the console visible (main.html default).
             keep_console_open: true,
+            require_ms_for_offline: crate::accounts::REQUIRE_MS_FOR_OFFLINE,
         }
     }
 }

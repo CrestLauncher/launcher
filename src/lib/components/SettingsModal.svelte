@@ -12,9 +12,28 @@
     { id: "mods", label: "Mods & Loaders", icon: "Mods", title: "Mods & Loaders Settings", q: "mod installer select the to download mods from compatibility checking warn before launching if conflicts are detected check missing dependencies detect and offer to install required block launch on conflict prevent when a hard is found auto-update all mods automatically and apply on" },
     { id: "folders", label: "Folders", icon: "Folders", title: "Folders Settings", q: "crest game folder .crest root directory screenshots saves" },
     { id: "privacy", label: "Privacy", icon: "Privacy", title: "Privacy Settings", q: "enable analytics send anonymous crash reports discord rich presence show game activity in" },
+    // Hidden until unlocked by Ctrl/Cmd+clicking the version 7 times.
+    { id: "debug", label: "Debug", icon: "Hammer", title: "Debug", q: "debug require microsoft account offline guest sign in developer testing" },
   ];
   let tab = $state("general");
   let q = $state("");
+
+  // Hidden Debug section: Ctrl/Cmd+click the version number 7 times.
+  let debugUnlocked = $state(false);
+  let versionPresses = $state(0);
+  function onVersionClick(e) {
+    if (!e.ctrlKey && !e.metaKey) {
+      versionPresses = 0;
+      return;
+    }
+    versionPresses += 1;
+    if (versionPresses >= 7 && !debugUnlocked) {
+      debugUnlocked = true;
+      q = "";
+      tab = "debug";
+      toast("Debug section unlocked", "ok");
+    }
+  }
 
   // Java dropdown options: the four labels from settings.html; the detected
   // list is used to pick the "Auto Detect (JAVA n)" default label.
@@ -76,8 +95,10 @@
     q = e.target.value;
     const trimmed = q.trim().toLowerCase();
     if (trimmed) {
-      // switch to the first tab with hits
-      const first = TABS.find((t) => t.q.includes(trimmed));
+      // switch to the first tab with hits (Debug stays hidden until unlocked)
+      const first = TABS.find(
+        (t) => (t.id !== "debug" || debugUnlocked) && t.q.includes(trimmed)
+      );
       if (first && first.id !== tab) tab = first.id;
     }
   }
@@ -145,14 +166,16 @@
         </label>
         <div class="m-nav">
           {#each TABS as t (t.id)}
-            <button aria-selected={t.id === tab} class:dim={qq && !tabHits[t.id]} onclick={() => navClick(t.id)}>
-              <Icon name={t.icon} />{t.label}
-            </button>
+            {#if t.id !== "debug" || debugUnlocked}
+              <button aria-selected={t.id === tab} class:dim={qq && !tabHits[t.id]} onclick={() => navClick(t.id)}>
+                <Icon name={t.icon} />{t.label}
+              </button>
+            {/if}
           {/each}
         </div>
         <div class="m-foot">
           <a href="https://github.com/corecommit" aria-label="GitHub" onclick={(e) => { e.preventDefault(); openUrl("https://github.com/corecommit").catch(() => window.open("https://github.com/corecommit", "_blank")); }}><Icon name="GitHub" /></a>
-          <span>v1.0.0</span>
+          <button type="button" class="version-btn" onclick={onVersionClick}>v1.0.0</button>
         </div>
       </aside>
 
@@ -363,6 +386,21 @@
               </span>
             </label>
           </div>
+
+          {#if debugUnlocked}
+            <div class="panel-body" class:on={tab === "debug"} data-panel="debug">
+              <label class="s-row" data-q="require microsoft account offline debug guest sign in" hidden={!rowVisible("require microsoft account offline debug guest sign in")}>
+                <span>
+                  <span class="s-lbl">Require Microsoft account for offline</span>
+                  <span class="s-sub">Block offline accounts and Guest launches until a Microsoft account is signed in</span>
+                </span>
+                <span class="chk">
+                  <input type="checkbox" checked={s.requireMsForOffline} onchange={(e) => set({ requireMsForOffline: e.target.checked })} />
+                  <i><Icon name="Check" /></i>
+                </span>
+              </label>
+            </div>
+          {/if}
         {:else}
           <div class="panel-body on">
             <div class="sk-settings" aria-hidden="true">
@@ -428,6 +466,8 @@
   .m-foot { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 8px; color: #797979; font: 500 20px var(--font-ui); }
   .m-foot a { color: var(--text); display: block; }
   .m-foot :global(svg) { width: 36px; height: 36px; }
+  .m-foot .version-btn { padding: 2px 6px; border-radius: 6px; color: inherit; font: inherit; transition: color .15s, background .15s; }
+  .m-foot .version-btn:hover { color: var(--text); background: var(--track); }
 
   .m-main { position: relative; display: flex; flex-direction: column; min-height: 0; padding: 18px 23px 21px 23px; }
   .m-title { font: 600 29px var(--font-ui); line-height: 1.3; margin: 0 0 16px; }
