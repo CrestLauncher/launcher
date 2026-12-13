@@ -313,11 +313,12 @@
   .pager :global(svg) { width: 14px; height: 14px; }
   .grid {
     flex: 1; min-height: 0; overflow-y: auto; padding-right: 14px;
-    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 22px 22px; align-content: start;
+    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: max-content;
+    gap: 22px 22px; align-content: start; align-items: start; container-type: inline-size;
   }
   .empty { grid-column: 1 / -1; text-align: center; padding: 40px 0; color: var(--text-mute); font: 500 15px var(--font-ui); }
   .grid.loading { opacity: .55; pointer-events: none; transition: opacity .18s; }
-  .sk-skin { display: flex; flex-direction: column; padding: 10px; gap: 10px; }
+  .sk-skin { display: flex; flex-direction: column; padding: 10px; gap: 10px; aspect-ratio: 31 / 60; height: calc(((100cqw - 110px) / 6) * 60 / 31); }
   .sk-skin-bar { width: 72%; }
   .sk-skin-face { width: 96px; height: 96px; margin: auto; flex: none; }
   .sk-skin-foot { width: 48%; margin-top: auto; }
@@ -325,6 +326,7 @@
     position: relative; display: flex; flex-direction: column; text-align: center;
     /* Fixed portrait shape from the mockup at every window size. */
     aspect-ratio: 31 / 60;
+    height: calc(((100cqw - 110px) / 6) * 60 / 31);
     background: var(--card); border-radius: 8px 8px 0 0; overflow: hidden; width: 100%;
     transition: background .15s, box-shadow .15s, transform .18s ease-out;
   }
