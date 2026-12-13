@@ -11,6 +11,9 @@
   account for offline" toggle, backed by the new persisted
   `requireMsForOffline` setting (defaults to the compiled
   `REQUIRE_MS_FOR_OFFLINE` policy, so CI can still flip the default).
+  The toggle now awaits the backend save and verifies the stored value
+  (previously fire-and-forget with errors swallowed); blocked
+  offline/launch attempts log the effective gate value.
 - Minecraft launching (vanilla + modloaders):
   - Fabric/Forge/NeoForge installs are wired into launch. Vanilla
     profiles can run plain, Fabric, Forge, or NeoForge; Crest profiles

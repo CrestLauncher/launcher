@@ -35,6 +35,21 @@
     }
   }
 
+  // Awaited toggle: confirm the backend actually stored the new value
+  // (the generic fire-and-forget set() silently swallowed failures,
+  // which left the MS-for-offline gate on after turning it off).
+  async function toggleRequireMs(e) {
+    const val = e.target.checked;
+    try {
+      const updated = await patchSettings({ requireMsForOffline: val });
+      if (updated?.requireMsForOffline !== val) {
+        toast(`Setting didn't save (backend: ${updated?.requireMsForOffline})`, "error");
+      }
+    } catch (err) {
+      toast(err?.message || String(err), "error");
+    }
+  }
+
   // Java dropdown options: the four labels from settings.html; the detected
   // list is used to pick the "Auto Detect (JAVA n)" default label.
   const JAVA_OPTIONS = ["Auto Detect (JAVA 21)", "Java 17", "Java 21", "Java 8"];
@@ -396,7 +411,7 @@
                   <span class="s-sub">Block offline accounts and Guest launches until a Microsoft account is signed in</span>
                 </span>
                 <span class="chk">
-                  <input type="checkbox" checked={s.requireMsForOffline} onchange={(e) => set({ requireMsForOffline: e.target.checked })} />
+                  <input type="checkbox" checked={s.requireMsForOffline} onchange={toggleRequireMs} />
                   <i><Icon name="Check" /></i>
                 </span>
               </label>
