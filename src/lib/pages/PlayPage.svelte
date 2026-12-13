@@ -386,17 +386,22 @@ aria-expanded={menu}
             {#if menu}
               <ul class="p-menu" id="pm">
                 {#each loaders as l (l.id)}
-                  <li data-l={l.id}
-                    aria-selected={l.id === loader?.id}
-                    onclick={() => {
-                      selectedLoader.set(l.name);
-                      menu = false;
-                      query = "";
-                      const idx = l.majors.findIndex((m) => m.subs.some((s) => s.v === $selectedVersion));
-                      majorFocus = idx >= 0 ? idx : 0;
-                    }}
-                  >
-                    <span class="ico">{@html loaderIcon(l.name)}</span>{l.name}
+                  <li>
+                    <button
+                      type="button"
+                      class="p-menu-item"
+                      data-l={l.id}
+                      aria-pressed={l.id === loader?.id}
+                      onclick={() => {
+                        selectedLoader.set(l.name);
+                        menu = false;
+                        query = "";
+                        const idx = l.majors.findIndex((m) => m.subs.some((s) => s.v === $selectedVersion));
+                        majorFocus = idx >= 0 ? idx : 0;
+                      }}
+                    >
+                      <span class="ico">{@html loaderIcon(l.name)}</span>{l.name}
+                    </button>
                   </li>
                 {/each}
               </ul>
@@ -672,14 +677,12 @@ aria-expanded={menu}
   .playpage .entry-title { font-size: 22px; font-weight: 600; line-height: 1.1; margin: 4px 0 8px 12px; }
   .playpage .panel.changelog .entry-title { margin-left: 0; font-size: 20px; font-weight: 500; }
   .playpage .body p { font-size: 13px; line-height: 1.4; font-weight: 500; margin-bottom: 14px; }
-  .playpage .body a { color: var(--link); }
   .playpage .note {
     margin: 8px 0 14px; padding: 8px 12px;
     background: var(--accent-soft); border-left: 3px solid var(--accent);
     font-size: 12px; line-height: 1.4; font-style: italic; color: #cfc6b6;
     border-radius: 0 6px 6px 0;
   }
-  .playpage .note a { color: var(--link); }
   .playpage .changes { list-style: none; }
   .playpage .changes li {
     position: relative; padding-left: 16px; margin-bottom: 12px;
@@ -689,7 +692,6 @@ aria-expanded={menu}
     content: ""; position: absolute; left: 3px; top: .55em;
     width: 3px; height: 3px; border-radius: 50%; background: var(--text);
   }
-  .playpage .changes b { font-weight: 700; }
   .sk-lines { display: flex; flex-direction: column; gap: 12px; padding: 6px 2px; }
 
   /* ================= Version picker (from version.html) ================= */
@@ -732,8 +734,9 @@ aria-expanded={menu}
     background: #0a0a0a; border: 1px solid #1f1f1f; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.6);
     animation: menu-in .14s ease-out;
   }
-  .p-menu li { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 4px; border-radius: 5px; font: 600 16px var(--font-display); cursor: pointer; color: #bdbdbd; }
-  .p-menu li:hover, .p-menu li[aria-selected="true"] { background: #1b1b1b; color: var(--text); }
+  .p-menu li { list-style: none; }
+  .p-menu-item { display: flex; align-items: center; gap: 8px; height: 30px; width: 100%; padding: 0 8px 0 4px; border-radius: 5px; font: 600 16px var(--font-display); cursor: pointer; color: #bdbdbd; text-align: left; }
+  .p-menu-item:hover, .p-menu-item[aria-pressed="true"] { background: #1b1b1b; color: var(--text); }
   .p-menu .ico { width: 24px; height: 24px; display: grid; place-items: center; }
   .p-menu :global(img) { width: 22px; height: 22px; image-rendering: pixelated; }
   .p-menu :global(svg) { width: 20px; height: 20px; }

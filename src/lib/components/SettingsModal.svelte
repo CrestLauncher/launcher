@@ -157,7 +157,8 @@
 </script>
 
 {#if open}
-  <div class="modal-root" onmousedown={(e) => e.target === e.currentTarget && close()}>
+  <div class="modal-root">
+    <button type="button" class="backdrop" aria-label="Close settings" onclick={close}></button>
     <div class="modal" aria-label="Settings">
       <aside class="m-side">
         <label class="m-search">
@@ -167,7 +168,7 @@
         <div class="m-nav">
           {#each TABS as t (t.id)}
             {#if t.id !== "debug" || debugUnlocked}
-              <button aria-selected={t.id === tab} class:dim={qq && !tabHits[t.id]} onclick={() => navClick(t.id)}>
+              <button aria-pressed={t.id === tab} class:dim={qq && !tabHits[t.id]} onclick={() => navClick(t.id)}>
                 <Icon name={t.icon} />{t.label}
               </button>
             {/if}
@@ -272,7 +273,7 @@
                 {#if javaMenu === "java"}
                   <ul>
                     {#each javaOptions as jo (jo)}
-                      <li aria-selected={jo === s.java} onclick={() => { set({ java: jo }); javaMenu = null; }}>{jo}</li>
+                      <li><button type="button" aria-pressed={jo === s.java} onclick={() => { set({ java: jo }); javaMenu = null; }}>{jo}</button></li>
                     {/each}
                   </ul>
                 {/if}
@@ -301,7 +302,7 @@
                 {#if javaMenu === "installer"}
                   <ul>
                     {#each ["Modrinth", "CurseForge"] as i (i)}
-                      <li aria-selected={i === s.installer} onclick={() => { set({ installer: i }); javaMenu = null; }}>{i}</li>
+                      <li><button type="button" aria-pressed={i === s.installer} onclick={() => { set({ installer: i }); javaMenu = null; }}>{i}</button></li>
                     {/each}
                   </ul>
                 {/if}
@@ -427,14 +428,15 @@
 
   .modal-root {
     position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding-top: 10px;
-    background: rgba(0, 0, 0, .55);
     animation: settings-fade-in .14s ease-out backwards;
   }
+  .backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .55); cursor: default; }
   @keyframes settings-fade-in {
     from { opacity: 0; }
     to   { opacity: 1; }
   }
   .modal {
+    position: relative;
     width: min(940px, calc(100vw - 40px)); height: min(650px, calc(100vh - 40px));
     display: grid; grid-template-columns: 296px 1fr; overflow: hidden;
     background: var(--panel); border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.55);
@@ -461,7 +463,7 @@
   }
   .m-nav button :global(svg) { width: 29px; height: 29px; flex: none; }
   .m-nav button:hover { color: var(--text); transform: translateX(2px); }
-  .m-nav button[aria-selected="true"] { background: var(--track); color: var(--text); }
+  .m-nav button[aria-pressed="true"] { background: var(--track); color: var(--text); }
   .m-nav button.dim { opacity: .35; }
   .m-foot { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 8px; color: #797979; font: 500 20px var(--font-ui); }
   .m-foot a { color: var(--text); display: block; }
@@ -524,8 +526,8 @@
     from { opacity: 0; transform: translateY(-4px) scale(.98); }
     to   { opacity: 1; transform: none; }
   }
-  .dd li { padding: 9px 13px; border-radius: 5px; font: 500 17px var(--font-ui); color: #a7a7a7; cursor: pointer; white-space: nowrap; }
-  .dd li:hover, .dd li[aria-selected="true"] { background: #222; color: var(--text); }
+  .dd ul button { display: block; width: 100%; text-align: left; padding: 9px 13px; border-radius: 5px; font: 500 17px var(--font-ui); color: #a7a7a7; cursor: pointer; white-space: nowrap; }
+  .dd ul button:hover, .dd ul button[aria-pressed="true"] { background: #222; color: var(--text); }
 
   .txt { width: 299px; height: 47px; padding: 0 16px; background: var(--field); border: 0; border-radius: 8px; outline: 0; font: 500 17px var(--font-ui); color: var(--text); }
   .txt::placeholder { color: #454545; }

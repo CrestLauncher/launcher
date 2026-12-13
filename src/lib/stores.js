@@ -19,9 +19,7 @@ consoleOpen.subscribe((v) => {
   // The first fire is the default (or the value restored from settings);
   // only real user toggles are persisted.
   if (!initialized) { initialized = true; return; }
-  import("./api.js").then(({ setSettings }) =>
-    setSettings({ keepConsoleOpen: v }).catch(() => {})
-  );
+  setSettings({ keepConsoleOpen: v }).catch(() => {});
 });
 export function toggleConsole() {
   consoleOpen.update((v) => !v);

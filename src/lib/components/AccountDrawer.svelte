@@ -142,7 +142,8 @@
   }
 </script>
 
-<div class="drawer-root" onmousedown={(e) => e.target === e.currentTarget && close()}>
+<div class="drawer-root">
+  <button type="button" class="backdrop" aria-label="Close accounts" onclick={close}></button>
   <div class="drawer" aria-label="Accounts">
     <div class="d-head">
       <h2 id="d-title">Accounts List</h2>
@@ -228,8 +229,8 @@
 
   .drawer-root {
     position: fixed; inset: 0; z-index: 60;
-    background: rgba(0, 0, 0, .45);
   }
+  .backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .45); cursor: default; }
   .drawer {
     position: absolute; top: 0; right: 0; bottom: 0; width: min(405px, 100vw);
     display: flex; flex-direction: column; gap: 10px; padding: 8px 10px 12px 14px;

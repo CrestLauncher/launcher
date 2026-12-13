@@ -103,7 +103,7 @@
     {#if menuOpen}
       <div class="menu">
         {#each MODES as m (m)}
-          <button aria-checked={m === mode} onclick={() => pickMode(m)}>{m}</button>
+          <button aria-pressed={m === mode} onclick={() => pickMode(m)}>{m}</button>
         {/each}
       </div>
     {/if}
@@ -215,7 +215,7 @@
   }
   .menu button { display: block; width: 100%; text-align: left; padding: 7px 10px; border-radius: 5px; font: 500 15px var(--font-ui); color: #a7a7a7; }
   .menu button:hover { background: #202020; color: var(--text); }
-  .menu button[aria-checked="true"] { color: var(--text); }
+  .menu button[aria-pressed="true"] { color: var(--text); }
   .search {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
     background: var(--card); border-radius: var(--r-row); padding: 0 14px; height: 42px; color: var(--text-mute);

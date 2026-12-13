@@ -2,6 +2,10 @@
 
 ## This revision
 
+- Build warnings fixed: Svelte a11y/HTML warnings cleared (real buttons
+  for menus/backdrops, `aria-pressed` on toggle buttons, keyboard support
+  on filter rows, unused CSS removed) and the redundant dynamic import in
+  stores.js dropped, so `npm run build` is warning-free.
 - Hidden Debug settings: Ctrl/Cmd+click the version number in Settings
   7 times to reveal a Debug tab (hammer icon) with a "Require Microsoft
   account for offline" toggle, backed by the new persisted

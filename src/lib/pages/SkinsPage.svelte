@@ -89,7 +89,7 @@
 
   <div class="tabs">
     {#each TABS as t (t)}
-      <button aria-selected={t === tab} onclick={() => setTab(t)}>{t}</button>
+      <button aria-pressed={t === tab} onclick={() => setTab(t)}>{t}</button>
     {/each}
   </div>
 
@@ -194,8 +194,8 @@
     transition: color .15s;
   }
   .tabs button:hover { color: #8a8a8a; }
-  .tabs button[aria-selected="true"] { color: var(--text); }
-  .tabs button[aria-selected="true"]::after {
+  .tabs button[aria-pressed="true"] { color: var(--text); }
+  .tabs button[aria-pressed="true"]::after {
     content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; border-radius: 2px; background: var(--accent);
     transform-origin: left center;
     animation: tab-in .18s ease-out;

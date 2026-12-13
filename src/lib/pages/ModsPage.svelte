@@ -151,7 +151,7 @@
       {#if sortMenu}
         <div class="menu">
           {#each SORTS as s (s)}
-            <button aria-checked={s === sort} onclick={() => setSort(s)}>{s}</button>
+            <button aria-pressed={s === sort} onclick={() => setSort(s)}>{s}</button>
           {/each}
         </div>
       {/if}
@@ -163,7 +163,7 @@
       {#if viewMenu}
         <div class="menu">
           {#each VIEWS as v (v)}
-            <button aria-checked={v === viewCount} onclick={() => setView(v)}>{v}</button>
+            <button aria-pressed={v === viewCount} onclick={() => setView(v)}>{v}</button>
           {/each}
         </div>
       {/if}
@@ -227,7 +227,7 @@
       <button class="head" onclick={() => toggleGroup("gv")}>Game Version <Icon name="ChevDown" /></button>
       <div class="items">
         {#each facets.gameVersions || [] as v (v)}
-          <div class="item" class:on={v === gvSel} onclick={() => pickGv(v)}>
+          <div class="item" class:on={v === gvSel} role="button" tabindex="0" aria-pressed={v === gvSel} onclick={() => pickGv(v)} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickGv(v); } }}>
             <span>{v}</span>
             <span class="marks"><span class="inc"><Icon name="Check" /></span></span>
           </div>
@@ -243,11 +243,11 @@
           <div
             class="item"
             class:on={loadersOn.includes(l)}
-            class:off={loadersOff.includes(l)} onclick={() => toggleLoader(l)} >
+            class:off={loadersOff.includes(l)} role="button" tabindex="0" aria-pressed={loadersOn.includes(l)} onclick={() => toggleLoader(l)} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleLoader(l); } }} >
             <span>{l}</span>
             <span class="marks">
               <span class="inc"><Icon name="Check" /></span>
-              <span class="exc" title="Exclude" onclick={(e) => { e.stopPropagation(); toggleLoader(l, true); }}>
+              <span class="exc" title="Exclude" role="button" tabindex="0" aria-label={`Exclude ${l}`} onclick={(e) => { e.stopPropagation(); toggleLoader(l, true); }} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleLoader(l, true); } }}>
                 <Icon name="Ban" />
               </span>
             </span>
@@ -265,11 +265,11 @@
           <div
             class="item"
             class:on={catsOn.includes(c)}
-            class:off={catsOff.includes(c)} onclick={() => toggleCat(c)} >
+            class:off={catsOff.includes(c)} role="button" tabindex="0" aria-pressed={catsOn.includes(c)} onclick={() => toggleCat(c)} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleCat(c); } }} >
             <span>{c}</span>
             <span class="marks">
               <span class="inc"><Icon name="Check" /></span>
-              <span class="exc" title="Exclude" onclick={(e) => { e.stopPropagation(); toggleCat(c, true); }}>
+              <span class="exc" title="Exclude" role="button" tabindex="0" aria-label={`Exclude ${c}`} onclick={(e) => { e.stopPropagation(); toggleCat(c, true); }} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleCat(c, true); } }}>
                 <Icon name="Ban" />
               </span>
             </span>
@@ -283,7 +283,7 @@
       <button class="head" onclick={() => toggleGroup("env")}>Environment <Icon name="ChevDown" /></button>
       <div class="items">
         {#each facets.environments || [] as e (e)}
-          <div class="item" class:on={e === envSel} onclick={() => pickEnv(e)} >
+          <div class="item" class:on={e === envSel} role="button" tabindex="0" aria-pressed={e === envSel} onclick={() => pickEnv(e)} onkeydown={(ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); pickEnv(e); } }} >
             <span>{e}</span>
             <span class="marks"><span class="inc"><Icon name="Check" /></span></span>
           </div>
@@ -332,7 +332,7 @@
   }
   .menu button { display: block; width: 100%; text-align: left; padding: 7px 10px; border-radius: 5px; font: 500 15px var(--font-ui); color: #a7a7a7; }
   .menu button:hover { background: #202020; color: var(--text); }
-  .menu button[aria-checked="true"] { color: var(--text); }
+  .menu button[aria-pressed="true"] { color: var(--text); }
 
   .mods {
     flex: 1; min-height: 0; overflow-y: auto; padding-right: 14px;
