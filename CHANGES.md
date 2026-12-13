@@ -8,8 +8,10 @@
     and repaired on launch for older installs. Previously natives were
     never extracted, so the game could not start. Both Mojang formats are
     handled (pre-1.21.5 `downloads.classifiers` and 1.21.5+ natives
-    artifacts), and the interpolated `${classpath}` JVM arg is skipped so
-    Java no longer mistakes the classpath for the main class.
+    artifacts), the interpolated `${classpath}` JVM arg is skipped so
+    Java no longer mistakes the classpath for the main class, and jars
+    are joined with the real classpath separator (`:`/`;`) instead of
+    the path separator.
   - Mojang library/game/JVM-arg rules are evaluated properly instead of
     skipping anything with an OS rule; version-provided JVM args (e.g.
     `--enable-native-access`) are included.

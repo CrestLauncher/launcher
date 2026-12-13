@@ -281,6 +281,10 @@ pub(crate) async fn launch_game_inner(handle: AppHandle, version_id: String) -> 
     }
 
     // ---- classpath ----
+    // NOTE: classpath separator is ':' on Unix / ';' on Windows — NOT
+    // std::path::MAIN_SEPARATOR ('/'), which would join every jar into one
+    // nonexistent path and the JVM reports the main class as not found.
+    let cp_separator = if cfg!(target_os = "windows") { ";" } else { ":" };
     let mut classpath = String::new();
     // client jar
     let client = inst_dir.join(format!("{}.jar", paths::safe_version(&version_id)));
@@ -293,7 +297,7 @@ pub(crate) async fn launch_game_inner(handle: AppHandle, version_id: String) -> 
             }
             if let Some(path) = lib["downloads"]["artifact"]["path"].as_str() {
                 let p = paths::library_path(&handle, path);
-                classpath.push_str(&format!("{}{}", std::path::MAIN_SEPARATOR, p.to_string_lossy()));
+                classpath.push_str(&format!("{}{}", cp_separator, p.to_string_lossy()));
             }
         }
     }
@@ -384,7 +388,7 @@ pub(crate) async fn launch_game_inner(handle: AppHandle, version_id: String) -> 
     tokens.insert("classpath".into(), classpath.clone());
     tokens.insert("natives_directory".into(), natives_dir.to_string_lossy().to_string());
     tokens.insert("library_directory".into(), paths::crest_root(&handle).join("cache").join("libraries").to_string_lossy().to_string());
-    tokens.insert("classpath_separator".into(), std::path::MAIN_SEPARATOR.to_string());
+    tokens.insert("classpath_separator".into(), cp_separator.to_string());
 
     // Version-provided JVM args (e.g. --enable-native-access on newer
     // Java), minus the classpath/library-path ones we add manually.
