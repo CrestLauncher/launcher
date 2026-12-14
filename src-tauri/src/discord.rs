@@ -8,7 +8,7 @@
 //! Any connection failure (Discord not running, IPC unavailable) is
 //! swallowed silently so launching is never delayed or blocked.
 
-use discord_rich_presence::activity::{Activity, Timestamps};
+use discord_rich_presence::activity::{Activity, Assets, Timestamps};
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use std::sync::Mutex;
 
@@ -51,9 +51,17 @@ fn set_presence_blocking(details: &str, state: &str, started_unix: i64) {
         }
         *guard = Some(client);
     }
+    // Art assets uploaded in the Discord developer portal:
+    // crest_logo (large cover) + minecraft (small overlay icon).
+    let assets = Assets::new()
+        .large_image("crest_logo")
+        .large_text("Crest Launcher")
+        .small_image("minecraft")
+        .small_text(state);
     let activity = Activity::new()
         .details(details)
         .state(state)
+        .assets(assets)
         .timestamps(Timestamps::new().start(started_unix));
     if let Some(client) = guard.as_mut() {
         let _ = client.set_activity(activity);
