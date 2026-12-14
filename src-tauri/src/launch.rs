@@ -610,7 +610,7 @@ fn crc32(data: &[u8]) -> u32 {
 fn zip_stored(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut central = Vec::new();
-    let dos_date: u16 = (((2024u16 - 1980) << 9) | (1 << 5) | 1);
+    let dos_date: u16 = ((2024u16 - 1980) << 9) | (1 << 5) | 1;
     for (name, data) in entries {
         let crc = crc32(data);
         let offset = out.len() as u32;
