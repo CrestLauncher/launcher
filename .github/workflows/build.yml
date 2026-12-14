@@ -95,7 +95,7 @@ jobs:
       # they live inside the workspace where the cache action can see
       # them. First run populates the cache; later runs restore it.
       - name: Cache pacman, Cargo, and npm downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             /var/cache/pacman/pkg
