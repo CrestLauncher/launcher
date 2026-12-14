@@ -156,7 +156,7 @@ jobs:
       - name: Build
         run: |
           # WiX/MSI only accepts numeric prerelease identifiers, so beta
-          # versions (1.0.0-alpha.8) ship the NSIS installer only.
+          # versions (1.0.0-alpha.7) ship the NSIS installer only.
           version=$(node -p "require('./package.json').version")
           if [[ "$version" == *-* ]]; then
             bundles=nsis
@@ -235,6 +235,13 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           # A manual run creates the tag on the commit being built; a pushed tag already exists.
+          # Re-runs after a tag move may find the release already
+          # created by a previous attempt — upload into it instead
+          # of failing on create.
           flags=(--generate-notes --target "$GITHUB_SHA")
           [[ "$TAG" == *-* ]] && flags+=(--prerelease)
-          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "$TAG" "${flags[@]}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --title "$TAG" "${flags[@]}"
+          fi
