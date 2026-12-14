@@ -2,6 +2,14 @@
    Crest Launcher — global styles.
    Design tokens map 1:1 to the Rust constants (colors, spacing, radii).
 ------------------------------------------------------------------- */
+/* Minecraft font for skinview3d nametags (South Paw typeface-minecraft,
+   bundled with the skinview3d package). */
+@font-face {
+  font-family: "Minecraft";
+  src: url("/fonts/minecraft.woff2") format("woff2");
+  font-weight: normal;
+  font-style: normal;
+}
 :root {
   --bg: #000000;
   --panel: #060606;

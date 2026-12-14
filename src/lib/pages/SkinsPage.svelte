@@ -58,18 +58,11 @@
   let show3d = $state(false);
   let viewer3d = null;
   let viewerCanvas = null;
-  // Canvas fills the preview pane; size the viewer from the stage box.
-  function fitStage() {
-    const w = Math.max(stageWrap?.clientWidth || 260, 200);
-    const h = Math.max(stageWrap?.clientHeight || 360, 260);
-    return [w, h];
-  }
-  function refit() {
-    if (!viewer3d || !stageWrap) return;
-    const [w, h] = fitStage();
-    viewer3d.setSize(w, h);
-    viewer3d.render();
-  }
+  // Fixed logical viewer size. The canvas element is CSS-stretched
+  // to fill the pane (object-fit: contain), so window resizes never
+  // touch the GL buffers — refitting on resize broke the preview.
+  const VIEW_W = 360;
+  const VIEW_H = 500;
   // Key of the entry the 3D canvas currently shows (snapshot gating).
   let loadedKey = $state(null);
   function skinKey(e) {
@@ -101,8 +94,7 @@
         if (!viewer3d) {
           viewerCanvas = document.createElement("canvas");
           stageWrap.prepend(viewerCanvas);
-          const [fw, fh] = fitStage();
-          viewer3d = new SkinViewer({ canvas: viewerCanvas, width: fw, height: fh, preserveDrawingBuffer: true });
+          viewer3d = new SkinViewer({ canvas: viewerCanvas, width: VIEW_W, height: VIEW_H, preserveDrawingBuffer: true });
           viewer3d.controls.enablePan = false;
           viewer3d.playerWrapper.rotation.y = -0.45; // angled like the mockup shot
         } else if (viewerCanvas && viewerCanvas.parentElement !== stageWrap) {
@@ -112,11 +104,15 @@
         }
         await viewer3d.loadSkin(tex);
         if (cancelled) return;
+        // Floating nametag above the head, like in game. Wait for the
+        // Minecraft font so the one-shot render uses it (not a fallback).
+        try { await document.fonts.load("48px Minecraft", entry.name); } catch {}
+        if (cancelled) return;
+        viewer3d.nameTag = entry.name;
         // Force full-resolution redraw (composer size can go stale
         // when the viewer was created before the texture arrived).
         viewer3d.pixelRatio = window.devicePixelRatio || 1;
-        const [fw, fh] = fitStage();
-        viewer3d.setSize(fw, fh);
+        viewer3d.setSize(VIEW_W, VIEW_H);
         viewer3d.render();
         show3d = true;
         loadedKey = skinKey(entry);
@@ -129,7 +125,6 @@
     };
   });
   onDestroy(() => {
-    window.removeEventListener("resize", refit);
     viewer3d?.dispose();
     viewer3d = null;
     viewerCanvas = null;
@@ -159,7 +154,6 @@
 
   onMount(() => {
     load();
-    window.addEventListener("resize", refit);
   });
 
   function setTab(t) {
@@ -182,6 +176,13 @@
   // shows this pose instead of the flat frontal render.
   function capturePosedPreview() {
     if (!viewerCanvas) return null;
+    // Snapshots go to the account drawer (which shows the name as
+    // text) — hide the nametag for the capture, then put it back.
+    const savedTag = viewer3d?.nameTag ?? null;
+    if (viewer3d) {
+      viewer3d.nameTag = null;
+      viewer3d.render();
+    }
     try {
       const tmp = document.createElement("canvas");
       tmp.width = viewerCanvas.width;
@@ -200,13 +201,19 @@
           }
         }
       }
-      if (maxX < 0) return null;
+      if (maxX < 0) {
+        if (viewer3d) { viewer3d.nameTag = savedTag; viewer3d.render(); }
+        return null;
+      }
       const out = document.createElement("canvas");
       out.width = maxX - minX + 1;
       out.height = maxY - minY + 1;
       out.getContext("2d").drawImage(tmp, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
-      return out.toDataURL("image/png");
+      const url = out.toDataURL("image/png");
+      if (viewer3d) { viewer3d.nameTag = savedTag; viewer3d.render(); }
+      return url;
     } catch {
+      if (viewer3d) { viewer3d.nameTag = savedTag; viewer3d.render(); }
       return null;
     }
   }
@@ -425,18 +432,18 @@
   .skin .foot :global(svg) { width: 9px; height: 9px; }
 
   .preview {
-    flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; justify-content: space-between;
     background: var(--panel); border-radius: var(--r-panel); padding: 0 20px 22px;
   }
-  .preview .stage { flex: 1; min-height: 0; width: 100%; display: grid; place-items: center; text-align: center; font: 600 28px/1.2 var(--font-ui); }
-  .preview .stage .stage-pop { width: 100%; height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; text-align: center; animation: preview-in .22s ease-out both; }
+  .preview .stage { flex: 1; min-height: 0; overflow: hidden; width: 100%; display: grid; place-items: center; text-align: center; font: 600 28px/1.2 var(--font-ui); }
+  .preview .stage .stage-pop { width: 100%; height: 100%; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; text-align: center; animation: preview-in .22s ease-out both; }
   @keyframes preview-in {
     from { opacity: 0; transform: translateY(6px) scale(.985); }
     to   { opacity: 1; transform: none; }
   }
   .preview .stage .bigface { height: 100%; width: 100%; object-fit: contain; }
-  .stage3d { position: relative; width: 100%; height: 100%; min-height: 240px; }
-  .stage3d :global(canvas) { display: block; width: 100% !important; height: 100% !important; cursor: grab; }
+  .stage3d { position: relative; width: 100%; height: 100%; min-height: 0; min-width: 0; }
+  .stage3d :global(canvas) { display: block; width: 100% !important; height: 100% !important; max-width: 100%; max-height: 100%; object-fit: contain; cursor: grab; }
   .stage3d :global(canvas:active) { cursor: grabbing; }
   .stage3d:not(.on) :global(canvas) { display: none; }
   .stage3d.on .bigface { display: none; }
