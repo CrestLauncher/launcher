@@ -339,7 +339,7 @@ async fn fetch_tag_intersection(
     page: u64,
 ) -> Result<Vec<DirectoryEntry>, String> {
     use futures::StreamExt;
-    let mut tasks = futures::stream::iter(wanted.iter().enumerate().map(|(i, t)| {
+    let mut tasks = futures::stream::iter(wanted.iter().enumerate().map(|(i, t): (usize, &String)| {
         let url = tag_sort_url(t, page);
         let tag = t.clone();
         async move { (i, fetch_msl_list(&url, Some(&tag)).await) }
