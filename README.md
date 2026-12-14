@@ -16,7 +16,7 @@ Crest Launcher brings game versions, mods, servers, skins and accounts together 
 - **Mods**: search and install from Modrinth, filtered by game version, loader and category tags fetched from Modrinth
 - **Servers**: live server list with latency, player count, MOTD and icon
 - **Skins**: look up players, preview skins and apply them to your account
-- **Accounts**: Microsoft sign-in, with offline accounts unlocked once an account that owns Minecraft: Java Edition is added
+- **Accounts**: Microsoft sign-in, plus offline accounts that work without one
 - **Settings**: control memory, Java, folders and privacy options
 
 ## Tech stack

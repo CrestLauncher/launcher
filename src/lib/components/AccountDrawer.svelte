@@ -17,9 +17,6 @@
   let sureTimers = {}; // account id -> timeout
   let sureId = $state(null); // account currently asking "Sure?"
 
-  // Keep in step with REQUIRE_MS_FOR_OFFLINE in src-tauri/src/accounts.rs.
-  const REQUIRE_MS_FOR_OFFLINE = true;
-
   // Microsoft device-code login state
   let ms = $state({ handle: null, userCode: "", uri: "", status: "idle", error: "" });
   let pollTimer = null;
@@ -228,11 +225,7 @@
       {/if}
       <button
         id="add-offline"
-        onclick={() => {
-          if (REQUIRE_MS_FOR_OFFLINE && !$accounts.some((a) => a.kind === "Authenticated" || a.kind === "Microsoft"))
-            return say("Add a Microsoft account first to unlock offline accounts.");
-          formOpen = true;
-        }}>Add Offline Account</button>
+        onclick={() => (formOpen = true)}>Add Offline Account</button>
     </div>
   </div>
 </div>

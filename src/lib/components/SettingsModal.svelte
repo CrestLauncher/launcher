@@ -12,43 +12,9 @@
     { id: "mods", label: "Mods & Loaders", icon: "Mods", title: "Mods & Loaders Settings", q: "mods modrinth compatibility checking warn before launching if conflicts are detected check missing dependencies detect and offer to install required block launch on conflict prevent when a hard is found auto-update all mods automatically and apply on" },
     { id: "folders", label: "Folders", icon: "Folders", title: "Folders Settings", q: "crest game folder .crest root directory screenshots saves" },
     { id: "privacy", label: "Privacy", icon: "Privacy", title: "Privacy Settings", q: "enable analytics send anonymous crash reports discord rich presence show game activity in" },
-    // Hidden until unlocked by Ctrl/Cmd+clicking the version 7 times.
-    { id: "debug", label: "Debug", icon: "Hammer", title: "Debug", q: "debug require microsoft account offline guest sign in developer testing" },
   ];
   let tab = $state("general");
   let q = $state("");
-
-  // Hidden Debug section: Ctrl/Cmd+click the version number 7 times.
-  let debugUnlocked = $state(false);
-  let versionPresses = $state(0);
-  function onVersionClick(e) {
-    if (!e.ctrlKey && !e.metaKey) {
-      versionPresses = 0;
-      return;
-    }
-    versionPresses += 1;
-    if (versionPresses >= 7 && !debugUnlocked) {
-      debugUnlocked = true;
-      q = "";
-      tab = "debug";
-      toast("Debug section unlocked", "ok");
-    }
-  }
-
-  // Awaited toggle: confirm the backend actually stored the new value
-  // (the generic fire-and-forget set() silently swallowed failures,
-  // which left the MS-for-offline gate on after turning it off).
-  async function toggleRequireMs(e) {
-    const val = e.target.checked;
-    try {
-      const updated = await patchSettings({ requireMsForOffline: val });
-      if (updated?.requireMsForOffline !== val) {
-        toast(`Setting didn't save (backend: ${updated?.requireMsForOffline})`, "error");
-      }
-    } catch (err) {
-      toast(err?.message || String(err), "error");
-    }
-  }
 
   // Java dropdown options: the four labels from settings.html; the detected
   // list is used to pick the "Auto Detect (JAVA n)" default label.
@@ -110,10 +76,8 @@
     q = e.target.value;
     const trimmed = q.trim().toLowerCase();
     if (trimmed) {
-      // switch to the first tab with hits (Debug stays hidden until unlocked)
-      const first = TABS.find(
-        (t) => (t.id !== "debug" || debugUnlocked) && t.q.includes(trimmed)
-      );
+      // switch to the first tab with hits
+      const first = TABS.find((t) => t.q.includes(trimmed));
       if (first && first.id !== tab) tab = first.id;
     }
   }
@@ -191,16 +155,14 @@
         </label>
         <div class="m-nav">
           {#each TABS as t (t.id)}
-            {#if t.id !== "debug" || debugUnlocked}
-              <button aria-pressed={t.id === tab} class:dim={qq && !tabHits[t.id]} onclick={() => navClick(t.id)}>
-                <Icon name={t.icon} />{t.label}
-              </button>
-            {/if}
+            <button aria-pressed={t.id === tab} class:dim={qq && !tabHits[t.id]} onclick={() => navClick(t.id)}>
+              <Icon name={t.icon} />{t.label}
+            </button>
           {/each}
         </div>
         <div class="m-foot">
           <a href="https://github.com/corecommit" aria-label="GitHub" onclick={(e) => { e.preventDefault(); openUrl("https://github.com/corecommit").catch(() => window.open("https://github.com/corecommit", "_blank")); }}><Icon name="GitHub" /></a>
-          <button type="button" class="version-btn" onclick={onVersionClick}>v1.0.0-beta</button>
+          <button type="button" class="version-btn">v1.0.0-beta</button>
         </div>
       </aside>
 
@@ -393,20 +355,6 @@
             </label>
           </div>
 
-          {#if debugUnlocked}
-            <div class="panel-body" class:on={tab === "debug"} data-panel="debug">
-              <label class="s-row" data-q="require microsoft account offline debug guest sign in" hidden={!rowVisible("require microsoft account offline debug guest sign in")}>
-                <span>
-                  <span class="s-lbl">Require Microsoft account for offline</span>
-                  <span class="s-sub">Block offline accounts and Guest launches until a Microsoft account is signed in</span>
-                </span>
-                <span class="chk">
-                  <input type="checkbox" checked={s.requireMsForOffline} onchange={toggleRequireMs} />
-                  <i><Icon name="Check" /></i>
-                </span>
-              </label>
-            </div>
-          {/if}
         {:else}
           <div class="panel-body on">
             <div class="sk-settings" aria-hidden="true">

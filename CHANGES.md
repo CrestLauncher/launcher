@@ -2,6 +2,13 @@
 
 ## This revision
 
+- Offline accounts can be created without a Microsoft account:
+  the require-Microsoft-for-offline gate is removed entirely
+  (backend const/setting, launch block, drawer check, and the
+  hidden Debug toggle), so offline accounts and Guest launches
+  are allowed by default. Old `requireMsForOffline` keys in
+  existing settings files are ignored.
+
 - Server search now queries the whole minecraft-server-list.com
   catalog (its POST `/searcher/` form) instead of filtering only
   the 20 servers on the current listing page — searching

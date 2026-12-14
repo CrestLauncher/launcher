@@ -67,12 +67,8 @@ jobs:
             librsvg2-dev libxdo-dev libssl-dev patchelf file xdg-utils \
             xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libgbm1 libasound2t64 mesa-utils
 
-      # CI-only: allow the seeded offline account to launch. The committed
-      # code keeps REQUIRE_MS_FOR_OFFLINE = true (Microsoft-first policy).
-      - name: Allow offline account in CI only (REQUIRE_MS_FOR_OFFLINE=false)
-        run: |
-          sed -i 's/pub const REQUIRE_MS_FOR_OFFLINE: bool = true;/pub const REQUIRE_MS_FOR_OFFLINE: bool = false;/' src-tauri/src/accounts.rs
-          grep -n "REQUIRE_MS_FOR_OFFLINE: bool = false" src-tauri/src/accounts.rs
+      # Offline accounts need no Microsoft account (gate removed), so
+      # the seeded offline account below can launch as-is.
 
       # Seed one offline account before launch. Minecraft usernames are
       # max 16 chars with no spaces, so the in-game name is

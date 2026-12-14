@@ -11,21 +11,9 @@ use serde_json::json;
 use tauri::AppHandle;
 
 pub const MS_CLIENT_ID: &str = "50428111-eb17-46d5-8493-563f60ef8185"; // placeholder; user must supply their Azure app id
-/// Default for the require-MS-for-offline setting: a signed-in Microsoft
-/// account that owns Minecraft is required before offline accounts (and
-/// Guest) can be used. User-toggleable in Settings > Debug (hidden tab;
-/// see SettingsModal) — this const is only the compiled-in default, and
-/// CI flips it to `false` for the launch smoke test.
-pub const REQUIRE_MS_FOR_OFFLINE: bool = true;
-const NEEDS_MS: &str = "Sign in with a Microsoft account that owns Minecraft first.";
-
 /// "Authenticated" is what sign-in saves; "Microsoft" is accepted too.
 pub fn is_microsoft(a: &Account) -> bool {
     a.kind == "Authenticated" || a.kind == "Microsoft"
-}
-
-pub fn offline_allowed(accounts: &[Account], require_ms: bool) -> bool {
-    !require_ms || accounts.iter().any(is_microsoft)
 }
 
 pub const MS_DEVICE_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
@@ -74,16 +62,7 @@ pub async fn add_offline(app: AppHandle, name: String) -> Result<AccountView, St
         return Err("Use 3 to 16 letters, numbers or underscores.".into());
     }
     let state = state::State::global();
-    let require_ms = state.settings.read().await.require_ms_for_offline;
     let mut list = state.accounts.write().await;
-    if !offline_allowed(&list, require_ms) {
-        events::log(
-            &app,
-            ConsoleLineKind::Warn,
-            &format!("[Crest Launcher] Offline account blocked (requireMsForOffline={require_ms})"),
-        );
-        return Err(NEEDS_MS.into());
-    }
     if list.iter().any(|a| a.name.eq_ignore_ascii_case(n)) {
         return Err("That username is already in the list.".into());
     }
