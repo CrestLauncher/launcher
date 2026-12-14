@@ -588,7 +588,7 @@ dependencies = [
 
 [[package]]
 name = "crest-launcher"
-version = "1.0.0-beta.2"
+version = "1.0.0-alpha.1"
 dependencies = [
  "async-trait",
  "chrono",

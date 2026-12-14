@@ -2,6 +2,27 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.1] - 2026-12-14
+
+- Launcher version bumped to `1.0.0-alpha.1` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label). This is a test build for
+  the in-game skin changes below; `1.0.0-beta.2` remains Latest.
+- Applied skins now show **in game**: Microsoft accounts set the
+  skin on their Mojang profile (visible in singleplayer and
+  multiplayer, with slim/classic detection and token refresh),
+  and offline accounts get a generated resource pack so the skin
+  shows in singleplayer.
+- Catalog skins are applied exactly as previewed (stored texture,
+  no player lookup) and render posed in the account drawer; the
+  drawer itself now floats with a gap and rounded corners, and
+  captures a posed snapshot when a skin is applied.
+- The news panel header (date, title, arrows) stays pinned while
+  scrolling, like the changelog.
+- Default avatar corrected to a genuine posed Steve; duplicate
+  `guest.jpg`/`pixel.png` avatars removed.
+- Skin fetching hardened (validated https-only downloads with
+  size caps) and applied skins target the selected account only.
+
 ## [1.0.0-beta.2] - 2026-12-14
 
 - Launcher version bumped to `1.0.0-beta.2` (npm/Tauri/Rust/Arch
