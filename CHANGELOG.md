@@ -2,6 +2,17 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.8] - 2026-12-14
+
+- Launcher version bumped to `1.0.0-alpha.8` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- Settings > Folders "Browse" buttons now open a terminal in
+  that folder instead of the file manager.
+- The in-launcher changelog no longer shows sections without a
+  date (such as `[Unreleased]`).
+- Downloaded Java runtimes keep their executable bits (fixes
+  "Permission denied" on first launch with a downloaded runtime).
+
 ## [1.0.0-alpha.7] - 2026-12-14
 
 - Launcher version bumped to `1.0.0-alpha.7` (npm/Tauri/Rust/Arch
