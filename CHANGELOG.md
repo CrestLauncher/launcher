@@ -2,6 +2,14 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.7] - 2026-12-14
+
+- Launcher version bumped to `1.0.0-alpha.7` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- Discord Rich Presence now also shows an idle "In launcher"
+  status while no game is running, switching to the game
+  version/loader on launch and back on exit.
+
 ## [1.0.0-alpha.6] - 2026-12-14
 
 - Launcher version bumped to `1.0.0-alpha.6` (npm/Tauri/Rust/Arch
