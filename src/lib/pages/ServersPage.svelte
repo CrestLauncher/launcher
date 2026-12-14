@@ -87,6 +87,14 @@
   // Ping display helpers
   const latency = (r) => (r.latencyMs ? `${r.latencyMs}ms` : "—");
   const players = (r) => r.players || "—";
+  const playersOnline = (r) => {
+    const n = parseInt((r.players || "").split("/")[0], 10);
+    return Number.isFinite(n) ? n : null;
+  };
+  const playersLabel = (r) => {
+    const n = playersOnline(r);
+    return n == null ? "" : `${new Intl.NumberFormat().format(n)} playing`;
+  };
 
   // Clicking a server card copies its IP (paste it into Minecraft's
   // multiplayer Add Server screen).
@@ -203,7 +211,7 @@
           {#each top as r, i (r.address)}
             <button class="server list-in" style={`animation-delay:${i * 45}ms`} onclick={() => copyIp(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{i === 0 ? "#1" : "#2"} Played Server</div>
-              <div class="banner"><Icon name="Image" />{#if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{/if}</div>
+              <div class="banner"><Icon name="Image" />{#if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{/if}{#if playersLabel(r)}<span class="players">{playersLabel(r)}</span>{/if}</div>
               {#if r.tags?.length}<div class="tags" title={r.tags.join(", ")}>{r.tags.join(" · ")}</div>{/if}
               <div class="row">
                 <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
@@ -222,7 +230,7 @@
           {#each rest as r, i (r.address)}
             <button class="server list-in" style={`animation-delay:${Math.min((i + 2) * 40, 280)}ms`} onclick={() => copyIp(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{authLabel(r)}</div>
-              <div class="banner"><Icon name="Image" />{#if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{/if}</div>
+              <div class="banner"><Icon name="Image" />{#if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{/if}{#if playersLabel(r)}<span class="players">{playersLabel(r)}</span>{/if}</div>
               {#if r.tags?.length}<div class="tags" title={r.tags.join(", ")}>{r.tags.join(" · ")}</div>{/if}
               <div class="row">
                 <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
@@ -300,6 +308,7 @@
   .server .banner { flex: 1; display: grid; place-items: center; color: var(--tile-icon); position: relative; }
   .server .banner :global(svg) { width: 76px; height: 76px; }
   .server .banner img.banner-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; padding: 6px; }
+  .server .players { position: absolute; top: 8px; right: 8px; z-index: 1; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(0, 0, 0, .65); color: #f0ede8; font: 600 11px var(--font-ui); white-space: nowrap; }
   .rest .server { padding-top: 12px; }
   .rest .server .banner :global(svg) { width: 78px; height: 78px; }
   .server .tags { padding-top: 6px; font: 500 11px var(--font-ui); color: rgba(240, 237, 232, .55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

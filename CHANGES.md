@@ -2,6 +2,9 @@
 
 ## This revision
 
+- Server cards show a live "N playing" badge (the ping's online
+  player count) in the banner corner.
+
 - Offline accounts can be created without a Microsoft account:
   the require-Microsoft-for-offline gate is removed entirely
   (backend const/setting, launch block, drawer check, and the
