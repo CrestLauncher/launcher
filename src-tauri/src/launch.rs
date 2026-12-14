@@ -589,6 +589,17 @@ fn pack_meta(version_id: &str) -> String {
     }
 }
 
+/// Java `UUID.hashCode()` for a dashed UUID string.
+fn java_uuid_hash(uuid: &str) -> i32 {
+    let hex: String = uuid.chars().filter(|c| *c != '-').collect();
+    let Ok(v) = u128::from_str_radix(&hex, 16) else {
+        return 0;
+    };
+    let most = (v >> 64) as u64;
+    let least = v as u64;
+    ((most ^ (most >> 32) ^ least ^ (least >> 32)) as u32) as i32
+}
+
 fn crc32(data: &[u8]) -> u32 {
     let mut table = [0u32; 256];
     for (i, slot) in table.iter_mut().enumerate() {
@@ -799,37 +810,42 @@ async fn ensure_offline_skin_pack(
                 .await
                 .map_err(|e| e.to_string())?;
             let meta = pack_meta(version_id);
-            // Every default-skin location across versions: ≥1.19.3
-            // picks one of 18 wide/slim files by UUID hash, 1.13–1.19.2
-            // used entity/{steve,alex}.png, older used mob/…. Entries
-            // the running version never references are harmless.
+            // Target only the default-skin variant this account's
+            // UUID is assigned, so other profile-less players keep
+            // their own looks. ≥1.19.3: floorMod(hash, 18) indexes
+            // slim[alex..zuri] then wide[alex..zuri] (verified
+            // against the 1.21.5 client jar's static initializer).
+            // Older: odd hash -> Alex (slim), even -> Steve.
             let mut entries = vec![("pack.mcmeta".to_string(), meta.into_bytes())];
-            const NAMES: [&str; 9] = [
-                "alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri",
-            ];
-            // Only the matching model's files: a slim texture in the
-            // wide slots (or vice versa) renders with wrong arm UVs.
-            let slim = crate::skins::infer_slim(&bytes);
-            let model = if slim { "slim" } else { "wide" };
-            for n in NAMES {
+            let (major, minor, patch) = version_tuple(version_id);
+            let hash = java_uuid_hash(&account.uuid);
+            if (major, minor, patch) >= (1, 19, 3) {
+                const NAMES: [&str; 9] = [
+                    "alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri",
+                ];
+                let idx = hash.rem_euclid(18) as usize;
+                let (model, name) = if idx < 9 {
+                    ("slim", NAMES[idx])
+                } else {
+                    ("wide", NAMES[idx - 9])
+                };
                 entries.push((
-                    format!("assets/minecraft/textures/entity/player/{model}/{n}.png"),
-                    bytes.clone(),
+                    format!("assets/minecraft/textures/entity/player/{model}/{name}.png"),
+                    bytes,
                 ));
-            }
-            let legacy: [&str; 2] = if slim {
-                [
-                    "assets/minecraft/textures/entity/alex.png",
-                    "assets/minecraft/textures/mob/alex.png",
-                ]
             } else {
-                [
-                    "assets/minecraft/textures/entity/steve.png",
-                    "assets/minecraft/textures/mob/steve.png",
-                ]
-            };
-            for p in legacy {
-                entries.push((p.to_string(), bytes.clone()));
+                let slim = hash & 1 != 0;
+                let path = match (major, minor, slim) {
+                    (_, _, true) if (major, minor) < (1, 13) => {
+                        "assets/minecraft/textures/mob/alex.png"
+                    }
+                    (_, _, true) => "assets/minecraft/textures/entity/alex.png",
+                    _ if (major, minor) < (1, 13) => {
+                        "assets/minecraft/textures/mob/steve.png"
+                    }
+                    _ => "assets/minecraft/textures/entity/steve.png",
+                };
+                entries.push((path.to_string(), bytes));
             }
             tokio::fs::write(&pack_path, zip_stored(&entries))
                 .await
