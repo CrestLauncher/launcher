@@ -2,6 +2,18 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-beta.3] - 2026-12-14
+
+- Launcher version bumped to `1.0.0-beta.3` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- Offline accounts now show a full-body Steve pose in the account
+  drawer instead of the `pixel.png` placeholder.
+- The 3D skin preview keeps showing after switching skins: the
+  existing viewer canvas is moved into the rebuilt preview stage
+  instead of being left in the removed DOM.
+- CI actions bumped off deprecated Node 20 (`actions/cache` v6,
+  `actions/setup-java` v6).
+
 ## [1.0.0-beta.1] - 2026-12-14
 
 - Launcher version bumped to `1.0.0-beta.1` (npm/Tauri/Rust/Arch
