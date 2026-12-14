@@ -339,11 +339,19 @@ async fn fetch_tag_intersection(
     page: u64,
 ) -> Result<Vec<DirectoryEntry>, String> {
     use futures::StreamExt;
-    let mut tasks = futures::stream::iter(wanted.iter().enumerate().map(|(i, t): (usize, &String)| {
-        let url = tag_sort_url(t, page);
-        let tag = t.clone();
-        async move { (i, fetch_msl_list(&url, Some(&tag)).await) }
-    }))
+    // Own the job tuples first: async blocks created inside a
+    // closure over &String trip FnOnce lifetime generality on
+    // edition 2021 (the closure's opaque future captures the input
+    // lifetime even though everything is cloned/moved).
+    let jobs: Vec<(usize, String, String)> = wanted
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (i, tag_sort_url(t, page), t.clone()))
+        .collect();
+    let mut tasks = futures::stream::iter(
+        jobs.into_iter()
+            .map(|(i, url, tag)| async move { (i, fetch_msl_list(&url, Some(&tag)).await) }),
+    )
     .buffer_unordered(4);
     let mut oks: Vec<Option<Vec<DirectoryEntry>>> = (0..wanted.len()).map(|_| None).collect();
     while let Some((i, r)) = tasks.next().await {

@@ -247,7 +247,7 @@
           {#each top as r, i (r.address)}
             <button class="server list-in" style={`animation-delay:${i * 45}ms`} onclick={() => copyIp(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{i === 0 ? "#1" : "#2"} Played Server</div>
-              <div class="banner">{#if r.bannerVideoUrl}<video class="banner-img" muted loop playsinline preload="metadata" poster={bannerOf(r) || undefined} use:bannerObserver aria-label="">{#each bannerSources(r) as s (s)}<source src={s} type={s.endsWith(".mp4") ? "video/mp4" : "video/webm"} />{/each}</video>{:else if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{:else}<Icon name="Image" />{/if}{#if playersLabel(r)}<span class="players">{playersLabel(r)}</span>{/if}</div>
+              <div class="banner">{#if r.bannerVideoUrl}<video class="banner-img" muted loop playsinline preload="metadata" poster={bannerOf(r) || undefined} use:bannerObserver aria-hidden="true">{#each bannerSources(r) as s (s)}<source src={s} type={s.endsWith(".mp4") ? "video/mp4" : "video/webm"} />{/each}</video>{:else if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{:else}<Icon name="Image" />{/if}{#if playersLabel(r)}<span class="players">{playersLabel(r)}</span>{/if}</div>
               {#if r.tags?.length}<div class="tags" title={r.tags.join(", ")}>{r.tags.join(" · ")}</div>{/if}
               <div class="row">
                 <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
@@ -266,7 +266,7 @@
           {#each rest as r, i (r.address)}
             <button class="server list-in" style={`animation-delay:${Math.min((i + 2) * 40, 280)}ms`} onclick={() => copyIp(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{authLabel(r)}</div>
-              <div class="banner">{#if r.bannerVideoUrl}<video class="banner-img" muted loop playsinline preload="metadata" poster={bannerOf(r) || undefined} use:bannerObserver aria-label="">{#each bannerSources(r) as s (s)}<source src={s} type={s.endsWith(".mp4") ? "video/mp4" : "video/webm"} />{/each}</video>{:else if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{:else}<Icon name="Image" />{/if}{#if playersLabel(r)}<span class="players">{playersLabel(r)}</span>{/if}</div>
+              <div class="banner">{#if r.bannerVideoUrl}<video class="banner-img" muted loop playsinline preload="metadata" poster={bannerOf(r) || undefined} use:bannerObserver aria-hidden="true">{#each bannerSources(r) as s (s)}<source src={s} type={s.endsWith(".mp4") ? "video/mp4" : "video/webm"} />{/each}</video>{:else if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{:else}<Icon name="Image" />{/if}{#if playersLabel(r)}<span class="players">{playersLabel(r)}</span>{/if}</div>
               {#if r.tags?.length}<div class="tags" title={r.tags.join(", ")}>{r.tags.join(" · ")}</div>{/if}
               <div class="row">
                 <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
