@@ -1,31 +1,34 @@
-# Changes — launcher aligned 1:1 with launcher-ui-html
+# Changelog
 
-## This revision
+All notable changes to Crest Launcher are documented here.
+
+## [1.0.0-beta.1] - 2026-12-14
 
 - Launcher version bumped to `1.0.0-beta.1` (npm/Tauri/Rust/Arch
   metadata and the Settings footer label) for the beta.1 tag.
-
 - RAM sliders now size from the machine's installed memory
   (new `system_memory` backend command: `/proc/meminfo` on Linux,
   `sysctl` on macOS, `GlobalMemoryStatusEx` on Windows) instead of
   hardcoded 16 GB / 8 GB ranges; a saved allocation above the real
   RAM is clamped on open.
-
 - Instance downloads can be cancelled: a Cancel download button
   shows under the launch pill while working, backed by a backend
   cancel flag that aborts the install (client jar race, libraries,
   assets) and resets state to ready. Pressing Launch also reopens
   the console if it was hidden.
-
 - Server cards show a live "N playing" badge (the ping's online
   player count) in the banner corner.
-
 - Offline accounts can be created without a Microsoft account:
   the require-Microsoft-for-offline gate is removed entirely
   (backend const/setting, launch block, drawer check, and the
   hidden Debug toggle), so offline accounts and Guest launches
   are allowed by default. Old `requireMsForOffline` keys in
   existing settings files are ignored.
+- Release workflow: artifact names are normalized/flattened before
+  checksumming, and `workflow_dispatch` gained an optional release
+  tag input so a release can be published manually from CI.
+
+## [1.0.0-beta] - 2026-12-13
 
 - Server search now queries the whole minecraft-server-list.com
   catalog (its POST `/searcher/` form) instead of filtering only
