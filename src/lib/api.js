@@ -55,6 +55,15 @@ export async function installMod(project, version, loaders) {
 export async function uninstallMod(version, file) {
   return invoke("uninstall_mod", { version, file });
 }
+export async function modPreflight(version, loader, addon) {
+  return invoke("mod_preflight", { version, loader: loader ?? null, addon: addon ?? null });
+}
+export async function installMissingDeps(version, loader, addon) {
+  return invoke("install_missing_deps", { version, loader: loader ?? null, addon: addon ?? null });
+}
+export async function applyModUpdates(version, loader, addon) {
+  return invoke("apply_mod_updates", { version, loader: loader ?? null, addon: addon ?? null });
+}
 
 export async function searchSkins(mode, query, page) {
   return invoke("search_skins", { mode, query, page: page ?? 1 });

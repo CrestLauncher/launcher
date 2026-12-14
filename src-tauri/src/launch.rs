@@ -14,11 +14,9 @@ static GAME: std::sync::OnceLock<Mutex<Option<GameHandle>>> = std::sync::OnceLoc
 
 struct GameHandle {
     child: Arc<tokio::sync::Mutex<tokio::process::Child>>,
-    // Recorded for diagnostics; the runtime paths only read `child`.
-    #[allow(dead_code)]
     started: chrono::DateTime<chrono::Local>,
-    #[allow(dead_code)]
     version: String,
+    loader_label: String,
 }
 
 /// Resolve the java executable: settings override > JAVA_HOME > `java` on PATH.
@@ -476,6 +474,19 @@ pub async fn game_running() -> bool {
     is_game_running().await
 }
 
+/// (details, state, started_unix) for Discord presence, if running.
+pub(crate) async fn current_game_info() -> Option<(String, String, i64)> {
+    let lock = GAME.get_or_init(|| Mutex::new(None));
+    let guard = lock.lock().await;
+    guard.as_ref().map(|g| {
+        (
+            format!("Minecraft {}", g.version),
+            g.loader_label.clone(),
+            g.started.timestamp(),
+        )
+    })
+}
+
 /// Kill the running game.
 #[tauri::command]
 pub async fn kill_game() -> Result<bool, String> {
@@ -487,6 +498,7 @@ pub async fn kill_game() -> Result<bool, String> {
         let _ = inner.lock().await.start_kill();
         let lock = GAME.get_or_init(|| Mutex::new(None));
         *lock.lock().await = None;
+        crate::discord::clear_presence_async().await;
         Ok(true)
     } else {
         Ok(false)
@@ -911,16 +923,50 @@ pub(crate) async fn launch_game_inner(
     }
 
     // ---- modloader (Fabric/Forge/NeoForge; Crest is Fabric-only) ----
+    let profile_name = loader
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(&settings.selected_loader)
+        .to_string();
     let selection = crate::loaders::resolve_selection(
-        loader
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or(&settings.selected_loader),
+        &profile_name,
         addon
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or(&settings.selected_addon),
     )?;
+    let loader_label = match selection {
+        crate::loaders::LoaderKind::Fabric => "Fabric".to_string(),
+        crate::loaders::LoaderKind::Forge => "Forge".to_string(),
+        crate::loaders::LoaderKind::NeoForge => "NeoForge".to_string(),
+        crate::loaders::LoaderKind::None => {
+            if profile_name == "Crest" {
+                "Crest".to_string()
+            } else {
+                "Vanilla".to_string()
+            }
+        }
+    };
+
+    // Hard-conflict gate (backend enforcement behind the UI dialog):
+    // only confirmed hard conflicts block, and any check failure is
+    // logged and skipped so a slow Modrinth never stalls a launch.
+    if settings.compat
+        && settings.block_conflict
+        && selection != crate::loaders::LoaderKind::None
+    {
+        match crate::mods::preflight_hard_conflicts(&handle, &version_id, selection).await {
+            Ok(hard) if !hard.is_empty() => {
+                return Err(format!("Mod conflicts block launch: {}", hard.join("; ")));
+            }
+            Ok(_) => {}
+            Err(e) => events::log(
+                &handle,
+                ConsoleLineKind::Warn,
+                &format!("[Crest Launcher] Compatibility check skipped: {e}"),
+            ),
+        }
+    }
     let detail = crate::loaders::apply_loader(&handle, &java, &version_id, &vanilla_detail, selection)
         .await?;
 
@@ -1170,13 +1216,15 @@ pub(crate) async fn launch_game_inner(
         }
     });
 
+    let started_at = chrono::Local::now();
     {
         let lock = GAME.get_or_init(|| Mutex::new(None));
         let mut guard = lock.lock().await;
         *guard = Some(GameHandle {
             child: child.clone(),
-            started: chrono::Local::now(),
+            started: started_at,
             version: version_id.clone(),
+            loader_label: loader_label.clone(),
         });
     }
 
@@ -1204,6 +1252,7 @@ pub(crate) async fn launch_game_inner(
                 Ok(Some(status)) => {
                     let lock = GAME.get_or_init(|| Mutex::new(None));
                     *lock.lock().await = None;
+                    crate::discord::clear_presence_async().await;
                     events::log(&h4, ConsoleLineKind::Ok, &format!("[Crest Launcher] {v4} exited (code {status})."));
                     events::state(&h4, "ready");
                     events::progress(&h4, 0, "");
@@ -1213,6 +1262,7 @@ pub(crate) async fn launch_game_inner(
                 Err(e) => {
                     let lock = GAME.get_or_init(|| Mutex::new(None));
                     *lock.lock().await = None;
+                    crate::discord::clear_presence_async().await;
                     events::log(&h4, ConsoleLineKind::Error, &format!("[Crest Launcher] Game process error: {e}"));
                     events::state(&h4, "error");
                     return;
@@ -1222,6 +1272,14 @@ pub(crate) async fn launch_game_inner(
         }
     });
 
+    if settings.discord {
+        crate::discord::set_game_presence(
+            &format!("Minecraft {version_id}"),
+            &loader_label,
+            started_at.timestamp(),
+        )
+        .await;
+    }
     events::progress(&handle, 100, "");
     events::state(&handle, "running");
     events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest Launcher] Game launched successfully (pid {pid:?})"));

@@ -26,6 +26,16 @@ pub async fn set_settings(app: AppHandle, patch: Value) -> Result<Settings, Stri
         s.min_ram = s.max_ram;
     }
     state::save_settings(&app, &s).await?;
+    // Discord presence follows the toggle immediately.
+    if patch.get("discord").is_some() {
+        if s.discord {
+            if let Some((details, state, started)) = crate::launch::current_game_info().await {
+                crate::discord::set_game_presence(&details, &state, started).await;
+            }
+        } else {
+            crate::discord::clear_presence_async().await;
+        }
+    }
     Ok(s.clone().with_resolved_folders())
 }
 

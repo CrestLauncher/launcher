@@ -1,0 +1,76 @@
+//! Discord Rich Presence (optional; settings.discord).
+//!
+//! Uses the `discord-rich-presence` IPC client over Discord's local
+//! named pipe. The application ID is intentionally left empty: with
+//! no ID configured every function here is a no-op. Set
+//! `DISCORD_APP_ID` to your Discord application's ID (and upload
+//! assets in the Discord developer portal) to enable the feature.
+//! Any connection failure (Discord not running, IPC unavailable) is
+//! swallowed silently so launching is never delayed or blocked.
+
+use discord_rich_presence::activity::{Activity, Timestamps};
+use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
+use std::sync::Mutex;
+
+pub const DISCORD_APP_ID: &str = "";
+
+static CLIENT: Mutex<Option<DiscordIpcClient>> = Mutex::new(None);
+
+fn enabled() -> bool {
+    !DISCORD_APP_ID.is_empty()
+}
+
+/// Clear the current presence and disconnect. Blocking (brief IPC
+/// IO) — call from synchronous contexts or via `clear_presence_async`.
+pub fn clear_presence() {
+    if !enabled() {
+        return;
+    }
+    let taken = CLIENT.lock().map(|mut g| g.take()).unwrap_or(None);
+    if let Some(mut client) = taken {
+        let _ = client.clear_activity();
+        // Dropping the client closes the IPC pipe.
+    }
+}
+
+pub async fn clear_presence_async() {
+    let _ = tokio::task::spawn_blocking(clear_presence).await;
+}
+
+fn set_presence_blocking(details: &str, state: &str, started_unix: i64) {
+    if !enabled() {
+        return;
+    }
+    let Ok(mut guard) = CLIENT.lock() else {
+        return;
+    };
+    if guard.is_none() {
+        let mut client = DiscordIpcClient::new(DISCORD_APP_ID);
+        if client.connect().is_err() {
+            return; // Discord not running: fail silently.
+        }
+        *guard = Some(client);
+    }
+    let activity = Activity::new()
+        .details(details)
+        .state(state)
+        .timestamps(Timestamps::new().start(started_unix));
+    if let Some(client) = guard.as_mut() {
+        let _ = client.set_activity(activity);
+    }
+}
+
+/// Show "Minecraft <version>" with the loader/profile as state and
+/// elapsed time from `started_unix`. Never blocks the caller on IPC
+/// connection attempts beyond a quick spawn_blocking hop.
+pub async fn set_game_presence(details: &str, state: &str, started_unix: i64) {
+    if !enabled() {
+        return;
+    }
+    let details = details.to_string();
+    let state = state.to_string();
+    let _ = tokio::task::spawn_blocking(move || {
+        set_presence_blocking(&details, &state, started_unix)
+    })
+    .await;
+}

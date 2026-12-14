@@ -147,8 +147,16 @@
     try {
       // Prefer a build for the loader(s) selected in the filters;
       // otherwise any loader this mod ships for the selected version.
-      await api.installMod(m.slug, $selectedVersion, loadersOn.length ? loadersOn : m.loaders);
-      toast(`Installed ${m.name} for ${$selectedVersion}`, "ok");
+      const res = await api.installMod(m.slug, $selectedVersion, loadersOn.length ? loadersOn : m.loaders);
+      if (res?.unmet?.length) {
+        toast(
+          `Installed ${m.name}, but could not install: ${res.unmet.join(", ")}`,
+          "error",
+        );
+      } else {
+        const extra = res?.dependencies?.length ? ` (+ ${res.dependencies.join(", ")})` : "";
+        toast(`Installed ${m.name}${extra} for ${$selectedVersion}`, "ok");
+      }
     } catch (e) {
       toast(e?.message || String(e), "error");
     } finally {

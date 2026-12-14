@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
+  import ModIssuesDialog from "../components/ModIssuesDialog.svelte";
   import * as api from "../api.js";
   import {
     news,
@@ -14,6 +15,7 @@
     consoleOpen,
     patchSettings,
     settings,
+    page,
     toast,
   } from "../stores.js";
 
@@ -265,6 +267,31 @@
   );
 
   let launching = $state(false);
+  // Reusable preflight dialog (updates / missing deps / conflicts).
+  let modDialog = $state(null);
+  let modDialogResolve = null;
+  function askModDialog(cfg) {
+    return new Promise((resolve) => {
+      modDialog = cfg;
+      modDialogResolve = resolve;
+    });
+  }
+  function onModDialogChoice(v) {
+    const r = modDialogResolve;
+    modDialog = null;
+    modDialogResolve = null;
+    r?.(v);
+  }
+  async function safePreflight() {
+    try {
+      return await api.modPreflight($selectedVersion, $selectedLoader, $selectedAddon);
+    } catch (e) {
+      // Modrinth unreachable/slow must never stall a launch.
+      toast(`Mod checks unavailable, launching anyway (${e?.message || e})`, "info");
+      return null;
+    }
+  }
+
   async function launch() {
     // Launching always shows the console (reopens it if hidden) so
     // download/launch progress and errors are visible.
@@ -272,6 +299,91 @@
     if (launching || $launchState === "working") return;
     launching = true;
     try {
+      const isVanilla = $selectedAddon === "vanilla" || $selectedAddon === "base";
+      if (!isVanilla) {
+        let pre = await safePreflight();
+
+        // 1) Mod updates first (never applied without a choice).
+        if (pre?.updates?.length) {
+          const choice = await askModDialog({
+            title: "Mod updates available",
+            lines: pre.updates.map((u) => `${u.name}: ${u.oldVersion} → ${u.newVersion}`),
+            buttons: [
+              { label: "Update and launch", value: "update", primary: true },
+              { label: "Launch without updating", value: "skip" },
+              { label: "Cancel", value: "cancel" },
+            ],
+          });
+          if (choice === "cancel") return;
+          if (choice === "update") {
+            const res = await api.applyModUpdates($selectedVersion, $selectedLoader, $selectedAddon);
+            if (res?.failed?.length) {
+              toast(`Some updates failed, old versions kept: ${res.failed.join("; ")}`, "error");
+            } else if (res?.updated?.length) {
+              const deps = res.installedDeps?.length
+                ? ` Installed new dependencies: ${res.installedDeps.join(", ")}.`
+                : "";
+              toast(`Mods updated.${deps}`, "ok");
+            }
+            if (res?.unmet?.length) {
+              toast(`Could not install some new dependencies: ${res.unmet.join(", ")}`, "error");
+            }
+            pre = await safePreflight();
+          }
+        }
+
+        // 2) Missing dependencies: offer to install them.
+        if (pre?.missing?.length && $settings?.deps) {
+          const choice = await askModDialog({
+            title: "Missing dependencies",
+            lines: pre.missing.map(
+              (m) => `${m.name} (required by ${m.requiredBy.join(", ")})`,
+            ),
+            buttons: [
+              { label: "Install and launch", value: "install", primary: true },
+              { label: "Launch without", value: "skip" },
+              { label: "Cancel", value: "cancel" },
+            ],
+          });
+          if (choice === "cancel") return;
+          if (choice === "install") {
+            const res = await api.installMissingDeps($selectedVersion, $selectedLoader, $selectedAddon);
+            if (res?.installed?.length) {
+              toast(`Installed: ${res.installed.join(", ")}`, "ok");
+            }
+            if (res?.unmet?.length) {
+              toast(`Could not install: ${res.unmet.join(", ")}`, "error");
+            }
+            pre = await safePreflight();
+          }
+        }
+
+        // 3) Compatibility issues on the final mod set.
+        const issues = pre?.issues ?? [];
+        if (issues.length) {
+          const hard = issues.some((i) => i.severity === "hard");
+          const blocked = hard && pre.blockConflict;
+          const choice = await askModDialog({
+            title: blocked ? "Mod conflicts block launch" : "Mod compatibility issues",
+            lines: issues.map((i) => `${i.message} — ${i.fix}`),
+            buttons: blocked
+              ? [
+                  { label: "Open Mods", value: "mods", primary: true },
+                  { label: "Cancel", value: "cancel" },
+                ]
+              : [
+                  { label: "Launch anyway", value: "launch", primary: true },
+                  { label: "Open Mods", value: "mods" },
+                  { label: "Cancel", value: "cancel" },
+                ],
+          });
+          if (choice === "cancel") return;
+          if (choice === "mods") {
+            page.set("mods");
+            return;
+          }
+        }
+      }
       await api.launchGame($selectedVersion, $selectedLoader, $selectedAddon);
     } catch (e) {
       const msg = e?.message || String(e);
@@ -354,6 +466,14 @@
 </script>
 
 <div class="playpage">
+{#if modDialog}
+  <ModIssuesDialog
+    title={modDialog.title}
+    lines={modDialog.lines}
+    buttons={modDialog.buttons}
+    onchoose={onModDialogChoice}
+  />
+{/if}
 <section class="hero" class:picking={open} class:detail-open={open && view === "detail"} aria-label="Launch">
   <div class="launch" class:busy={launching || $launchState === "working"} id="launch" aria-label="Launch">
     <button type="button" class="launch-go" id="launch-go" onclick={launch}>

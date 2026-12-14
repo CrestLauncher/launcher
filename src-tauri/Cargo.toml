@@ -36,6 +36,7 @@ flate2 = "1"
 async-trait = "0.1"
 urlencoding = "2"
 percent-encoding = "2"
+discord-rich-presence = "0.2"
 
 [dev-dependencies]
 tokio-test = "0.4"

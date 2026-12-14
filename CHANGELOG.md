@@ -2,6 +2,22 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [Unreleased]
+
+- Mod installs now resolve required dependencies recursively
+  (matching your game version and loader, by SHA-1 identification
+  so hand-added jars are recognised) and tell you what else was
+  installed, or which dependency could not be found.
+- Launch now runs mod checks first: compatible-version updates
+  are offered before launch (old versions kept on any failure),
+  missing dependencies can be installed from the launch dialog,
+  and compatibility problems are listed with suggested fixes —
+  hard conflicts can block launch entirely when that setting is
+  on, enforced in the backend as well as the UI.
+- Optional Discord Rich Presence shows the running game version
+  and loader with elapsed time (off unless an application ID is
+  configured in Settings > Privacy).
+
 ## [1.0.0-alpha.5] - 2026-12-14
 
 - Launcher version bumped to `1.0.0-alpha.5` (npm/Tauri/Rust/Arch

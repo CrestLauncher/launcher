@@ -622,6 +622,1018 @@ pub async fn list_installed_mods(app: AppHandle, version: String) -> Result<Vec<
     Ok(out)
 }
 
+// ---------- dependency resolution, compat checks, updates ----------
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DepInfo {
+    pub project_id: String,
+    pub dependency_type: String,
+    pub version_id: Option<String>,
+    pub file_name: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct ModVersionInfo {
+    version_id: String,
+    project_id: String,
+    version_number: String,
+    name: String,
+    game_versions: Vec<String>,
+    loaders: Vec<String>,
+    dependencies: Vec<DepInfo>,
+    file_name: String,
+    url: String,
+    sha1: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct InstalledModInfo {
+    file: String,
+    sha1: Option<String>,
+    project_id: Option<String>,
+    version_id: Option<String>,
+    version_number: Option<String>,
+    name: Option<String>,
+    game_versions: Vec<String>,
+    loaders: Vec<String>,
+    dependencies: Vec<DepInfo>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PreflightIssue {
+    pub kind: String, // duplicate | wrong-loader | wrong-version | incompatible | missing-dep
+    pub severity: String, // "hard" | "warning"
+    pub mod_file: String,
+    pub project_id: Option<String>,
+    pub message: String,
+    pub fix: String,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MissingDep {
+    pub project_id: String,
+    pub name: String,
+    pub dependency_type: String,
+    pub required_by: Vec<String>,
+    pub version_id: Option<String>,
+    pub version_number: Option<String>,
+    pub file_name: Option<String>,
+    pub url: Option<String>,
+    pub sha1: Option<String>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfo {
+    pub file: String,
+    pub project_id: String,
+    pub name: String,
+    pub old_version: String,
+    pub new_version: String,
+    pub new_version_id: String,
+    pub new_file_name: String,
+    pub new_url: String,
+    pub sha1: Option<String>,
+    pub dependencies: Vec<DepInfo>,
+}
+
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ModPreflight {
+    pub issues: Vec<PreflightIssue>,
+    pub missing: Vec<MissingDep>,
+    pub updates: Vec<UpdateInfo>,
+    pub block_conflict: bool,
+}
+
+#[derive(Clone, Debug)]
+struct DepRequest {
+    project_id: String,
+    version_id: Option<String>,
+    required_by: String,
+}
+
+#[derive(Clone, Debug)]
+struct MissingRaw {
+    project_id: String,
+    version_id: Option<String>,
+    dependency_type: String,
+    required_by: Vec<String>,
+}
+
+fn str_array(v: &serde_json::Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+        .unwrap_or_default()
+}
+
+fn parse_dependencies(v: &serde_json::Value) -> Vec<DepInfo> {
+    v["dependencies"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|d| {
+                    let pid = d["project_id"].as_str()?;
+                    Some(DepInfo {
+                        project_id: pid.to_string(),
+                        dependency_type: d["dependency_type"]
+                            .as_str()
+                            .unwrap_or("required")
+                            .to_string(),
+                        version_id: d["version_id"].as_str().map(str::to_string),
+                        file_name: d["file_name"].as_str().map(str::to_string),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_mod_version(v: &serde_json::Value) -> Option<ModVersionInfo> {
+    let files = v["files"].as_array()?;
+    let file = files
+        .iter()
+        .find(|f| f["primary"].as_bool().unwrap_or(false))
+        .or_else(|| files.first())?;
+    Some(ModVersionInfo {
+        version_id: v["id"].as_str()?.to_string(),
+        project_id: v["project_id"].as_str()?.to_string(),
+        version_number: v["version_number"].as_str().unwrap_or_default().to_string(),
+        name: v["name"].as_str().unwrap_or_default().to_string(),
+        game_versions: str_array(&v["game_versions"]),
+        loaders: str_array(&v["loaders"]),
+        dependencies: parse_dependencies(v),
+        file_name: file["filename"].as_str().unwrap_or("mod.jar").to_string(),
+        url: file["url"].as_str().unwrap_or_default().to_string(),
+        sha1: file["hashes"]["sha1"].as_str().map(str::to_string),
+    })
+}
+
+fn version_compatible(info: &ModVersionInfo, game_version: &str, loader: &str) -> bool {
+    let game_ok = info.game_versions.is_empty()
+        || info.game_versions.iter().any(|g| g == game_version);
+    let loader_ok = loader.is_empty()
+        || info.loaders.is_empty()
+        || info
+            .loaders
+            .iter()
+            .any(|l| facet_slug(l) == facet_slug(loader));
+    game_ok && loader_ok
+}
+
+fn pick_compatible(
+    candidates: &[ModVersionInfo],
+    game_version: &str,
+    loader: &str,
+    pinned: Option<&str>,
+) -> Option<ModVersionInfo> {
+    if let Some(pid) = pinned {
+        if let Some(hit) = candidates
+            .iter()
+            .find(|c| c.version_id == pid && version_compatible(c, game_version, loader))
+        {
+            return Some(hit.clone());
+        }
+    }
+    candidates
+        .iter()
+        .find(|c| version_compatible(c, game_version, loader))
+        .cloned()
+}
+
+/// Pure dependency planner: breadth-first over the candidate maps,
+/// skipping already-installed projects, guarding cycles/duplicates
+/// with a visited set. Returns (versions to install, unmet project ids).
+fn plan_dependencies(
+    roots: Vec<DepRequest>,
+    installed_projects: &std::collections::HashSet<String>,
+    versions_by_project: &std::collections::HashMap<String, Vec<ModVersionInfo>>,
+    versions_by_id: &std::collections::HashMap<String, ModVersionInfo>,
+    game_version: &str,
+    loader: &str,
+) -> (Vec<ModVersionInfo>, Vec<String>) {
+    let mut queue: std::collections::VecDeque<DepRequest> = roots.into();
+    let mut visited: std::collections::HashSet<String> = installed_projects.clone();
+    let mut planned: Vec<ModVersionInfo> = Vec::new();
+    let mut planned_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut unmet: Vec<String> = Vec::new();
+    while let Some(req) = queue.pop_front() {
+        if !visited.insert(req.project_id.clone()) {
+            continue;
+        }
+        let mut candidates: Vec<ModVersionInfo> = Vec::new();
+        if let Some(vid) = &req.version_id {
+            if let Some(v) = versions_by_id.get(vid) {
+                candidates.push(v.clone());
+            }
+        }
+        if let Some(list) = versions_by_project.get(&req.project_id) {
+            candidates.extend(list.iter().cloned());
+        }
+        match pick_compatible(&candidates, game_version, loader, req.version_id.as_deref()) {
+            Some(info) => {
+                for d in &info.dependencies {
+                    if d.dependency_type == "required" {
+                        queue.push_back(DepRequest {
+                            project_id: d.project_id.clone(),
+                            version_id: d.version_id.clone(),
+                            required_by: info.file_name.clone(),
+                        });
+                    }
+                }
+                if planned_ids.insert(info.project_id.clone()) {
+                    planned.push(info);
+                }
+            }
+            None => {
+                if !unmet.contains(&req.project_id) {
+                    unmet.push(req.project_id.clone());
+                }
+            }
+        }
+    }
+    (planned, unmet)
+}
+
+async fn fetch_project_versions(project_id: &str) -> Result<Vec<ModVersionInfo>, String> {
+    let url = format!(
+        "{MODRINTH}/project/{}/version",
+        urlencoding::encode(project_id)
+    );
+    let list = http::get_json(&url).await?;
+    Ok(list
+        .as_array()
+        .map(|a| a.iter().filter_map(parse_mod_version).collect())
+        .unwrap_or_default())
+}
+
+async fn project_title(project_id: &str) -> String {
+    let url = format!("{MODRINTH}/project/{}", urlencoding::encode(project_id));
+    match http::get_json(&url).await {
+        Ok(v) => v["title"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(project_id)
+            .to_string(),
+        Err(_) => project_id.to_string(),
+    }
+}
+
+/// Fetch candidate versions for every reachable project, then run
+/// the pure planner. Returns (versions to install, unmet project ids).
+async fn resolve_dependencies(
+    roots: Vec<DepRequest>,
+    installed_projects: &std::collections::HashSet<String>,
+    game_version: &str,
+    loader: &str,
+) -> (Vec<ModVersionInfo>, Vec<String>) {
+    let mut by_project: std::collections::HashMap<String, Vec<ModVersionInfo>> =
+        std::collections::HashMap::new();
+    let mut by_id: std::collections::HashMap<String, ModVersionInfo> =
+        std::collections::HashMap::new();
+    let mut pending: Vec<String> = roots.iter().map(|r| r.project_id.clone()).collect();
+    let mut planned: Vec<ModVersionInfo> = Vec::new();
+    let mut unmet: Vec<String> = Vec::new();
+    for _ in 0..12 {
+        let mut fetched_any = false;
+        let mut next_pending: Vec<String> = Vec::new();
+        for pid in pending.drain(..) {
+            if by_project.contains_key(&pid) || installed_projects.contains(&pid) {
+                continue;
+            }
+            match fetch_project_versions(&pid).await {
+                Ok(list) => {
+                    for v in &list {
+                        by_id.insert(v.version_id.clone(), v.clone());
+                    }
+                    by_project.insert(pid, list);
+                    fetched_any = true;
+                }
+                Err(_) => {
+                    by_project.insert(pid, Vec::new());
+                }
+            }
+        }
+        let (p, u) = plan_dependencies(
+            roots.clone(),
+            installed_projects,
+            &by_project,
+            &by_id,
+            game_version,
+            loader,
+        );
+        planned = p;
+        unmet = u;
+        for info in &planned {
+            for d in &info.dependencies {
+                if d.dependency_type == "required"
+                    && !installed_projects.contains(&d.project_id)
+                    && !by_project.contains_key(&d.project_id)
+                    && !next_pending.contains(&d.project_id)
+                {
+                    next_pending.push(d.project_id.clone());
+                }
+            }
+        }
+        if next_pending.is_empty() {
+            break;
+        }
+        pending = next_pending;
+        if !fetched_any && pending.iter().all(|p| by_project.contains_key(p)) {
+            break;
+        }
+    }
+    (planned, unmet)
+}
+
+fn sha1_hex(bytes: &[u8]) -> String {
+    use sha1::{Digest, Sha1};
+    hex::encode(Sha1::digest(bytes))
+}
+
+/// Identify installed jars by SHA-1 via Modrinth's /version_files.
+/// Unknown files (hand-added) come back with no project info.
+async fn identify_installed(
+    app: &AppHandle,
+    version: &str,
+) -> Result<Vec<InstalledModInfo>, String> {
+    let dir = paths::mods_dir(app, version);
+    let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            if e.path().extension().map(|x| x == "jar").unwrap_or(false) {
+                files.push((
+                    e.file_name().to_string_lossy().to_string(),
+                    e.path(),
+                ));
+            }
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut infos: Vec<InstalledModInfo> = Vec::new();
+    let mut hashes: Vec<String> = Vec::new();
+    for (file, path) in &files {
+        let sha = match tokio::fs::read(path).await {
+            Ok(bytes) => Some(sha1_hex(&bytes)),
+            Err(_) => None,
+        };
+        if let Some(s) = &sha {
+            hashes.push(s.clone());
+        }
+        infos.push(InstalledModInfo {
+            file: file.clone(),
+            sha1: sha,
+            project_id: None,
+            version_id: None,
+            version_number: None,
+            name: None,
+            game_versions: Vec::new(),
+            loaders: Vec::new(),
+            dependencies: Vec::new(),
+        });
+    }
+    if !hashes.is_empty() {
+        if let Ok(resp) = http::post_json(
+            &format!("{MODRINTH}/version_files"),
+            &serde_json::json!({ "hashes": hashes, "algorithm": "sha1" }),
+        )
+        .await
+        {
+            if let Some(obj) = resp.as_object() {
+                let by_hash: std::collections::HashMap<String, ModVersionInfo> = obj
+                    .iter()
+                    .filter_map(|(h, v)| parse_mod_version(v).map(|i| (h.clone(), i)))
+                    .collect();
+                for info in &mut infos {
+                    if let Some(sha) = &info.sha1 {
+                        if let Some(mv) = by_hash.get(sha) {
+                            info.project_id = Some(mv.project_id.clone());
+                            info.version_id = Some(mv.version_id.clone());
+                            info.version_number = Some(mv.version_number.clone());
+                            info.name = Some(mv.name.clone());
+                            info.game_versions = mv.game_versions.clone();
+                            info.loaders = mv.loaders.clone();
+                            info.dependencies = mv.dependencies.clone();
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(infos)
+}
+
+/// Required dependencies of identified mods that are not satisfied
+/// by an installed project (exact version when the dep pins one).
+fn missing_dependencies(installed: &[InstalledModInfo]) -> Vec<MissingRaw> {
+    let installed_projects: std::collections::HashSet<String> = installed
+        .iter()
+        .filter_map(|m| m.project_id.clone())
+        .collect();
+    let installed_versions: std::collections::HashSet<String> = installed
+        .iter()
+        .filter_map(|m| m.version_id.clone())
+        .collect();
+    let mut out: Vec<MissingRaw> = Vec::new();
+    for m in installed {
+        if m.project_id.is_none() {
+            continue;
+        }
+        for d in &m.dependencies {
+            if d.dependency_type != "required" {
+                continue;
+            }
+            let satisfied = installed_projects.contains(&d.project_id)
+                && match &d.version_id {
+                    None => true,
+                    Some(vid) => installed_versions.contains(vid),
+                };
+            if satisfied {
+                continue;
+            }
+            match out.iter_mut().find(|r| {
+                r.project_id == d.project_id && r.version_id == d.version_id
+            }) {
+                Some(existing) => {
+                    if !existing.required_by.contains(&m.file) {
+                        existing.required_by.push(m.file.clone());
+                    }
+                }
+                None => out.push(MissingRaw {
+                    project_id: d.project_id.clone(),
+                    version_id: d.version_id.clone(),
+                    dependency_type: d.dependency_type.clone(),
+                    required_by: vec![m.file.clone()],
+                }),
+            }
+        }
+    }
+    out
+}
+
+fn installed_project_set(installed: &[InstalledModInfo]) -> std::collections::HashSet<String> {
+    installed
+        .iter()
+        .filter_map(|m| m.project_id.clone())
+        .collect()
+}
+
+/// Compatibility classification (pure; unit-tested). Unknown files
+/// are never conflicts. Hard = will not load / declared
+/// incompatible; warning = cannot be verified.
+fn classify_issues(
+    installed: &[InstalledModInfo],
+    game_version: &str,
+    loader_slug: &str,
+    missing: &[MissingRaw],
+) -> Vec<PreflightIssue> {
+    let mut issues: Vec<PreflightIssue> = Vec::new();
+    let push = |kind: &str,
+                severity: &str,
+                file: &str,
+                project_id: Option<String>,
+                message: String,
+                fix: &str,
+                issues: &mut Vec<PreflightIssue>| {
+        issues.push(PreflightIssue {
+            kind: kind.to_string(),
+            severity: severity.to_string(),
+            mod_file: file.to_string(),
+            project_id,
+            message,
+            fix: fix.to_string(),
+        });
+    };
+
+    // Same project installed twice.
+    let mut by_project: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
+    for m in installed {
+        if let Some(pid) = &m.project_id {
+            by_project.entry(pid.clone()).or_default().push(m.file.clone());
+        }
+    }
+    for (pid, files) in &by_project {
+        if files.len() > 1 {
+            push(
+                "duplicate",
+                "hard",
+                &files.join(", "),
+                Some(pid.clone()),
+                format!("{} is installed {} times", pid, files.len()),
+                "Remove the extra copy in the Mods page.",
+                &mut issues,
+            );
+        }
+    }
+
+    let installed_ids: std::collections::HashSet<String> = by_project.keys().cloned().collect();
+    let mut incompatible_pairs: std::collections::HashSet<(String, String)> =
+        std::collections::HashSet::new();
+    for m in installed {
+        let Some(pid) = &m.project_id else { continue };
+        if !loader_slug.is_empty()
+            && !m.loaders.is_empty()
+            && !m.loaders.iter().any(|l| facet_slug(l) == facet_slug(loader_slug))
+        {
+            push(
+                "wrong-loader",
+                "hard",
+                &m.file,
+                Some(pid.clone()),
+                format!("{} is not for the {} loader", m.file, loader_slug),
+                "Install the version built for this loader.",
+                &mut issues,
+            );
+        }
+        if !m.game_versions.is_empty() && !m.game_versions.iter().any(|g| g == game_version) {
+            push(
+                "wrong-version",
+                "warning",
+                &m.file,
+                Some(pid.clone()),
+                format!("{} is not listed for Minecraft {}", m.file, game_version),
+                "Install the build for this game version if available.",
+                &mut issues,
+            );
+        }
+        for d in &m.dependencies {
+            if d.dependency_type == "incompatible" && installed_ids.contains(&d.project_id) {
+                let key = if pid < &d.project_id {
+                    (pid.clone(), d.project_id.clone())
+                } else {
+                    (d.project_id.clone(), pid.clone())
+                };
+                if incompatible_pairs.insert(key) {
+                    push(
+                        "incompatible",
+                        "hard",
+                        &m.file,
+                        Some(pid.clone()),
+                        format!("{} declares itself incompatible with {}", m.file, d.project_id),
+                        "Remove one of the two mods.",
+                        &mut issues,
+                    );
+                }
+            }
+        }
+    }
+
+    for miss in missing {
+        push(
+            "missing-dep",
+            "hard",
+            &miss.required_by.join(", "),
+            Some(miss.project_id.clone()),
+            format!("Missing required dependency {}", miss.project_id),
+            "Install it from the Mods page, or enable dependency auto-install.",
+            &mut issues,
+        );
+    }
+    issues
+}
+
+/// Pick newer compatible versions from a /version_files/update map
+/// (keyed by the installed file's SHA-1). Pure; unit-tested.
+fn select_updates(
+    installed: &[InstalledModInfo],
+    by_old_hash: &std::collections::HashMap<String, ModVersionInfo>,
+    game_version: &str,
+    loader: &str,
+) -> Vec<UpdateInfo> {
+    let mut out = Vec::new();
+    for m in installed {
+        let Some(sha) = &m.sha1 else { continue };
+        let Some(up) = by_old_hash.get(sha) else { continue };
+        if Some(&up.version_id) == m.version_id.as_ref() {
+            continue;
+        }
+        if !version_compatible(up, game_version, loader) {
+            continue;
+        }
+        out.push(UpdateInfo {
+            file: m.file.clone(),
+            project_id: up.project_id.clone(),
+            name: m
+                .name
+                .clone()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| up.name.clone()),
+            old_version: m.version_number.clone().unwrap_or_default(),
+            new_version: up.version_number.clone(),
+            new_version_id: up.version_id.clone(),
+            new_file_name: up.file_name.clone(),
+            new_url: up.url.clone(),
+            sha1: up.sha1.clone(),
+            dependencies: up.dependencies.clone(),
+        });
+    }
+    out
+}
+
+async fn compute_updates(
+    installed: &[InstalledModInfo],
+    game_version: &str,
+    loader: &str,
+) -> Result<Vec<UpdateInfo>, String> {
+    let hashes: Vec<String> = installed
+        .iter()
+        .filter_map(|m| m.sha1.clone())
+        .collect();
+    if hashes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let resp = http::post_json(
+        &format!("{MODRINTH}/version_files/update"),
+        &serde_json::json!({ "hashes": hashes, "algorithm": "sha1" }),
+    )
+    .await?;
+    let mut by_hash: std::collections::HashMap<String, ModVersionInfo> =
+        std::collections::HashMap::new();
+    if let Some(obj) = resp.as_object() {
+        for (h, v) in obj {
+            if let Some(info) = parse_mod_version(v) {
+                by_hash.insert(h.clone(), info);
+            }
+        }
+    }
+    Ok(select_updates(installed, &by_hash, game_version, loader))
+}
+
+fn loader_slug(kind: crate::loaders::LoaderKind) -> &'static str {
+    match kind {
+        crate::loaders::LoaderKind::Fabric => "fabric",
+        crate::loaders::LoaderKind::Forge => "forge",
+        crate::loaders::LoaderKind::NeoForge => "neoforge",
+        crate::loaders::LoaderKind::None => "",
+    }
+}
+
+async fn resolve_selection(
+    app: &AppHandle,
+    loader: Option<String>,
+    addon: Option<String>,
+) -> Result<(crate::loaders::LoaderKind, bool), String> {
+    let settings = crate::state::State::global()
+        .settings
+        .read()
+        .await
+        .clone();
+    let _ = app;
+    let profile = loader
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(&settings.selected_loader);
+    let addon_s = addon
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or(&settings.selected_addon);
+    let kind = crate::loaders::resolve_selection(profile, addon_s)?;
+    Ok((kind, settings.deps))
+}
+
+/// Filenames from Modrinth are untrusted: keep only the final path
+/// component and require a .jar name.
+fn safe_file_name(name: &str) -> Result<String, String> {
+    let base = std::path::Path::new(name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    if base.is_empty() || base == "." || base == ".." || !base.to_ascii_lowercase().ends_with(".jar") {
+        return Err(format!("Refusing unsafe mod filename: {name}"));
+    }
+    Ok(base.to_string())
+}
+
+async fn download_mod_file(
+    app: &AppHandle,
+    game_version: &str,
+    info: &ModVersionInfo,
+) -> Result<String, String> {
+    let safe = safe_file_name(&info.file_name)?;
+    let dest = paths::mods_dir(app, game_version).join(&safe);
+    http::download_file(&info.url, &dest, info.sha1.as_deref(), None, &|_d, _t| {}).await?;
+    events::log(
+        app,
+        ConsoleLineKind::Ok,
+        &format!("[Mods] Installed {safe} for {game_version}"),
+    );
+    Ok(safe)
+}
+
+/// Group raw missing deps by project (merging required_by lists).
+fn group_missing(raw: &[MissingRaw]) -> Vec<MissingRaw> {
+    let mut out: Vec<MissingRaw> = Vec::new();
+    for r in raw {
+        match out
+            .iter_mut()
+            .find(|g| g.project_id == r.project_id && g.version_id == r.version_id)
+        {
+            Some(g) => {
+                for f in &r.required_by {
+                    if !g.required_by.contains(f) {
+                        g.required_by.push(f.clone());
+                    }
+                }
+            }
+            None => out.push(r.clone()),
+        }
+    }
+    out
+}
+
+/// Resolve + download every missing required dependency.
+/// Returns (installed filenames, unmet display names).
+async fn install_missing_for(
+    app: &AppHandle,
+    game_version: &str,
+    loader: &str,
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let installed = identify_installed(app, game_version).await?;
+    let raw = missing_dependencies(&installed);
+    if raw.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let roots: Vec<DepRequest> = raw
+        .iter()
+        .map(|r| DepRequest {
+            project_id: r.project_id.clone(),
+            version_id: r.version_id.clone(),
+            required_by: r.required_by.join(", "),
+        })
+        .collect();
+    let (planned, unmet_ids) =
+        resolve_dependencies(roots, &installed_project_set(&installed), game_version, loader)
+            .await;
+    let mut done: Vec<String> = Vec::new();
+    let mut unmet: Vec<String> = Vec::new();
+    for info in &planned {
+        match download_mod_file(app, game_version, info).await {
+            Ok(f) => done.push(f),
+            Err(e) => unmet.push(format!("{}: {e}", info.file_name)),
+        }
+    }
+    for pid in unmet_ids {
+        unmet.push(project_title(&pid).await);
+    }
+    Ok((done, unmet))
+}
+
+/// Structured preflight for the Launch flow: compat issues, missing
+/// dependencies (with install candidates when deps are enabled) and
+/// available updates. Vanilla (modless) selections and all-settings-
+/// off short-circuit to an empty result without network calls.
+#[tauri::command]
+pub async fn mod_preflight(
+    app: AppHandle,
+    version: String,
+    loader: Option<String>,
+    addon: Option<String>,
+) -> Result<ModPreflight, String> {
+    let settings = crate::state::State::global()
+        .settings
+        .read()
+        .await
+        .clone();
+    let empty = ModPreflight {
+        issues: Vec::new(),
+        missing: Vec::new(),
+        updates: Vec::new(),
+        block_conflict: settings.block_conflict,
+    };
+    let (kind, _) = match resolve_selection(&app, loader, addon).await {
+        Ok(v) => v,
+        Err(e) => {
+            events::log(&app, ConsoleLineKind::Warn, &format!("[Mods] Preflight skipped: {e}"));
+            return Ok(empty);
+        }
+    };
+    let slug = loader_slug(kind);
+    if slug.is_empty() || !(settings.compat || settings.deps || settings.auto_update_mods) {
+        return Ok(empty);
+    }
+    let installed = match identify_installed(&app, &version).await {
+        Ok(v) => v,
+        Err(e) => {
+            events::log(
+                &app,
+                ConsoleLineKind::Warn,
+                &format!("[Mods] Mod check skipped (could not read mods folder): {e}"),
+            );
+            return Ok(empty);
+        }
+    };
+    let raw_missing = missing_dependencies(&installed);
+    let issues = if settings.compat {
+        classify_issues(&installed, &version, slug, &raw_missing)
+    } else {
+        Vec::new()
+    };
+
+    let mut missing: Vec<MissingDep> = Vec::new();
+    if settings.deps && !raw_missing.is_empty() {
+        let roots: Vec<DepRequest> = raw_missing
+            .iter()
+            .map(|r| DepRequest {
+                project_id: r.project_id.clone(),
+                version_id: r.version_id.clone(),
+                required_by: r.required_by.join(", "),
+            })
+            .collect();
+        let (planned, _unmet) = resolve_dependencies(
+            roots,
+            &installed_project_set(&installed),
+            &version,
+            slug,
+        )
+        .await;
+        let planned_by_project: std::collections::HashMap<String, ModVersionInfo> = planned
+            .iter()
+            .map(|p| (p.project_id.clone(), p.clone()))
+            .collect();
+        for g in group_missing(&raw_missing) {
+            let cand = planned_by_project.get(&g.project_id);
+            missing.push(MissingDep {
+                name: project_title(&g.project_id).await,
+                dependency_type: g.dependency_type.clone(),
+                required_by: g.required_by.clone(),
+                version_id: cand.map(|c| c.version_id.clone()),
+                version_number: cand.map(|c| c.version_number.clone()),
+                file_name: cand.map(|c| c.file_name.clone()),
+                url: cand.map(|c| c.url.clone()),
+                sha1: cand.and_then(|c| c.sha1.clone()),
+                project_id: g.project_id.clone(),
+            });
+        }
+    } else {
+        for g in group_missing(&raw_missing) {
+            missing.push(MissingDep {
+                name: g.project_id.clone(),
+                dependency_type: g.dependency_type.clone(),
+                required_by: g.required_by.clone(),
+                version_id: g.version_id.clone(),
+                version_number: None,
+                file_name: None,
+                url: None,
+                sha1: None,
+                project_id: g.project_id.clone(),
+            });
+        }
+    }
+
+    let updates = if settings.auto_update_mods {
+        match compute_updates(&installed, &version, slug).await {
+            Ok(u) => u,
+            Err(e) => {
+                events::log(
+                    &app,
+                    ConsoleLineKind::Warn,
+                    &format!("[Mods] Update check skipped: {e}"),
+                );
+                Vec::new()
+            }
+        }
+    } else {
+        Vec::new()
+    };
+
+    Ok(ModPreflight {
+        issues,
+        missing,
+        updates,
+        block_conflict: settings.block_conflict,
+    })
+}
+
+/// Install every missing required dependency (used by the launch
+/// dialog's "Install and launch" choice).
+#[tauri::command]
+pub async fn install_missing_deps(
+    app: AppHandle,
+    version: String,
+    loader: Option<String>,
+    addon: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let (kind, _) = resolve_selection(&app, loader, addon).await?;
+    let slug = loader_slug(kind);
+    if slug.is_empty() {
+        return Ok(serde_json::json!({ "installed": [], "unmet": [] }));
+    }
+    let (installed, unmet) = install_missing_for(&app, &version, slug).await?;
+    Ok(serde_json::json!({ "installed": installed, "unmet": unmet }))
+}
+
+/// Apply all available compatible mod updates: download to a temp
+/// file, verify SHA-1, then replace. Failures keep the old version.
+/// Afterwards installs any new dependencies the updates require.
+#[tauri::command]
+pub async fn apply_mod_updates(
+    app: AppHandle,
+    version: String,
+    loader: Option<String>,
+    addon: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let (kind, _) = resolve_selection(&app, loader, addon).await?;
+    let slug = loader_slug(kind);
+    let mut updated: Vec<String> = Vec::new();
+    let mut failed: Vec<String> = Vec::new();
+    if !slug.is_empty() {
+        let installed = identify_installed(&app, &version).await?;
+        let updates = compute_updates(&installed, &version, slug).await?;
+        let dir = paths::mods_dir(&app, &version);
+        for u in &updates {
+            let new_name = match safe_file_name(&u.new_file_name) {
+                Ok(n) => n,
+                Err(e) => {
+                    failed.push(format!("{}: {e}", u.name));
+                    continue;
+                }
+            };
+            let tmp = dir.join(format!(".crest-tmp-{new_name}"));
+            match http::download_file(&u.new_url, &tmp, u.sha1.as_deref(), None, &|_d, _t| {})
+                .await
+            {
+                Ok(()) => {
+                    let dest = dir.join(&new_name);
+                    let old = dir.join(&u.file);
+                    let replaced = tokio::fs::rename(&tmp, &dest)
+                        .await
+                        .map_err(|e| e.to_string())
+                        .and_then(|_| {
+                            if new_name != u.file {
+                                let _ = tokio::fs::remove_file(&old);
+                            }
+                            Ok(())
+                        });
+                    match replaced {
+                        Ok(()) => {
+                            updated.push(format!("{} {} -> {}", u.name, u.old_version, u.new_version));
+                            events::log(
+                                &app,
+                                ConsoleLineKind::Ok,
+                                &format!("[Mods] Updated {} to {} ({new_name})", u.name, u.new_version),
+                            );
+                        }
+                        Err(e) => {
+                            let _ = tokio::fs::remove_file(&tmp).await;
+                            failed.push(format!("{}: {e}", u.name));
+                        }
+                    }
+                }
+                Err(e) => {
+                    let _ = tokio::fs::remove_file(&tmp).await;
+                    failed.push(format!("{}: {e}", u.name));
+                }
+            }
+        }
+    }
+    let (deps_installed, deps_unmet) = if slug.is_empty() {
+        (Vec::new(), Vec::new())
+    } else {
+        install_missing_for(&app, &version, slug).await?
+    };
+    Ok(serde_json::json!({
+        "updated": updated,
+        "installedDeps": deps_installed,
+        "failed": failed,
+        "unmet": deps_unmet,
+    }))
+}
+
+/// Backend hard-conflict gate for launch (defense in depth behind
+/// the UI dialog). Returns hard-conflict descriptions; network or
+/// read failures yield an empty list (launch is never blocked on
+/// unverified data).
+pub(crate) async fn preflight_hard_conflicts(
+    app: &AppHandle,
+    version: &str,
+    kind: crate::loaders::LoaderKind,
+) -> Result<Vec<String>, String> {
+    let slug = loader_slug(kind);
+    if slug.is_empty() {
+        return Ok(Vec::new());
+    }
+    let settings = crate::state::State::global()
+        .settings
+        .read()
+        .await
+        .clone();
+    if !settings.compat || !settings.block_conflict {
+        return Ok(Vec::new());
+    }
+    let installed = identify_installed(app, version).await?;
+    let missing = missing_dependencies(&installed);
+    let issues = classify_issues(&installed, version, slug, &missing);
+    Ok(issues
+        .into_iter()
+        .filter(|i| i.severity == "hard")
+        .map(|i| format!("{}: {} ({})", i.mod_file, i.message, i.fix))
+        .collect())
+}
+
 /// Download the primary file of a mod version for a game version.
 #[tauri::command]
 pub async fn install_mod(
@@ -664,16 +1676,237 @@ pub async fn install_mod(
         })
         .or_else(|| arr.iter().find(|v| for_game(v)))
         .ok_or_else(|| format!("No version of {project} for Minecraft {version}"))?;
-    let file = pick["files"]
-        .as_array()
-        .and_then(|f| f.iter().find(|f| f["primary"].as_bool().unwrap_or(false)).or_else(|| f.first()))
-        .ok_or("No file to download")?;
-    let dl = file["url"].as_str().unwrap_or_default();
-    let filename = file["filename"].as_str().unwrap_or("mod.jar");
-    let dest = paths::mods_dir(&app, &version).join(filename);
-    http::download_file(dl, &dest, None, None, &|_d, _t| {}).await?;
-    events::log(&app, ConsoleLineKind::Ok, &format!("[Mods] Installed {filename} for {version}"));
-    Ok(serde_json::json!({ "installed": filename, "for": version }))
+    let info = parse_mod_version(pick).ok_or("No file to download")?;
+    let primary_file = download_mod_file(&app, &version, &info).await?;
+
+    // With dependencies enabled, recursively install missing
+    // required deps (skipping projects already present, identified
+    // by SHA-1 so hand-added jars count too).
+    let mut extra: Vec<String> = Vec::new();
+    let mut unmet: Vec<String> = Vec::new();
+    let deps_on = crate::state::State::global()
+        .settings
+        .read()
+        .await
+        .deps;
+    if deps_on {
+        let loader_slug = wanted.first().cloned().unwrap_or_default();
+        let installed = identify_installed(&app, &version).await.unwrap_or_default();
+        let mut installed_projects = installed_project_set(&installed);
+        installed_projects.insert(info.project_id.clone());
+        let roots: Vec<DepRequest> = info
+            .dependencies
+            .iter()
+            .filter(|d| d.dependency_type == "required")
+            .map(|d| DepRequest {
+                project_id: d.project_id.clone(),
+                version_id: d.version_id.clone(),
+                required_by: info.file_name.clone(),
+            })
+            .collect();
+        let (planned, unmet_ids) =
+            resolve_dependencies(roots, &installed_projects, &version, &loader_slug).await;
+        for dep in &planned {
+            match download_mod_file(&app, &version, dep).await {
+                Ok(f) => extra.push(f),
+                Err(e) => unmet.push(format!("{}: {e}", dep.file_name)),
+            }
+        }
+        for pid in unmet_ids {
+            unmet.push(project_title(&pid).await);
+        }
+    }
+    Ok(serde_json::json!({
+        "installed": primary_file,
+        "for": version,
+        "dependencies": extra,
+        "unmet": unmet,
+    }))
+}
+
+#[cfg(test)]
+mod preflight_tests {
+    use super::*;
+
+    fn mv(
+        id: &str,
+        project: &str,
+        gv: &[&str],
+        loaders: &[&str],
+        deps: Vec<DepInfo>,
+    ) -> ModVersionInfo {
+        ModVersionInfo {
+            version_id: id.to_string(),
+            project_id: project.to_string(),
+            version_number: id.to_string(),
+            name: format!("{project} {id}"),
+            game_versions: gv.iter().map(|s| s.to_string()).collect(),
+            loaders: loaders.iter().map(|s| s.to_string()).collect(),
+            dependencies: deps,
+            file_name: format!("{id}.jar"),
+            url: format!("https://example.invalid/{id}.jar"),
+            sha1: Some(format!("sha-{id}")),
+        }
+    }
+    fn dep(project: &str, ty: &str) -> DepInfo {
+        DepInfo {
+            project_id: project.to_string(),
+            dependency_type: ty.to_string(),
+            version_id: None,
+            file_name: None,
+        }
+    }
+    fn im(
+        file: &str,
+        sha: Option<&str>,
+        project: Option<&str>,
+        version_id: Option<&str>,
+        gv: &[&str],
+        loaders: &[&str],
+        deps: Vec<DepInfo>,
+    ) -> InstalledModInfo {
+        InstalledModInfo {
+            file: file.to_string(),
+            sha1: sha.map(str::to_string),
+            project_id: project.map(str::to_string),
+            version_id: version_id.map(str::to_string),
+            version_number: version_id.map(str::to_string),
+            name: project.map(str::to_string),
+            game_versions: gv.iter().map(|s| s.to_string()).collect(),
+            loaders: loaders.iter().map(|s| s.to_string()).collect(),
+            dependencies: deps,
+        }
+    }
+
+    #[test]
+    fn plan_resolves_transitive_and_skips_installed() {
+        let libraries = mv("lib1", "lib", &["1.21.5"], &["fabric"], vec![]);
+        let feature = mv(
+            "feat1",
+            "feat",
+            &["1.21.5"],
+            &["fabric"],
+            vec![dep("lib", "required"), dep("opt", "optional")],
+        );
+        let by_project: std::collections::HashMap<String, Vec<ModVersionInfo>> = [
+            ("feat".to_string(), vec![feature]),
+            ("lib".to_string(), vec![libraries]),
+        ]
+        .into_iter()
+        .collect();
+        let by_id: std::collections::HashMap<String, ModVersionInfo> = by_project
+            .values()
+            .flatten()
+            .map(|v| (v.version_id.clone(), v.clone()))
+            .collect();
+        let roots = vec![DepRequest {
+            project_id: "feat".into(),
+            version_id: None,
+            required_by: "main.jar".into(),
+        }];
+        // lib already installed -> only feat is planned; optional skipped.
+        let installed: std::collections::HashSet<String> =
+            ["lib".to_string()].into_iter().collect();
+        let (planned, unmet) =
+            plan_dependencies(roots.clone(), &installed, &by_project, &by_id, "1.21.5", "fabric");
+        assert_eq!(planned.len(), 1);
+        assert_eq!(planned[0].project_id, "feat");
+        assert!(unmet.is_empty());
+        // Nothing installed -> feat + lib, cycle-safe.
+        let (planned, unmet) = plan_dependencies(
+            roots,
+            &std::collections::HashSet::new(),
+            &by_project,
+            &by_id,
+            "1.21.5",
+            "fabric",
+        );
+        assert_eq!(planned.len(), 2);
+        assert!(unmet.is_empty());
+    }
+
+    #[test]
+    fn plan_reports_unmet_and_guards_cycles() {
+        let a = mv("a1", "a", &["1.21.5"], &["fabric"], vec![dep("b", "required")]);
+        let b = mv("b1", "b", &["1.21.5"], &["fabric"], vec![dep("a", "required")]);
+        let by_project: std::collections::HashMap<String, Vec<ModVersionInfo>> =
+            [("a".to_string(), vec![a]), ("b".to_string(), vec![b])]
+                .into_iter()
+                .collect();
+        let by_id: std::collections::HashMap<String, ModVersionInfo> = by_project
+            .values()
+            .flatten()
+            .map(|v| (v.version_id.clone(), v.clone()))
+            .collect();
+        let roots = vec![
+            DepRequest { project_id: "a".into(), version_id: None, required_by: "x".into() },
+            DepRequest { project_id: "ghost".into(), version_id: None, required_by: "x".into() },
+        ];
+        let (planned, unmet) = plan_dependencies(
+            roots,
+            &std::collections::HashSet::new(),
+            &by_project,
+            &by_id,
+            "1.21.5",
+            "fabric",
+        );
+        assert_eq!(planned.len(), 2); // cycle a<->b terminates, each once
+        assert_eq!(unmet, vec!["ghost".to_string()]);
+    }
+
+    #[test]
+    fn classify_duplicates_loaders_versions_and_incompatible() {
+        let installed = vec![
+            im("a.jar", Some("s1"), Some("a"), Some("a1"), &["1.21.5"], &["fabric"], vec![dep("b", "incompatible")]),
+            im("a-copy.jar", Some("s1"), Some("a"), Some("a1"), &["1.21.5"], &["fabric"], vec![]),
+            im("b.jar", Some("s2"), Some("b"), Some("b1"), &["1.21.5"], &["fabric"], vec![]),
+            im("wrongloader.jar", Some("s3"), Some("c"), Some("c1"), &["1.21.5"], &["forge"], vec![]),
+            im("oldver.jar", Some("s4"), Some("d"), Some("d1"), &["1.20.1"], &["fabric"], vec![]),
+            im("mystery.jar", None, None, None, &[], &[], vec![]),
+        ];
+        let missing = vec![MissingRaw {
+            project_id: "lib".into(),
+            version_id: None,
+            dependency_type: "required".into(),
+            required_by: vec!["a.jar".into()],
+        }];
+        let issues = classify_issues(&installed, "1.21.5", "fabric", &missing);
+        let has = |kind: &str, sev: &str| {
+            issues.iter().any(|i| i.kind == kind && i.severity == sev)
+        };
+        assert!(has("duplicate", "hard"));
+        assert!(has("incompatible", "hard"));
+        assert!(has("wrong-loader", "hard"));
+        assert!(has("wrong-version", "warning"));
+        assert!(has("missing-dep", "hard"));
+        assert!(!issues.iter().any(|i| i.mod_file == "mystery.jar"));
+    }
+
+    #[test]
+    fn select_updates_picks_only_compatible_newer() {
+        let installed = vec![
+            im("a.jar", Some("sha-a1"), Some("a"), Some("a1"), &["1.21.5"], &["fabric"], vec![]),
+            im("b.jar", Some("sha-b1"), Some("b"), Some("b1"), &["1.21.5"], &["fabric"], vec![]),
+        ];
+        let mut by_hash: std::collections::HashMap<String, ModVersionInfo> =
+            std::collections::HashMap::new();
+        by_hash.insert("sha-a1".into(), mv("a2", "a", &["1.21.5"], &["fabric"], vec![]));
+        // b's update targets a different game version -> skipped.
+        by_hash.insert("sha-b1".into(), mv("b2", "b", &["1.20.1"], &["fabric"], vec![]));
+        let out = select_updates(&installed, &by_hash, "1.21.5", "fabric");
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].new_version_id, "a2");
+        assert_eq!(out[0].file, "a.jar");
+    }
+
+    #[test]
+    fn safe_names_reject_traversal() {
+        assert_eq!(safe_file_name("mod.jar").unwrap(), "mod.jar");
+        assert_eq!(safe_file_name("../evil.jar").unwrap(), "evil.jar");
+        assert!(safe_file_name("..").is_err());
+        assert!(safe_file_name("notes.txt").is_err());
+        assert!(safe_file_name("").is_err());
+    }
 }
 
 /// Remove a mod jar from a version's mods dir.

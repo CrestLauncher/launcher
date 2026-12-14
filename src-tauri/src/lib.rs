@@ -4,6 +4,7 @@
 //! lives in Rust; the Svelte UI only renders state and calls commands.
 
 mod accounts;
+mod discord;
 mod events;
 mod http;
 mod launch;
@@ -130,6 +131,9 @@ pub fn run() {
                 let event_window = window.clone();
                 let last_zoom = std::sync::Arc::new(std::sync::Mutex::new(-1.0));
                 window.on_window_event(move |event| {
+                    if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                        crate::discord::clear_presence();
+                    }
                     if let tauri::WindowEvent::Resized(size) = event {
                         let zoom = {
                             let scale_factor =
@@ -223,6 +227,9 @@ pub fn run() {
             mods::install_mod,
             mods::uninstall_mod,
             mods::get_facets,
+            mods::mod_preflight,
+            mods::install_missing_deps,
+            mods::apply_mod_updates,
             // skins
             skins::search_skins,
             skins::profile_skin,
