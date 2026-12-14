@@ -58,6 +58,7 @@
   let stageWrap = $state(null);
   let show3d = $state(false);
   let viewer3d = null;
+  let viewerCanvas = null;
   $effect(() => {
     const entry = chosen != null ? skins[chosen] : null;
     show3d = false;
@@ -80,11 +81,15 @@
         const { SkinViewer } = await import("skinview3d");
         if (cancelled || !stageWrap) return;
         if (!viewer3d) {
-          const canvas = document.createElement("canvas");
-          stageWrap.prepend(canvas);
-          viewer3d = new SkinViewer({ canvas, width: 260, height: 360, preserveDrawingBuffer: true });
+          viewerCanvas = document.createElement("canvas");
+          stageWrap.prepend(viewerCanvas);
+          viewer3d = new SkinViewer({ canvas: viewerCanvas, width: 260, height: 360, preserveDrawingBuffer: true });
           viewer3d.controls.enablePan = false;
           viewer3d.playerWrapper.rotation.y = -0.45; // angled like the mockup shot
+        } else if (viewerCanvas && viewerCanvas.parentElement !== stageWrap) {
+          // The preview block is rebuilt when the selection changes; move
+          // the existing canvas into the new stage so the model stays visible.
+          stageWrap.prepend(viewerCanvas);
         }
         await viewer3d.loadSkin(tex);
         if (cancelled) return;
@@ -105,6 +110,7 @@
   onDestroy(() => {
     viewer3d?.dispose();
     viewer3d = null;
+    viewerCanvas = null;
   });
 
   async function load(forPage = 1) {

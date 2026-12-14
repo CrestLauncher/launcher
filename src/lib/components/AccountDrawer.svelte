@@ -122,18 +122,25 @@
   }
 
   // Full-body 3D preview of the account's applied skin (falls back to
-  // the stored texture, then the placeholder avatar).
+  // the stored texture, then a local Steve pose — not a single pixel).
+  const DEFAULT_BODY = "/assets/avatars/steve.webp";
   function bodySrc(a) {
     const id = (a.skinSourceUuid || (a.kind !== "Offline" && a.skinUrl ? a.uuid : null))?.replaceAll("-", "");
-    return id ? `https://visage.surgeplay.com/full/512/${id}` : a.skinUrl || "/assets/avatars/pixel.png";
+    return id ? `https://visage.surgeplay.com/full/512/${id}` : a.skinUrl || DEFAULT_BODY;
   }
   function bodyFallback(e, a) {
     const el = e.currentTarget;
     if (!el.dataset.fb) {
       el.dataset.fb = "1";
-      el.src = a.skinUrl && a.skinUrl !== el.src ? a.skinUrl : "/assets/avatars/pixel.png";
-    } else if (el.src !== "/assets/avatars/pixel.png") {
-      el.src = "/assets/avatars/pixel.png";
+      if (a.skinUrl && a.skinUrl !== el.src) {
+        el.src = a.skinUrl;
+      } else {
+        el.dataset.fb = "2";
+        el.src = DEFAULT_BODY;
+      }
+    } else if (el.dataset.fb === "1") {
+      el.dataset.fb = "2";
+      el.src = DEFAULT_BODY;
     }
   }
 
@@ -268,7 +275,7 @@
     to   { opacity: 1; }
   }
   .acct .skin { align-self: stretch; display: grid; place-items: center; overflow: hidden; }
-  .acct .skin img { height: 100%; max-height: 134px; width: auto; max-width: 100%; object-fit: contain; image-rendering: pixelated; }
+  .acct .skin img { height: 100%; max-height: 134px; width: auto; max-width: 100%; object-fit: contain; }
   .acct .info { min-width: 0; display: flex; flex-direction: column; }
   .acct .nm { font: 600 20px/1.25 var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
   .acct .kind { font: 500 14px/1.45 var(--font-ui); }
