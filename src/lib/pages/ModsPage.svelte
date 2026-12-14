@@ -148,6 +148,29 @@
     toggleCat(t);
   }
 
+  // Mods already installed in the selected version (backend
+  // identifies jars by SHA-1): their cards show "Installed".
+  let installedIds = $state(new Set());
+  let sessionInstalled = $state(new Set()); // type:id installed this session
+  async function refreshInstalled() {
+    if (!$selectedVersion) {
+      installedIds = new Set();
+      return;
+    }
+    try {
+      const list = await api.listInstalledMods($selectedVersion);
+      installedIds = new Set(list.filter((m) => m.projectId).map((m) => m.projectId));
+    } catch {
+      installedIds = new Set();
+    }
+  }
+  const isInstalled = (m) =>
+    installedIds.has(m.id) || sessionInstalled.has(`${projType}:${m.id}`);
+  $effect(() => {
+    $selectedVersion;
+    refreshInstalled();
+  });
+
   // Install into the currently selected version's mods folder.
   let installing = $state({});
   async function install(m) {
@@ -189,6 +212,8 @@
           toast(`Installed ${m.name}${extra} for ${$selectedVersion}`, "ok");
         }
       }
+      sessionInstalled = new Set([...sessionInstalled, `${projType}:${m.id}`]);
+      await refreshInstalled();
     } catch (e) {
       toast(e?.message || String(e), "error");
     } finally {
@@ -275,9 +300,9 @@
             <span><Icon name="Heart" />{m.likes}</span>
           </div>
           <div><span><Icon name="Clock" />{m.updated}</span></div>
-          <button class="install" onclick={() => install(m)} disabled={installing[m.id]} title="Install into {$selectedVersion}">
+          <button class="install" onclick={() => install(m)} disabled={installing[m.id] || isInstalled(m)} title={isInstalled(m) ? `Installed for ${$selectedVersion}` : `Install into ${$selectedVersion}`}>
             <Icon name="Download" />
-            {installing[m.id] ? "Installing…" : "Install"}
+            {installing[m.id] ? "Installing…" : isInstalled(m) ? "Installed" : "Install"}
           </button>
         </div>
       </article>

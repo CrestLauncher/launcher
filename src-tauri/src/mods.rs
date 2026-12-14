@@ -621,23 +621,25 @@ pub async fn get_facets(app: AppHandle) -> Result<serde_json::Value, String> {
     Ok(out)
 }
 
-/// Installed mods for a version (reads the mods dir).
+/// Installed mods for a version, identified by SHA-1 against
+/// Modrinth when possible (projectId/versionId may be null for
+/// files Modrinth does not know).
 #[tauri::command]
 pub async fn list_installed_mods(app: AppHandle, version: String) -> Result<Vec<serde_json::Value>, String> {
-    let dir = paths::mods_dir(&app, &version);
-    let mut out = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        for e in rd.flatten() {
-            if e.path().extension().map(|x| x == "jar").unwrap_or(false) {
-                out.push(serde_json::json!({
-                    "file": e.file_name().to_string_lossy(),
-                    "size": e.metadata().map(|m| m.len()).unwrap_or(0),
-                }));
-            }
-        }
-    }
-    out.sort_by(|a, b| a["file"].as_str().cmp(&b["file"].as_str()));
-    Ok(out)
+    let installed = identify_installed(&app, &version).await?;
+    Ok(installed
+        .iter()
+        .map(|m| {
+            serde_json::json!({
+                "file": m.file,
+                "size": m.size,
+                "projectId": m.project_id,
+                "versionId": m.version_id,
+                "versionNumber": m.version_number,
+                "sha1": m.sha1,
+            })
+        })
+        .collect())
 }
 
 // ---------- dependency resolution, compat checks, updates ----------
@@ -668,6 +670,7 @@ struct ModVersionInfo {
 #[derive(Clone, Debug)]
 struct InstalledModInfo {
     file: String,
+    size: u64,
     sha1: Option<String>,
     project_id: Option<String>,
     version_id: Option<String>,
@@ -979,13 +982,14 @@ async fn identify_installed(
     version: &str,
 ) -> Result<Vec<InstalledModInfo>, String> {
     let dir = paths::mods_dir(app, version);
-    let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
+    let mut files: Vec<(String, std::path::PathBuf, u64)> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(&dir) {
         for e in rd.flatten() {
             if e.path().extension().map(|x| x == "jar").unwrap_or(false) {
                 files.push((
                     e.file_name().to_string_lossy().to_string(),
                     e.path(),
+                    e.metadata().map(|m| m.len()).unwrap_or(0),
                 ));
             }
         }
@@ -993,7 +997,7 @@ async fn identify_installed(
     files.sort_by(|a, b| a.0.cmp(&b.0));
     let mut infos: Vec<InstalledModInfo> = Vec::new();
     let mut hashes: Vec<String> = Vec::new();
-    for (file, path) in &files {
+    for (file, path, size) in &files {
         let sha = match tokio::fs::read(path).await {
             Ok(bytes) => Some(sha1_hex(&bytes)),
             Err(_) => None,
@@ -1003,6 +1007,7 @@ async fn identify_installed(
         }
         infos.push(InstalledModInfo {
             file: file.clone(),
+            size: *size,
             sha1: sha,
             project_id: None,
             version_id: None,
@@ -1813,6 +1818,7 @@ mod preflight_tests {
     ) -> InstalledModInfo {
         InstalledModInfo {
             file: file.to_string(),
+            size: 0,
             sha1: sha.map(str::to_string),
             project_id: project.map(str::to_string),
             version_id: version_id.map(str::to_string),
