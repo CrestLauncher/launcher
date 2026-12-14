@@ -95,10 +95,10 @@
   // stored texture, then the guest avatar.
   const chipAvatar = $derived.by(() => {
     const a = activeAccount;
-    if (!a) return "/assets/avatars/guest.jpg";
+    if (!a) return "/assets/avatars/default.jpg";
     const faceId = (a.skinSourceUuid || (a.kind !== "Offline" && a.skinUrl ? a.uuid : null))?.replaceAll("-", "");
     if (faceId) return `https://visage.surgeplay.com/face/116/${faceId}`;
-    return a.skinUrl || "/assets/avatars/guest.jpg";
+    return a.skinUrl || "/assets/avatars/default.jpg";
   });
 
   async function openGithub() {
@@ -244,7 +244,7 @@
         aria-label="Open accounts"
         onclick={() => (drawerOpen = true)}
       >
-        <img id="user-avatar" src={chipAvatar} alt="" onerror={(e) => { if (!e.currentTarget.dataset.fb) { e.currentTarget.dataset.fb = "1"; e.currentTarget.src = "/assets/avatars/guest.jpg"; } }} />
+        <img id="user-avatar" src={chipAvatar} alt="" onerror={(e) => { if (!e.currentTarget.dataset.fb) { e.currentTarget.dataset.fb = "1"; e.currentTarget.src = "/assets/avatars/default.jpg"; } }} />
         <div>
           <small>Signed in as</small>
           <strong id="user-name" class:long={chipLong} title={chipName}>{chipName}</strong>

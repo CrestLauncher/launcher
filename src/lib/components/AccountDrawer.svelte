@@ -123,7 +123,7 @@
 
   // Full-body 3D preview of the account's applied skin (falls back to
   // the stored texture, then a local Steve pose — not a single pixel).
-  const DEFAULT_BODY = "/assets/avatars/steve.webp";
+  const DEFAULT_BODY = "/assets/avatars/steve.png";
   function bodySrc(a) {
     const id = (a.skinSourceUuid || (a.kind !== "Offline" && a.skinUrl ? a.uuid : null))?.replaceAll("-", "");
     return id ? `https://visage.surgeplay.com/full/512/${id}` : a.skinUrl || DEFAULT_BODY;
