@@ -214,6 +214,28 @@ fn adoptium_platform() -> (&'static str, &'static str) {
     (os, arch)
 }
 
+/// Runtimes extracted before tar modes were preserved land with a
+/// non-executable `java` binary; repair the bit in place.
+fn ensure_executable(path: &str) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Ok(m) = std::fs::metadata(path) {
+            let mode = m.permissions().mode();
+            if mode & 0o111 == 0 {
+                let _ = std::fs::set_permissions(
+                    path,
+                    std::fs::Permissions::from_mode(mode | 0o755),
+                );
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+}
+
 fn find_runtime_java(app: &AppHandle, major: u32) -> Option<String> {
     let root = paths::crest_root(app)
         .join("runtimes")
@@ -221,7 +243,9 @@ fn find_runtime_java(app: &AppHandle, major: u32) -> Option<String> {
     let exe = java_exe_name();
     let direct = root.join("bin").join(exe);
     if direct.exists() {
-        return Some(direct.to_string_lossy().into_owned());
+        let s = direct.to_string_lossy().into_owned();
+        ensure_executable(&s);
+        return Some(s);
     }
     if let Ok(rd) = std::fs::read_dir(&root) {
         for entry in rd.flatten() {
@@ -230,7 +254,9 @@ fn find_runtime_java(app: &AppHandle, major: u32) -> Option<String> {
                 entry.path().join("Contents/Home/bin").join(exe),
             ] {
                 if cand.exists() {
-                    return Some(cand.to_string_lossy().into_owned());
+                    let s = cand.to_string_lossy().into_owned();
+                    ensure_executable(&s);
+                    return Some(s);
                 }
             }
         }
@@ -327,6 +353,20 @@ fn extract_tar_gz(archive: &std::path::Path, dest: &std::path::Path) -> Result<u
                         std::io::copy(&mut limited, &mut f).map_err(|e| {
                             format!("Failed to extract {}: {e}", out.display())
                         })?;
+                        // Preserve the tar mode (bin/java needs +x;
+                        // a plain File::create would leave 0644 and
+                        // the runtime would fail with EACCES).
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::fs::PermissionsExt;
+                            let mode = tar_octal(&header[100..108]);
+                            if mode != 0 {
+                                let _ = std::fs::set_permissions(
+                                    &out,
+                                    std::fs::Permissions::from_mode(mode & 0o777),
+                                );
+                            }
+                        }
                         written += 1;
                         remaining -= size;
                     }
