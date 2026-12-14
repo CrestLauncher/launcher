@@ -27,6 +27,9 @@ All notable changes to Crest Launcher are documented here.
 - Release workflow: artifact names are normalized/flattened before
   checksumming, and `workflow_dispatch` gained an optional release
   tag input so a release can be published manually from CI.
+- The in-app Changelog now reads this `CHANGELOG.md` (one entry per
+  version section) instead of GitHub release notes, and its
+  version/date/pager header stays pinned while the notes scroll.
 
 ## [1.0.0-beta] - 2026-12-13
 

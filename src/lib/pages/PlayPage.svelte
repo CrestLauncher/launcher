@@ -618,22 +618,26 @@ aria-expanded={menu}
   <!-- Changelog -->
   <section class="col">
     <h2>Changelog</h2>
-    <div class="panel changelog" use:scrollbar>
+    <div class="panel changelog">
       {#if changelog}
-        <div class="entry-head">
-          <span class="entry-date">{changelog.date}</span>
-          <div class="pager">
-            <button aria-label="Newer" disabled={changelogIndexSafe <= 0} onclick={() => (changelogIdx = Math.max(0, changelogIndexSafe - 1))}><Icon name="Newer" /></button>
-            <button aria-label="Older" disabled={changelogIndexSafe >= changelogs.length - 1} onclick={() => (changelogIdx = Math.min(changelogs.length - 1, changelogIndexSafe + 1))}><Icon name="Older" /></button>
+        <div class="changelog-head">
+          <div class="entry-head">
+            <span class="entry-date">{changelog.date}</span>
+            <div class="pager">
+              <button aria-label="Newer" disabled={changelogIndexSafe <= 0} onclick={() => (changelogIdx = Math.max(0, changelogIndexSafe - 1))}><Icon name="Newer" /></button>
+              <button aria-label="Older" disabled={changelogIndexSafe >= changelogs.length - 1} onclick={() => (changelogIdx = Math.min(changelogs.length - 1, changelogIndexSafe + 1))}><Icon name="Older" /></button>
+            </div>
           </div>
+          <h3 class="entry-title">{changelog.title}</h3>
         </div>
-        <h3 class="entry-title">{changelog.title}</h3>
-        {#if changelogNote}<div class="note">{@html linkifyText(changelogNote)}</div>{/if}
-        <ul class="changes">
-          {#each changelogItems as li (li)}
-            <li>{@html li}</li>
-          {/each}
-        </ul>
+        <div class="changelog-body" use:scrollbar>
+          {#if changelogNote}<div class="note">{@html linkifyText(changelogNote)}</div>{/if}
+          <ul class="changes">
+            {#each changelogItems as li (li)}
+              <li>{@html li}</li>
+            {/each}
+          </ul>
+        </div>
       {:else}
         <div class="sk-lines" aria-hidden="true">
           <span class="sk-line" style="width: 38%"></span>
@@ -695,6 +699,11 @@ aria-expanded={menu}
     flex: 1; min-height: 0; overflow: auto;
     background: var(--panel); border-radius: var(--r-panel); padding: 14px;
   }
+  /* The changelog header (date, version, arrows) stays pinned; only the
+     notes below it scroll. */
+  .playpage .panel.changelog { display: flex; flex-direction: column; overflow: hidden; }
+  .playpage .changelog-head { flex: none; }
+  .playpage .changelog-body { flex: 1; min-height: 0; overflow: auto; }
   .playpage .entry-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
   .playpage .entry-date { font-size: 13px; font-weight: 600; color: var(--text-dim); letter-spacing: .3px; }
   .playpage .pager { display: flex; gap: 12px; }

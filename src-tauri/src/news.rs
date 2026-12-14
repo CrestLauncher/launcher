@@ -1,11 +1,11 @@
 //! Launcher news + changelog.
 //!
 //! The Latest News panel ships the fork announcement from the mockups.
-//! The Changelog panel is populated from GitHub releases of
-//! CrestLauncher/launcher when reachable (fetched in the background at
-//! startup, cached in memory, newest first, and pushed to the UI via
-//! "news://updated" so the panel's Newer/Older pager can page through
-//! them); offline or on any fetch/parse failure the built-in defaults stay.
+//! The Changelog panel is populated from the repository's CHANGELOG.md
+//! (fetched in the background at startup, cached in memory, newest
+//! version first, and pushed to the UI via "news://updated" so the
+//! panel's Newer/Older pager can page through the versions); offline or
+//! on any fetch/parse failure the built-in defaults stay.
 
 use serde::Serialize;
 use std::sync::OnceLock;
@@ -13,8 +13,8 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::RwLock;
 
-const RELEASES_URL: &str =
-    "https://api.github.com/repos/CrestLauncher/launcher/releases?per_page=10";
+const CHANGELOG_URL: &str =
+    "https://raw.githubusercontent.com/CrestLauncher/launcher/main/CHANGELOG.md";
 
 /// One news entry (also used for the changelog panel).
 #[derive(Serialize, Clone, Debug, serde::Deserialize)]
@@ -25,8 +25,8 @@ pub struct NewsEntry {
     pub body: Vec<String>,
 }
 
-/// Fetched GitHub releases (newest first), mapped to changelog entries.
-fn release_cache() -> &'static RwLock<Vec<NewsEntry>> {
+/// Fetched CHANGELOG.md versions (newest first), mapped to entries.
+fn changelog_cache() -> &'static RwLock<Vec<NewsEntry>> {
     static CACHE: OnceLock<RwLock<Vec<NewsEntry>>> = OnceLock::new();
     CACHE.get_or_init(|| RwLock::new(Vec::new()))
 }
@@ -70,7 +70,7 @@ pub fn changelog() -> NewsEntry {
 /// (newest first; falls back to the single built-in entry). `changelog`
 /// mirrors the first entry for older consumers.
 async fn payload() -> serde_json::Value {
-    let fetched = release_cache().read().await.clone();
+    let fetched = changelog_cache().read().await.clone();
     let changelogs = if fetched.is_empty() {
         vec![changelog()]
     } else {
@@ -84,80 +84,128 @@ async fn payload() -> serde_json::Value {
     })
 }
 
-/// Background refresh: fetch the newest GitHub release and turn it into
-/// the changelog entry. On success the UI is notified via
+/// Background refresh: fetch CHANGELOG.md and turn its version sections
+/// into changelog entries. On success the UI is notified via
 /// "news://updated" with the same payload `get_news` returns. Errors are
 /// reported to the caller (startup ignores them; defaults stay).
 pub async fn refresh(app: &AppHandle) -> Result<(), String> {
     let entries = fetch_changelogs().await?;
-    *release_cache().write().await = entries;
+    *changelog_cache().write().await = entries;
     let _ = app.emit("news://updated", payload().await);
     Ok(())
 }
 
-/// Fetch + map every non-draft GitHub release (newest first, as returned
-/// by the API). Falls back to the first entry if filtering empties the list.
+/// Fetch CHANGELOG.md from the repository and parse every version section.
 async fn fetch_changelogs() -> Result<Vec<NewsEntry>, String> {
-    let value = tokio::time::timeout(Duration::from_secs(10), crate::http::get_json(RELEASES_URL))
-        .await
-        .map_err(|_| format!("Timed out fetching {RELEASES_URL}"))??;
-    let releases = value
-        .as_array()
-        .ok_or_else(|| "GitHub releases response was not a list".to_string())?;
-    if releases.is_empty() {
-        return Err("No GitHub releases found".to_string());
-    }
-    let mut entries: Vec<NewsEntry> = releases
-        .iter()
-        .filter(|r| r["draft"].as_bool() != Some(true))
-        .map(release_to_entry)
-        .collect();
+    let text = tokio::time::timeout(
+        Duration::from_secs(10),
+        crate::http::get_text(CHANGELOG_URL),
+    )
+    .await
+    .map_err(|_| format!("Timed out fetching {CHANGELOG_URL}"))??;
+    let mut entries = parse_changelog_markdown(&text);
     if entries.is_empty() {
-        if let Some(first) = releases.first() {
-            entries.push(release_to_entry(first));
-        }
+        return Err(format!("No changelog sections found in {CHANGELOG_URL}"));
     }
+    entries.truncate(20);
     Ok(entries)
 }
 
-fn release_to_entry(release: &serde_json::Value) -> NewsEntry {
-    let tag = release["tag_name"].as_str().unwrap_or("").trim().to_string();
-    let name = release["name"].as_str().unwrap_or("").trim().to_string();
-    let title = if !name.is_empty() {
-        name
-    } else if !tag.is_empty() {
-        tag.clone()
-    } else {
-        "Changelog".to_string()
-    };
-    let published = release["published_at"]
-        .as_str()
-        .or_else(|| release["created_at"].as_str())
-        .unwrap_or("");
-    let body_md = release["body"].as_str().unwrap_or("");
-    let html_url = release["html_url"].as_str().unwrap_or("").trim();
+/// `## [1.0.0-beta.1] - 2026-12-14` -> (`1.0.0-beta.1`, `2026-12-14`).
+fn parse_section_heading(heading: &str) -> (String, String) {
+    let heading = heading.trim();
+    if let Some(inner) = heading.strip_prefix('[') {
+        if let Some(close) = inner.find(']') {
+            let version = inner[..close].trim().to_string();
+            let rest = inner[close + 1..].trim();
+            let date = rest.strip_prefix('-').map(str::trim).unwrap_or(rest);
+            return (version, date.to_string());
+        }
+    }
+    match heading.split_once(" - ") {
+        Some((version, date)) => (version.trim().to_string(), date.trim().to_string()),
+        None => (heading.to_string(), String::new()),
+    }
+}
 
-    let mut body: Vec<String> = body_md
-        .lines()
-        .map(|line| line.trim())
-        .filter(|line| !line.is_empty() && *line != "```")
-        .take(40)
-        .map(markdown_line_to_html)
-        .filter(|line| !line.is_empty())
-        .collect();
-    if body.is_empty() {
-        body.push("No changelog notes were provided for this release.".to_string());
+fn is_list_item(line: &str) -> bool {
+    let line = line.trim_start();
+    if line.starts_with("- ") || line.starts_with("* ") || line.starts_with("+ ") {
+        return true;
     }
-    if !html_url.is_empty() && !body_md.contains(html_url) {
-        let escaped = escape_html(html_url);
-        body.push(format!("<a href=\"{escaped}\">{escaped}</a>"));
+    let digits = line.chars().take_while(|c| c.is_ascii_digit()).count();
+    digits > 0
+        && (line[digits..].starts_with(". ") || line[digits..].starts_with(") "))
+}
+
+/// Parse the version sections of CHANGELOG.md. Bullets become the entry
+/// body (continuation lines are joined to the previous bullet); file-level
+/// prose above the first `## ` heading is ignored.
+fn parse_changelog_markdown(text: &str) -> Vec<NewsEntry> {
+    fn flush(
+        entries: &mut Vec<NewsEntry>,
+        version: &mut String,
+        date: &mut String,
+        body: &mut Vec<String>,
+    ) {
+        let version = std::mem::take(version);
+        let date = std::mem::take(date);
+        let body = std::mem::take(body);
+        if version.is_empty() || body.is_empty() {
+            return;
+        }
+        entries.push(NewsEntry {
+            date: if date.is_empty() {
+                String::new()
+            } else {
+                format_release_date(&date)
+            },
+            title: format!("Crest Launcher {version}"),
+            body,
+        });
     }
 
-    NewsEntry {
-        date: format_release_date(published),
-        title,
-        body,
+    let mut entries: Vec<NewsEntry> = Vec::new();
+    let mut version = String::new();
+    let mut date = String::new();
+    let mut body: Vec<String> = Vec::new();
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(heading) = trimmed.strip_prefix("## ") {
+            flush(&mut entries, &mut version, &mut date, &mut body);
+            let (next_version, next_date) = parse_section_heading(heading);
+            version = next_version;
+            date = next_date;
+            continue;
+        }
+        if version.is_empty()
+            || trimmed.is_empty()
+            || trimmed == "---"
+            || trimmed.starts_with("```")
+        {
+            continue;
+        }
+        if is_list_item(line) || trimmed.starts_with("### ") {
+            body.push(markdown_line_to_html(trimmed));
+        } else if line.starts_with(' ') || line.starts_with('\t') {
+            // Indented continuation of the previous bullet (the changelog
+            // wraps long bullets onto the next line).
+            let extra = markdown_line_to_html(trimmed);
+            match body.last_mut() {
+                Some(last) if !extra.is_empty() => {
+                    last.push(' ');
+                    last.push_str(&extra);
+                }
+                Some(_) => {}
+                None => body.push(extra),
+            }
+        } else {
+            body.push(markdown_line_to_html(trimmed));
+        }
     }
+    flush(&mut entries, &mut version, &mut date, &mut body);
+    entries
 }
 
 /// "2026-12-08T..." -> "DECEMBER 8 2026" (the mockup date style).
@@ -253,7 +301,7 @@ fn bold_escaped(value: &str) -> String {
     out
 }
 
-/// One GitHub release-body line -> one changelog `<li>` HTML snippet.
+/// One CHANGELOG.md line -> one changelog `<li>` HTML snippet.
 /// Headings become bold, list markers are stripped (the UI draws bullets),
 /// inline code ticks are dropped, raw HTML is escaped, and links/URLs
 /// become anchors.
@@ -298,7 +346,31 @@ pub async fn get_news(_app: AppHandle) -> Result<serde_json::Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_release_date, markdown_line_to_html};
+    use super::{format_release_date, markdown_line_to_html, parse_changelog_markdown};
+
+    #[test]
+    fn changelog_markdown_becomes_entries() {
+        let md = "# Changelog\n\nAll notable changes are documented here.\n\n\
+                  ## [1.0.0-beta.1] - 2026-12-14\n\n\
+                  - Fixed **things**\n\
+                  - A wrapped bullet\n  continued on the next line\n\n\
+                  ### Notes\n\n\
+                  ## [1.0.0-beta] - 2026-12-13\n\n\
+                  - First release\n";
+        let entries = parse_changelog_markdown(md);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].date, "DECEMBER 14 2026");
+        assert_eq!(entries[0].title, "Crest Launcher 1.0.0-beta.1");
+        assert_eq!(
+            entries[0].body,
+            vec![
+                "Fixed <b>things</b>",
+                "A wrapped bullet continued on the next line",
+                "<b>Notes</b>"
+            ]
+        );
+        assert_eq!(entries[1].title, "Crest Launcher 1.0.0-beta");
+    }
 
     #[test]
     fn release_date_format() {
