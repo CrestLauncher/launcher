@@ -583,24 +583,30 @@ aria-expanded={menu}
   <!-- News -->
   <section class="col">
     <h2>Latest News</h2>
-    <div class="panel" use:scrollbar>
-      {#if newVersionNotice}
-        <div class="release-note" role="status">
-          <Icon name="Play" />
-          <span>{newVersionNotice}</span>
-        </div>
-      {/if}
-      {#if newsEntry}
-        <div class="entry-head">
-          <span class="entry-date">{newsEntry.date}</span>
-          <div class="pager">
-            <button aria-label="Newer" disabled={newsIndexSafe <= 0} onclick={() => (newsIdx = Math.max(0, newsIndexSafe - 1))}><Icon name="Newer" /></button>
-            <button aria-label="Older" disabled={newsIndexSafe >= newsEntries.length - 1} onclick={() => (newsIdx = Math.min(newsEntries.length - 1, newsIndexSafe + 1))}><Icon name="Older" /></button>
+    <div class="panel news">
+      <div class="news-head">
+        {#if newVersionNotice}
+          <div class="release-note" role="status">
+            <Icon name="Play" />
+            <span>{newVersionNotice}</span>
           </div>
-        </div>
-        <h3 class="entry-title">{newsEntry.title}</h3>
-        <div class="body">
-          {#each newsEntry.body as p (p)}<p>{@html linkifyText(p)}</p>{/each}
+        {/if}
+        {#if newsEntry}
+          <div class="entry-head">
+            <span class="entry-date">{newsEntry.date}</span>
+            <div class="pager">
+              <button aria-label="Newer" disabled={newsIndexSafe <= 0} onclick={() => (newsIdx = Math.max(0, newsIndexSafe - 1))}><Icon name="Newer" /></button>
+              <button aria-label="Older" disabled={newsIndexSafe >= newsEntries.length - 1} onclick={() => (newsIdx = Math.min(newsEntries.length - 1, newsIndexSafe + 1))}><Icon name="Older" /></button>
+            </div>
+          </div>
+          <h3 class="entry-title">{newsEntry.title}</h3>
+        {/if}
+      </div>
+      {#if newsEntry}
+        <div class="news-body" use:scrollbar>
+          <div class="body">
+            {#each newsEntry.body as p (p)}<p>{@html linkifyText(p)}</p>{/each}
+          </div>
         </div>
       {:else}
         <div class="sk-lines" aria-hidden="true">
@@ -699,11 +705,11 @@ aria-expanded={menu}
     flex: 1; min-height: 0; overflow: auto;
     background: var(--panel); border-radius: var(--r-panel); padding: 14px;
   }
-  /* The changelog header (date, version, arrows) stays pinned; only the
-     notes below it scroll. */
-  .playpage .panel.changelog { display: flex; flex-direction: column; overflow: hidden; }
-  .playpage .changelog-head { flex: none; }
-  .playpage .changelog-body { flex: 1; min-height: 0; overflow: auto; }
+  /* The news/changelog headers (date, title, arrows — plus the news
+     release banner) stay pinned; only the content below them scrolls. */
+  .playpage .panel.changelog, .playpage .panel.news { display: flex; flex-direction: column; overflow: hidden; }
+  .playpage .changelog-head, .playpage .news-head { flex: none; }
+  .playpage .changelog-body, .playpage .news-body { flex: 1; min-height: 0; overflow: auto; }
   .playpage .entry-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
   .playpage .entry-date { font-size: 13px; font-weight: 600; color: var(--text-dim); letter-spacing: .3px; }
   .playpage .pager { display: flex; gap: 12px; }
