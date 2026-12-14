@@ -228,6 +228,7 @@ pub fn run() {
             skins::profile_skin,
             skins::apply_skin,
             skins::upload_skin,
+            skins::save_skin_preview,
             // accounts
             accounts::list_accounts,
             accounts::add_offline,

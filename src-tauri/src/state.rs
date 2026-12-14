@@ -140,6 +140,11 @@ pub struct Account {
     /// face/body preview renders). None for uploaded custom skins.
     #[serde(default)]
     pub skin_source_uuid: Option<String>,
+    /// Posed preview snapshot (file:// PNG captured from the 3D skin
+    /// preview at apply time); the account drawer prefers it over the
+    /// flat front renders.
+    #[serde(default)]
+    pub skin_preview_url: Option<String>,
     pub created: String,
     pub used: String,
     #[serde(default)]

@@ -370,6 +370,7 @@ pub async fn apply_skin(app: AppHandle, username: String) -> Result<serde_json::
     if let Some(sel) = accounts.first_mut() { // selected account is kept at the front (see select_account)
         sel.skin_url = skin.clone();
         sel.skin_source_uuid = Some(uuid.clone());
+        sel.skin_preview_url = None; // stale snapshot of the previous skin
         state::save_accounts(&app, &accounts).await?;
         return Ok(serde_json::json!({ "applied": username, "skin": skin, "skinSourceUuid": uuid }));
     }
@@ -396,8 +397,40 @@ pub async fn upload_skin(app: AppHandle, path: String) -> Result<serde_json::Val
         tokio::fs::write(&file, &bytes).await.map_err(|e| e.to_string())?;
         sel.skin_url = Some(format!("file://{}", file.to_string_lossy()));
         sel.skin_source_uuid = None;
+        sel.skin_preview_url = None;
         state::save_accounts(&app, &accounts).await?;
         return Ok(serde_json::json!({ "uploaded": file.to_string_lossy() }));
     }
     Err("No account selected".into())
+}
+
+/// Save a posed preview snapshot (PNG data URL captured from the 3D
+/// preview canvas) for the selected account. The account drawer shows
+/// this snapshot instead of the flat frontal render.
+#[tauri::command]
+pub async fn save_skin_preview(app: AppHandle, data_url: String) -> Result<String, String> {
+    let b64 = data_url
+        .strip_prefix("data:image/png;base64,")
+        .ok_or("bad preview data")?;
+    let bytes = base64_decode(b64)?;
+    if bytes.len() < 8 || bytes[..8] != [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a] {
+        return Err("preview is not a PNG".into());
+    }
+    let state = state::State::global();
+    let mut accounts = state.accounts.write().await;
+    let sel = accounts
+        .first_mut() // selected account is kept at the front (see select_account)
+        .ok_or("No account selected")?;
+    let dir = crate::paths::crest_root(&app).join("skins");
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| e.to_string())?;
+    let file = dir.join(format!("{}-preview.png", sel.name));
+    tokio::fs::write(&file, &bytes)
+        .await
+        .map_err(|e| e.to_string())?;
+    let url = format!("file://{}", file.to_string_lossy());
+    sel.skin_preview_url = Some(url.clone());
+    state::save_accounts(&app, &accounts).await?;
+    Ok(url)
 }

@@ -31,6 +31,7 @@ pub struct AccountView {
     pub has_skin: bool,
     pub skin_url: Option<String>,
     pub skin_source_uuid: Option<String>,
+    pub skin_preview_url: Option<String>,
 }
 
 fn view_of(a: &Account) -> AccountView {
@@ -44,6 +45,7 @@ fn view_of(a: &Account) -> AccountView {
         has_skin: a.skin_url.is_some(),
         skin_url: a.skin_url.clone(),
         skin_source_uuid: a.skin_source_uuid.clone(),
+        skin_preview_url: a.skin_preview_url.clone(),
     }
 }
 
@@ -75,6 +77,7 @@ pub async fn add_offline(app: AppHandle, name: String) -> Result<AccountView, St
         kind: "Offline".into(),
         skin_url: None,
         skin_source_uuid: None,
+        skin_preview_url: None,
         created: now.clone(),
         used: now.clone(),
         ms_access_token: None,
@@ -237,6 +240,7 @@ pub async fn poll_microsoft(app: AppHandle, handle: String) -> Result<serde_json
         kind: "Authenticated".into(),
         skin_url: skin,
         skin_source_uuid: None,
+        skin_preview_url: None,
         created: now.clone(),
         used: now,
         ms_access_token: Some(mc_token),

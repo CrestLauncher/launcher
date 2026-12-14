@@ -121,19 +121,25 @@
     onclose();
   }
 
-  // Full-body 3D preview of the account's applied skin (falls back to
-  // the stored texture, then a local Steve pose — not a single pixel).
+  // Full-body preview of the account's applied skin: the posed 3D
+  // snapshot captured at apply time first, then the frontal render /
+  // stored texture, then a local Steve pose. (Snapshot errors fall
+  // back to the frontal render, whose errors fall back to Steve.)
   const DEFAULT_BODY = "/assets/avatars/steve.png";
-  function bodySrc(a) {
+  function bodySrcInner(a) {
     const id = (a.skinSourceUuid || (a.kind !== "Offline" && a.skinUrl ? a.uuid : null))?.replaceAll("-", "");
     return id ? `https://visage.surgeplay.com/full/512/${id}` : a.skinUrl || DEFAULT_BODY;
+  }
+  function bodySrc(a) {
+    return a.skinPreviewUrl || bodySrcInner(a);
   }
   function bodyFallback(e, a) {
     const el = e.currentTarget;
     if (!el.dataset.fb) {
       el.dataset.fb = "1";
-      if (a.skinUrl && a.skinUrl !== el.src) {
-        el.src = a.skinUrl;
+      const inner = bodySrcInner(a);
+      if (inner && inner !== el.src) {
+        el.src = inner;
       } else {
         el.dataset.fb = "2";
         el.src = DEFAULT_BODY;
@@ -245,9 +251,9 @@
   }
   .backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .45); cursor: default; }
   .drawer {
-    position: absolute; top: 0; right: 0; bottom: 0; width: min(405px, 100vw);
+    position: absolute; top: 10px; right: 10px; bottom: 10px; width: min(405px, calc(100vw - 10px));
     display: flex; flex-direction: column; gap: 10px; padding: 8px 10px 12px 14px;
-    background: #060606; box-shadow: -14px 0 40px rgba(0,0,0,.6);
+    background: #060606; border-radius: 10px; overflow: hidden; box-shadow: -14px 0 40px rgba(0,0,0,.6);
     animation: slide-in .16s ease-out backwards;
   }
   @keyframes slide-in {

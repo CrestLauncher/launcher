@@ -157,6 +157,39 @@
     selectBtnLabel = "Select";
   }
 
+  // Snapshot the posed 3D preview (cropped PNG) so the account drawer
+  // shows this pose instead of the flat frontal render.
+  function capturePosedPreview() {
+    if (!viewerCanvas) return null;
+    try {
+      const tmp = document.createElement("canvas");
+      tmp.width = viewerCanvas.width;
+      tmp.height = viewerCanvas.height;
+      const ctx = tmp.getContext("2d");
+      ctx.drawImage(viewerCanvas, 0, 0);
+      const img = ctx.getImageData(0, 0, tmp.width, tmp.height).data;
+      let minX = tmp.width, minY = tmp.height, maxX = -1, maxY = -1;
+      for (let y = 0; y < tmp.height; y++) {
+        for (let x = 0; x < tmp.width; x++) {
+          if (img[(y * tmp.width + x) * 4 + 3] > 0) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX < 0) return null;
+      const out = document.createElement("canvas");
+      out.width = maxX - minX + 1;
+      out.height = maxY - minY + 1;
+      out.getContext("2d").drawImage(tmp, minX, minY, out.width, out.height, 0, 0, out.width, out.height);
+      return out.toDataURL("image/png");
+    } catch {
+      return null;
+    }
+  }
+
   // Select button: "Select" -> click applies -> "Selected" + .done (skins.html)
   let selectBtnLabel = $state("Select");
   async function confirm() {
@@ -164,6 +197,12 @@
     const s = skins[chosen];
     try {
       await api.applySkin(s.name);
+      // Best effort: posed snapshot for the drawer (it falls back to
+      // the frontal render if the 3D preview never loaded).
+      const shot = capturePosedPreview();
+      if (shot) {
+        try { await api.saveSkinPreview(shot); } catch {}
+      }
       await refreshAccounts(); // topbar chip + drawer pick up the new skin
       toast(`Skin applied: ${s.name}`, "ok");
       selected = true;

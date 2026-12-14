@@ -68,6 +68,9 @@ export async function applySkin(username) {
 export async function uploadSkin(path) {
   return invoke("upload_skin", { path });
 }
+export async function saveSkinPreview(dataUrl) {
+  return invoke("save_skin_preview", { dataUrl });
+}
 
 export async function listAccounts() {
   return invoke("list_accounts");
