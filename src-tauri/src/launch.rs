@@ -363,7 +363,7 @@ fn extract_tar_gz(archive: &std::path::Path, dest: &std::path::Path) -> Result<u
                             if mode != 0 {
                                 let _ = std::fs::set_permissions(
                                     &out,
-                                    std::fs::Permissions::from_mode(mode & 0o777),
+                                    std::fs::Permissions::from_mode(mode as u32 & 0o777),
                                 );
                             }
                         }
