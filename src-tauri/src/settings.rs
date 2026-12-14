@@ -669,9 +669,12 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn linux_openers_start_with_xdg_then_fallbacks() {
+    fn linux_openers_start_with_native_then_fallbacks() {
         let cands = opener_candidates(std::path::Path::new("/tmp"));
-        assert_eq!(cands[0].0, "xdg-open");
+        let pos = |name: &str| cands.iter().position(|(p, _)| p == name);
+        assert_eq!(cands[0].0, "dolphin");
+        assert!(pos("xdg-open").is_some());
+        assert!(pos("nautilus") < pos("xdg-open"));
         assert!(cands.iter().any(|(p, a)| p == "gio" && a[0] == "open"));
         assert!(cands.len() > 3);
     }
