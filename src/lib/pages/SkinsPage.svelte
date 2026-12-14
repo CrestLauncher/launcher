@@ -103,6 +103,9 @@
         // when the viewer was created before the texture arrived).
         viewer3d.pixelRatio = window.devicePixelRatio || 1;
         viewer3d.setSize(260, 360);
+        // Reset drag/zoom from the previous skin (the viewer is
+        // reused across picks, so camera state would otherwise stick).
+        viewer3d.controls.reset();
         viewer3d.render();
         show3d = true;
         loadedKey = skinKey(entry);
