@@ -283,28 +283,116 @@ fn browse_cache(
     BROWSE_CACHE.get_or_init(|| tokio::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
+fn tag_sort_url(tag: &str, page: u64) -> String {
+    if page <= 1 {
+        format!("https://minecraft-server-list.com/sort/{tag}/")
+    } else {
+        format!("https://minecraft-server-list.com/sort/{tag}/page/{page}/")
+    }
+}
+
+/// True when the entry's detected tags include every wanted tag.
+fn has_all_tags(e: &DirectoryEntry, wanted: &[String]) -> bool {
+    wanted.iter().all(|t| {
+        let label = tag_label(t).to_lowercase();
+        e.tags.iter().any(|x| x.to_lowercase() == label)
+    })
+}
+
+/// Servers present in EVERY list (same normalized address), in
+/// first-list order, with tags unioned across lists.
+fn intersect_tag_lists(lists: Vec<Vec<DirectoryEntry>>) -> Vec<DirectoryEntry> {
+    fn norm(addr: &str) -> String {
+        let (h, p) = split_address(addr);
+        format!("{h}:{p}").to_lowercase()
+    }
+    let Some((first, rest)) = lists.split_first() else {
+        return Vec::new();
+    };
+    let rest_maps: Vec<std::collections::HashMap<String, &DirectoryEntry>> = rest
+        .iter()
+        .map(|l| l.iter().map(|e| (norm(&e.address), e)).collect())
+        .collect();
+    let mut out = Vec::new();
+    for e in first {
+        let key = norm(&e.address);
+        if rest_maps.iter().all(|m| m.contains_key(&key)) {
+            let mut merged = e.clone();
+            for m in &rest_maps {
+                for t in &m[&key].tags {
+                    if !merged.tags.contains(t) {
+                        merged.tags.push(t.clone());
+                    }
+                }
+            }
+            out.push(merged);
+        }
+    }
+    out
+}
+
+/// Fetch one listing page per wanted tag (concurrently) and return
+/// the servers carrying ALL of them. If some fetches fail, falls
+/// back to filtering the first successful list by detected tags.
+async fn fetch_tag_intersection(
+    wanted: &[String],
+    page: u64,
+) -> Result<Vec<DirectoryEntry>, String> {
+    use futures::StreamExt;
+    let mut tasks = futures::stream::iter(wanted.iter().enumerate().map(|(i, t)| {
+        let url = tag_sort_url(t, page);
+        let tag = t.clone();
+        async move { (i, fetch_msl_list(&url, Some(&tag)).await) }
+    }))
+    .buffer_unordered(4);
+    let mut oks: Vec<Option<Vec<DirectoryEntry>>> = (0..wanted.len()).map(|_| None).collect();
+    while let Some((i, r)) = tasks.next().await {
+        if let Ok(list) = r {
+            oks[i] = Some(list);
+        }
+    }
+    let present: Vec<Vec<DirectoryEntry>> = oks.into_iter().flatten().collect();
+    if present.len() == wanted.len() {
+        Ok(intersect_tag_lists(present))
+    } else if let Some(mut first) = present.into_iter().next() {
+        first.retain(|e| has_all_tags(e, wanted));
+        Ok(first)
+    } else {
+        Err("all tag listing fetches failed".into())
+    }
+}
+
 /// The browse page list: minecraft-server-list.com listings for the
-/// selected gamemode tag (`mode` = "All" or a SERVER_TAGS slug;
-/// URLs: `/`, `/page/N/`, `/sort/<Tag>/`, `/sort/<Tag>/page/N/`),
+/// selected gamemode tags (`tags` empty = All, one slug, or several
+/// slugs meaning servers carrying ALL of them; URLs: `/`,
+/// `/page/N/`, `/sort/<Tag>/`, `/sort/<Tag>/page/N/`),
 /// falling back to the curated DIRECTORY when the site is
 /// unreachable. Plus recent servers in the All view, page 1. Each
 /// entry is pinged live and results rank online/players first.
 #[tauri::command]
 pub async fn browse_servers(
     _app: AppHandle,
-    mode: String,
+    tags: Vec<String>,
     query: String,
     page: Option<u64>,
 ) -> Result<Vec<PingResult>, String> {
-    let tag = mode.trim();
-    let tag = if tag == "All" || SERVER_TAGS.contains(&tag) {
-        tag.to_string()
-    } else {
-        "All".to_string()
-    };
+    let mut wanted: Vec<String> = Vec::new();
+    for t in &tags {
+        let t = t.trim();
+        if SERVER_TAGS.contains(&t) && !wanted.iter().any(|w| w == t) {
+            wanted.push(t.to_string());
+        }
+    }
     let page = page.unwrap_or(1).max(1);
     let q = query.trim().to_lowercase();
-    let cache_key = format!("{tag}|{page}|{q}");
+    let cache_key = format!(
+        "{}|{page}|{q}",
+        if wanted.is_empty() {
+            "All".to_string()
+        } else {
+            wanted.join("+")
+        }
+    );
     {
         let cache = browse_cache().lock().await;
         if let Some((at, results)) = cache.get(&cache_key) {
@@ -325,22 +413,24 @@ pub async fn browse_servers(
     } else {
         fetch_msl_search(query.trim()).await.ok()
     };
-    let mut entries: Vec<DirectoryEntry> = if let Some(list) = searched {
+    let mut entries: Vec<DirectoryEntry> = if let Some(mut list) = searched {
+        if wanted.len() > 1 {
+            list.retain(|e| has_all_tags(e, &wanted));
+        }
         list
     } else {
-        let list_url = if tag == "All" {
-            if page == 1 {
+        let fetched = if wanted.len() > 1 {
+            fetch_tag_intersection(&wanted, page).await
+        } else if wanted.is_empty() {
+            let url = if page == 1 {
                 "https://minecraft-server-list.com/".to_string()
             } else {
                 format!("https://minecraft-server-list.com/page/{page}/")
-            }
-        } else if page == 1 {
-            format!("https://minecraft-server-list.com/sort/{tag}/")
+            };
+            fetch_msl_list(&url, None).await
         } else {
-            format!("https://minecraft-server-list.com/sort/{tag}/page/{page}/")
+            fetch_msl_list(&tag_sort_url(&wanted[0], page), Some(&wanted[0])).await
         };
-        let selected_tag = if tag == "All" { None } else { Some(tag.as_str()) };
-        let fetched = fetch_msl_list(&list_url, selected_tag).await;
         let mut list: Vec<DirectoryEntry> = match fetched {
             Ok(list) => list,
             Err(_) => DIRECTORY
@@ -364,7 +454,7 @@ pub async fn browse_servers(
     };
 
     // Recent servers join the directory in the All view, page 1.
-    if tag == "All" && page == 1 {
+    if wanted.is_empty() && page == 1 {
         let state = state::State::global();
         let recents = state.recent_servers.read().await.clone();
         for r in &recents {
@@ -695,6 +785,32 @@ mod tests {
         assert!(out[0].tags.contains(&"Cobblemon".to_string()));
         assert_eq!(out[1].tags, vec!["Prison".to_string(), "Towny".to_string(), "Earth".to_string()]);
         assert!(parse_listing_page("<html>nothing</html>", None).is_empty());
+    }
+
+    #[test]
+    fn intersect_tag_lists_keeps_only_servers_in_every_list() {
+        let mk = |name: &str, addr: &str, tags: &[&str]| DirectoryEntry {
+            name: name.to_string(),
+            address: addr.to_string(),
+            auth: String::new(),
+            icon_url: None,
+            banner_url: None,
+            banner_video_url: None,
+            tags: tags.iter().map(|t| t.to_string()).collect(),
+        };
+        let prison = vec![
+            mk("Both", "play.both.net", &["Prison"]),
+            mk("OnlyPrison", "play.prison.net", &["Prison"]),
+        ];
+        let towny = vec![
+            mk("OnlyTowny", "play.towny.net", &["Towny"]),
+            mk("BothAgain", "PLAY.BOTH.NET:25565", &["Towny", "Earth"]),
+        ];
+        let out = intersect_tag_lists(vec![prison, towny]);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].name, "Both");
+        assert_eq!(out[0].tags, vec!["Prison".to_string(), "Towny".to_string(), "Earth".to_string()]);
+        assert!(intersect_tag_lists(vec![]).is_empty());
     }
 
     #[test]

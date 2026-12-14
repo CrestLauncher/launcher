@@ -8,10 +8,16 @@
   // Slugs double as /sort/<Tag>/ path segments on minecraft-server-list.com.
   const TAGS = ["Survival", "SkyBlock", "LifeSteal", "Cobblemon", "Bedwars", "Anarchy", "Prison", "Factions", "RPG", "Pixelmon", "Vanilla", "Towny", "OneBlock", "PvP", "KitPvP", "PvE", "Creative", "Minigames", "Earth"];
   const tagLabel = (t) => (t === "Bedwars" ? "BedWars" : t);
-  let tagSel = $state("All");
+  // Selected gamemode tags (multi-select; empty = All). Multiple
+  // tags mean servers carrying ALL of them.
+  let tagSel = $state([]);
 
   function pickTag(t) {
-    tagSel = t;
+    tagSel = tagSel.includes(t) ? tagSel.filter((x) => x !== t) : [...tagSel, t];
+    load(1);
+  }
+  function pickAll() {
+    tagSel = [];
     load(1);
   }
 
@@ -185,9 +191,9 @@
   </div>
 
   <div class="tagrow" aria-label="Gamemode tags">
-    <button aria-pressed={tagSel === "All"} onclick={() => pickTag("All")}>All</button>
+    <button aria-pressed={tagSel.length === 0} onclick={pickAll}>All</button>
     {#each TAGS as t (t)}
-      <button aria-pressed={tagSel === t} onclick={() => pickTag(t)}>{tagLabel(t)}</button>
+      <button aria-pressed={tagSel.includes(t)} onclick={() => pickTag(t)}>{tagLabel(t)}</button>
     {/each}
   </div>
 
