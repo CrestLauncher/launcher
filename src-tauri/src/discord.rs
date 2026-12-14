@@ -12,7 +12,7 @@ use discord_rich_presence::activity::{Activity, Timestamps};
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use std::sync::Mutex;
 
-pub const DISCORD_APP_ID: &str = "";
+pub const DISCORD_APP_ID: &str = "1582042377877721220";
 
 static CLIENT: Mutex<Option<DiscordIpcClient>> = Mutex::new(None);
 
