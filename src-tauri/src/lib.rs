@@ -230,6 +230,8 @@ pub fn run() {
             mods::mod_preflight,
             mods::install_missing_deps,
             mods::apply_mod_updates,
+            mods::install_project_file,
+            mods::install_modpack,
             // skins
             skins::search_skins,
             skins::profile_skin,

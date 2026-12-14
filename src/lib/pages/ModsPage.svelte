@@ -6,6 +6,13 @@
   import { toast, selectedVersion } from "../stores.js";
 
   const SORTS = ["Relevance", "Downloads", "Follows", "Recently updated", "Newest"];
+  const PTYPES = [
+    { id: "mod", label: "Mods" },
+    { id: "modpack", label: "Modpacks" },
+    { id: "resourcepack", label: "Resource Packs" },
+    { id: "shader", label: "Shaders" },
+  ];
+  let projType = $state("mod");
   const VIEWS = [5, 10, 20, 50, 100];
 
   let q = $state("");
@@ -34,12 +41,13 @@
     loading = true;
     try {
       mods = await api.searchMods(q, {
+        projectType: projType,
         gameVersion: gvSel,
-        loaders: loadersOn,
-        excludeLoaders: loadersOff,
-        categories: catsOn,
-        excludeCategories: catsOff,
-        environment: envSel,
+        loaders: projType === "mod" ? loadersOn : [],
+        excludeLoaders: projType === "mod" ? loadersOff : [],
+        categories: projType === "mod" ? catsOn : [],
+        excludeCategories: projType === "mod" ? catsOff : [],
+        environment: projType === "mod" ? envSel : null,
         sort,
         limit: viewCount,
       });
@@ -119,6 +127,11 @@
     load();
   }
 
+  function pickType(t) {
+    projType = t;
+    load();
+  }
+
   function setSort(s) {
     sort = s;
     sortMenu = false;
@@ -145,17 +158,36 @@
     installing[m.id] = true;
     installing = installing;
     try {
-      // Prefer a build for the loader(s) selected in the filters;
-      // otherwise any loader this mod ships for the selected version.
-      const res = await api.installMod(m.slug, $selectedVersion, loadersOn.length ? loadersOn : m.loaders);
-      if (res?.unmet?.length) {
-        toast(
-          `Installed ${m.name}, but could not install: ${res.unmet.join(", ")}`,
-          "error",
-        );
+      if (projType === "modpack") {
+        const res = await api.installModpack(m.slug, $selectedVersion);
+        if (res?.failed?.length) {
+          toast(
+            `Installed ${res.installed} with ${res.failed.length} failed files: ${res.failed.slice(0, 3).join(", ")}`,
+            "error",
+          );
+        } else {
+          toast(
+            `Installed modpack ${res.installed} for ${res.for} (${res.files} files, ${res.overrides} overrides)`,
+            "ok",
+          );
+        }
+      } else if (projType === "resourcepack" || projType === "shader") {
+        const subdir = projType === "resourcepack" ? "resourcepacks" : "shaderpacks";
+        const res = await api.installProjectFile(m.slug, $selectedVersion, subdir);
+        toast(`Installed ${res.installed} to ${subdir}`, "ok");
       } else {
-        const extra = res?.dependencies?.length ? ` (+ ${res.dependencies.join(", ")})` : "";
-        toast(`Installed ${m.name}${extra} for ${$selectedVersion}`, "ok");
+        // Prefer a build for the loader(s) selected in the filters;
+        // otherwise any loader this mod ships for the selected version.
+        const res = await api.installMod(m.slug, $selectedVersion, loadersOn.length ? loadersOn : m.loaders);
+        if (res?.unmet?.length) {
+          toast(
+            `Installed ${m.name}, but could not install: ${res.unmet.join(", ")}`,
+            "error",
+          );
+        } else {
+          const extra = res?.dependencies?.length ? ` (+ ${res.dependencies.join(", ")})` : "";
+          toast(`Installed ${m.name}${extra} for ${$selectedVersion}`, "ok");
+        }
       }
     } catch (e) {
       toast(e?.message || String(e), "error");
@@ -167,6 +199,11 @@
 </script>
 
 <section class="browser" aria-label="Discover mods">
+  <div class="ptypes" role="group" aria-label="Project type">
+    {#each PTYPES as p (p.id)}
+      <button type="button" aria-pressed={projType === p.id} onclick={() => pickType(p.id)}>{p.label}</button>
+    {/each}
+  </div>
   <div class="toolbar">
     <label class="search">
       <Icon name="Search" />
@@ -264,6 +301,7 @@
       </div>
     </section>
 
+    {#if projType === "mod"}
     <!-- Loader: include / exclude -->
     <section class="group" class:closed={closed.ld}>
       <button class="head" onclick={() => toggleGroup("ld")}>Loader <Icon name="ChevDown" /></button>
@@ -319,6 +357,7 @@
         {/each}
       </div>
     </section>
+    {/if}
   </div>
 </aside>
 
@@ -330,6 +369,13 @@
     background: var(--panel); border-radius: var(--r-panel); padding: 18px 20px 12px 22px;
   }
   .toolbar { display: flex; gap: 8px; }
+  .ptypes { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ptypes button {
+    padding: 6px 14px; border-radius: 999px; background: var(--card); border: 1px solid #222;
+    font: 500 13px var(--font-ui); color: var(--text-mute); cursor: pointer;
+  }
+  .ptypes button:hover { background: #1a1a1a; color: var(--text); }
+  .ptypes button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
   .search {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
     background: var(--card); border-radius: var(--r-row); padding: 0 14px; height: 42px; color: var(--text-mute);

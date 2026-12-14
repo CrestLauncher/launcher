@@ -32,6 +32,7 @@ export async function killGame() {
 export async function searchMods(q, opts = {}) {
   return invoke("search_mods", {
     query: q ?? "",
+    projectType: opts.projectType ?? null,
     gameVersion: opts.gameVersion ?? null,
     loaders: opts.loaders ?? null,
     excludeLoaders: opts.excludeLoaders ?? null,
@@ -63,6 +64,12 @@ export async function installMissingDeps(version, loader, addon) {
 }
 export async function applyModUpdates(version, loader, addon) {
   return invoke("apply_mod_updates", { version, loader: loader ?? null, addon: addon ?? null });
+}
+export async function installProjectFile(project, version, destSubdir) {
+  return invoke("install_project_file", { project, version, destSubdir });
+}
+export async function installModpack(project, version) {
+  return invoke("install_modpack", { project, version: version ?? null });
 }
 
 export async function searchSkins(mode, query, page) {

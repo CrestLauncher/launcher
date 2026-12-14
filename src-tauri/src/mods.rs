@@ -313,6 +313,7 @@ mod rel_tests {
 #[tauri::command]
 pub async fn search_mods(
     query: String,
+    project_type: Option<String>,
     game_version: Option<String>,
     loaders: Option<Vec<String>>,
     exclude_loaders: Option<Vec<String>>,
@@ -326,6 +327,16 @@ pub async fn search_mods(
     // Build a Modrinth "facet" filter: [["versions:1.21.5"],["categories:fabric"],["project_type:mod"]]
     // Facet values must be the lowercase slugs Modrinth stores —
     // `categories:Fabric` matches nothing (verified live).
+    let ptype = match project_type
+        .as_deref()
+        .map(facet_slug)
+        .as_deref()
+    {
+        Some("modpack") => "modpack",
+        Some("resourcepack") => "resourcepack",
+        Some("shader") => "shader",
+        _ => "mod",
+    };
     let mut facets: Vec<Vec<String>> = Vec::new();
     if let Some(v) = game_version.as_deref() {
         let v = v.trim();
@@ -333,26 +344,30 @@ pub async fn search_mods(
             facets.push(vec![format!("versions:{v}")]);
         }
     }
-    for group_src in [&loaders, &categories] {
-        if let Some(vals) = group_src {
-            let group: Vec<String> = vals
-                .iter()
-                .map(|l| facet_slug(l))
-                .filter(|l| !l.is_empty())
-                .map(|l| format!("categories:{l}"))
-                .collect();
-            if !group.is_empty() {
-                facets.push(group);
+    // Loader/category/environment facets only apply to mods;
+    // other project types have different facet vocabularies.
+    if ptype == "mod" {
+        for group_src in [&loaders, &categories] {
+            if let Some(vals) = group_src {
+                let group: Vec<String> = vals
+                    .iter()
+                    .map(|l| facet_slug(l))
+                    .filter(|l| !l.is_empty())
+                    .map(|l| format!("categories:{l}"))
+                    .collect();
+                if !group.is_empty() {
+                    facets.push(group);
+                }
+            }
+        }
+        if let Some(e) = environment.as_deref() {
+            let ef = environment_facets(e);
+            if !ef.is_empty() {
+                facets.push(ef);
             }
         }
     }
-    if let Some(e) = environment.as_deref() {
-        let ef = environment_facets(e);
-        if !ef.is_empty() {
-            facets.push(ef);
-        }
-    }
-    facets.push(vec!["project_type:mod".into()]);
+    facets.push(vec![format!("project_type:{ptype}")]);
 
     // Modrinth facets have no NOT form, so exclusions post-filter hits.
     // With exclusions we page through search results (100 at a time,
@@ -372,6 +387,9 @@ pub async fn search_mods(
         }
     }
 
+    if ptype != "mod" {
+        excludes.clear();
+    }
     let sort_param = match sort.as_deref() {
         Some("Downloads") => "downloads",
         Some("Follows") => "follows",
@@ -1308,20 +1326,73 @@ fn safe_file_name(name: &str) -> Result<String, String> {
     Ok(base.to_string())
 }
 
+async fn download_file_to(
+    app: &AppHandle,
+    dir: &std::path::Path,
+    info: &ModVersionInfo,
+) -> Result<String, String> {
+    let safe = safe_file_name(&info.file_name)?;
+    tokio::fs::create_dir_all(dir)
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = app;
+    let dest = dir.join(&safe);
+    http::download_file(&info.url, &dest, info.sha1.as_deref(), None, &|_d, _t| {}).await?;
+    Ok(safe)
+}
+
 async fn download_mod_file(
     app: &AppHandle,
     game_version: &str,
     info: &ModVersionInfo,
 ) -> Result<String, String> {
-    let safe = safe_file_name(&info.file_name)?;
-    let dest = paths::mods_dir(app, game_version).join(&safe);
-    http::download_file(&info.url, &dest, info.sha1.as_deref(), None, &|_d, _t| {}).await?;
+    let safe = download_file_to(app, &paths::mods_dir(app, game_version), info).await?;
     events::log(
         app,
         ConsoleLineKind::Ok,
         &format!("[Mods] Installed {safe} for {game_version}"),
     );
     Ok(safe)
+}
+
+/// Pick the best version of a project: compatible with the game
+/// version (when given), preferring a requested loader.
+async fn pick_project_version(
+    project: &str,
+    game_version: Option<&str>,
+    wanted: &[String],
+) -> Result<ModVersionInfo, String> {
+    let url = format!("{MODRINTH}/project/{}/version", urlencoding::encode(project));
+    let list = http::get_json(&url).await?;
+    let arr = list.as_array().cloned().unwrap_or_default();
+    let for_game = |v: &serde_json::Value| {
+        match game_version {
+            None => true,
+            Some(gv) => v["game_versions"]
+                .as_array()
+                .map(|g| g.iter().any(|g| g.as_str() == Some(gv)))
+                .unwrap_or(false),
+        }
+    };
+    let pick = arr
+        .iter()
+        .find(|v| {
+            for_game(v)
+                && (wanted.is_empty()
+                    || v["loaders"]
+                        .as_array()
+                        .map(|ls| {
+                            ls.iter()
+                                .any(|l| l.as_str().is_some_and(|s| wanted.contains(&facet_slug(s))))
+                        })
+                        .unwrap_or(false))
+        })
+        .or_else(|| arr.iter().find(|v| for_game(v)))
+        .ok_or_else(|| match game_version {
+            Some(gv) => format!("No version of {project} for Minecraft {gv}"),
+            None => format!("No versions of {project} found"),
+        })?;
+    parse_mod_version(pick).ok_or_else(|| format!("No downloadable file for {project}"))
 }
 
 /// Group raw missing deps by project (merging required_by lists).
@@ -1642,41 +1713,16 @@ pub async fn install_mod(
     version: String, // game version, e.g. "1.21.5"
     loaders: Option<Vec<String>>, // preferred loader slugs (UI filter / card loaders)
 ) -> Result<serde_json::Value, String> {
-    // 1. find the right file (all versions of this project, then pick one
-    //    compatible with the requested game version — preferring a build
-    //    for one of the requested loaders, never silently installing an
-    //    incompatible game's jar).
-    let url = format!("{MODRINTH}/project/{}/version", urlencoding::encode(&project));
-    let list = http::get_json(&url).await?;
-    let arr = list.as_array().cloned().unwrap_or_default();
+    // 1. find the right file (compatible with the requested game
+    //    version, preferring a requested loader — never silently
+    //    installing an incompatible game's jar).
     let wanted: Vec<String> = loaders
         .unwrap_or_default()
         .iter()
         .map(|l| facet_slug(l))
         .filter(|l| !l.is_empty())
         .collect();
-    let for_game = |v: &serde_json::Value| {
-        v["game_versions"]
-            .as_array()
-            .map(|g| g.iter().any(|gv| gv.as_str() == Some(version.as_str())))
-            .unwrap_or(false)
-    };
-    let pick = arr
-        .iter()
-        .find(|v| {
-            for_game(v)
-                && (wanted.is_empty()
-                    || v["loaders"]
-                        .as_array()
-                        .map(|ls| {
-                            ls.iter()
-                                .any(|l| l.as_str().is_some_and(|s| wanted.contains(&facet_slug(s))))
-                        })
-                        .unwrap_or(false))
-        })
-        .or_else(|| arr.iter().find(|v| for_game(v)))
-        .ok_or_else(|| format!("No version of {project} for Minecraft {version}"))?;
-    let info = parse_mod_version(pick).ok_or("No file to download")?;
+    let info = pick_project_version(&project, Some(&version), &wanted).await?;
     let primary_file = download_mod_file(&app, &version, &info).await?;
 
     // With dependencies enabled, recursively install missing
@@ -1907,6 +1953,277 @@ mod preflight_tests {
         assert!(safe_file_name("notes.txt").is_err());
         assert!(safe_file_name("").is_err());
     }
+}
+
+/// Install a resource pack or shader pack file into the selected
+/// version instance's resourcepacks/ or shaderpacks/ folder.
+#[tauri::command]
+pub async fn install_project_file(
+    app: AppHandle,
+    project: String,
+    version: String,
+    dest_subdir: String,
+) -> Result<serde_json::Value, String> {
+    if dest_subdir != "resourcepacks" && dest_subdir != "shaderpacks" {
+        return Err(format!("Unsupported destination: {dest_subdir}"));
+    }
+    let info = pick_project_version(&project, Some(&version), &[]).await?;
+    let dir = paths::instance_dir(&app, &version).join(&dest_subdir);
+    let file = download_file_to(&app, &dir, &info).await?;
+    events::log(
+        &app,
+        ConsoleLineKind::Ok,
+        &format!("[Mods] Installed {file} ({dest_subdir}) for {version}"),
+    );
+    Ok(serde_json::json!({ "installed": file, "for": version }))
+}
+
+struct ZipEntry {
+    name: String,
+    method: u16,
+    comp_size: u32,
+    local_offset: u32,
+}
+
+/// Parse a ZIP central directory (little-endian records at the end
+/// of the archive). Enough for .mrpack files.
+fn read_zip_entries(data: &[u8]) -> Result<Vec<ZipEntry>, String> {
+    if data.len() < 22 {
+        return Err("zip too small".into());
+    }
+    let start = data.len().saturating_sub(22 + 65536);
+    let mut eocd = None;
+    let mut i = data.len() - 22;
+    loop {
+        if data[i..i + 4] == [0x50, 0x4b, 0x05, 0x06] {
+            eocd = Some(i);
+            break;
+        }
+        if i == start {
+            break;
+        }
+        i -= 1;
+    }
+    let eocd = eocd.ok_or("zip end record not found")?;
+    let total = u16::from_le_bytes(data[eocd + 10..eocd + 12].try_into().unwrap()) as usize;
+    let mut p = u32::from_le_bytes(data[eocd + 16..eocd + 20].try_into().unwrap()) as usize;
+    let mut out = Vec::new();
+    for _ in 0..total {
+        if p + 46 > data.len() || data[p..p + 4] != [0x50, 0x4b, 0x01, 0x02] {
+            return Err("bad zip central directory".into());
+        }
+        let method = u16::from_le_bytes(data[p + 10..p + 12].try_into().unwrap());
+        let comp_size = u32::from_le_bytes(data[p + 20..p + 24].try_into().unwrap());
+        let nlen = u16::from_le_bytes(data[p + 28..p + 30].try_into().unwrap()) as usize;
+        let elen = u16::from_le_bytes(data[p + 30..p + 32].try_into().unwrap()) as usize;
+        let clen = u16::from_le_bytes(data[p + 32..p + 34].try_into().unwrap()) as usize;
+        let local_offset = u32::from_le_bytes(data[p + 42..p + 46].try_into().unwrap());
+        if p + 46 + nlen > data.len() {
+            return Err("bad zip entry name".into());
+        }
+        out.push(ZipEntry {
+            name: String::from_utf8_lossy(&data[p + 46..p + 46 + nlen]).to_string(),
+            method,
+            comp_size,
+            local_offset,
+        });
+        p += 46 + nlen + elen + clen;
+    }
+    Ok(out)
+}
+
+fn extract_zip_entry(data: &[u8], e: &ZipEntry) -> Result<Vec<u8>, String> {
+    let off = e.local_offset as usize;
+    if off + 30 > data.len() || data[off..off + 4] != [0x50, 0x4b, 0x03, 0x04] {
+        return Err("bad zip local header".into());
+    }
+    let nlen = u16::from_le_bytes(data[off + 26..off + 28].try_into().unwrap()) as usize;
+    let elen = u16::from_le_bytes(data[off + 28..off + 30].try_into().unwrap()) as usize;
+    let start = off + 30 + nlen + elen;
+    let end = start + e.comp_size as usize;
+    if end > data.len() {
+        return Err("zip entry truncated".into());
+    }
+    match e.method {
+        0 => Ok(data[start..end].to_vec()),
+        8 => {
+            use std::io::Read;
+            let mut out = Vec::new();
+            flate2::read::DeflateDecoder::new(&data[start..end])
+                .read_to_end(&mut out)
+                .map_err(|err| err.to_string())?;
+            Ok(out)
+        }
+        m => Err(format!("unsupported zip compression method {m}")),
+    }
+}
+
+/// Join a pack-relative path onto a base dir, rejecting absolute
+/// paths and parent traversals (pack contents are untrusted).
+fn safe_join_rel(rel: &str) -> Option<std::path::PathBuf> {
+    use std::path::Component;
+    let p = std::path::Path::new(rel);
+    if p.is_absolute() {
+        return None;
+    }
+    let mut out = std::path::PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::Normal(s) => out.push(s),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    if out.as_os_str().is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+async fn install_modpack_from_zip(
+    app: &AppHandle,
+    inst_dir: &std::path::Path,
+    mc_version: &str,
+    zip_path: &std::path::Path,
+    info: &ModVersionInfo,
+) -> Result<serde_json::Value, String> {
+    let data = tokio::fs::read(zip_path)
+        .await
+        .map_err(|e| e.to_string())?;
+    let entries = read_zip_entries(&data)?;
+    let index_entry = entries
+        .iter()
+        .find(|e| e.name == "modrinth.index.json")
+        .ok_or("modpack index (modrinth.index.json) missing")?;
+    let index: serde_json::Value =
+        serde_json::from_slice(&extract_zip_entry(&data, index_entry)?)
+            .map_err(|e| format!("bad modpack index: {e}"))?;
+    let pack_name = index["name"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&info.name)
+        .to_string();
+    let pack_version = index["versionId"].as_str().unwrap_or_default().to_string();
+
+    let mut installed_files = 0usize;
+    let mut override_files = 0usize;
+    let mut failed: Vec<String> = Vec::new();
+
+    if let Some(files) = index["files"].as_array() {
+        for f in files {
+            if f["env"]["client"].as_str() == Some("unsupported") {
+                continue;
+            }
+            let rel = f["path"].as_str().unwrap_or_default();
+            let Some(dest_rel) = safe_join_rel(rel) else {
+                failed.push(format!("{rel}: unsafe path"));
+                continue;
+            };
+            let dest = inst_dir.join(&dest_rel);
+            if let Some(parent) = dest.parent() {
+                let _ = tokio::fs::create_dir_all(parent).await;
+            }
+            let sha = f["hashes"]["sha1"].as_str();
+            let mut ok = false;
+            if let Some(dls) = f["downloads"].as_array() {
+                for dl in dls {
+                    if let Some(u) = dl.as_str() {
+                        if http::download_file(u, &dest, sha, None, &|_d, _t| {})
+                            .await
+                            .is_ok()
+                        {
+                            ok = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if ok {
+                installed_files += 1;
+            } else {
+                failed.push(rel.to_string());
+            }
+        }
+    }
+
+    for e in &entries {
+        let rest = e
+            .name
+            .strip_prefix("overrides/")
+            .or_else(|| e.name.strip_prefix("client-overrides/"));
+        let Some(rel) = rest else { continue };
+        if rel.is_empty() {
+            continue;
+        }
+        let Some(dest_rel) = safe_join_rel(rel) else {
+            failed.push(format!("{}: unsafe path", e.name));
+            continue;
+        };
+        match extract_zip_entry(&data, e) {
+            Ok(bytes) => {
+                let dest = inst_dir.join(&dest_rel);
+                if let Some(parent) = dest.parent() {
+                    let _ = tokio::fs::create_dir_all(parent).await;
+                }
+                match tokio::fs::write(&dest, &bytes).await {
+                    Ok(()) => override_files += 1,
+                    Err(err) => failed.push(format!("{}: {err}", e.name)),
+                }
+            }
+            Err(err) => failed.push(format!("{}: {err}", e.name)),
+        }
+    }
+
+    let marker = serde_json::json!({
+        "project": info.project_id,
+        "name": pack_name,
+        "versionId": pack_version,
+        "minecraft": mc_version,
+    });
+    let _ = tokio::fs::write(
+        inst_dir.join(".crest-modpack.json"),
+        serde_json::to_string_pretty(&marker).unwrap_or_default(),
+    )
+    .await;
+    events::log(
+        app,
+        ConsoleLineKind::Ok,
+        &format!("[Mods] Installed modpack {pack_name} for {mc_version} ({installed_files} files, {override_files} overrides)"),
+    );
+    Ok(serde_json::json!({
+        "installed": pack_name,
+        "for": mc_version,
+        "files": installed_files,
+        "overrides": override_files,
+        "failed": failed,
+    }))
+}
+
+/// Install a .mrpack modpack into the matching game-version
+/// instance: manifest files are downloaded (SHA-1 verified) and
+/// overrides/ + client-overrides/ contents extracted on top.
+#[tauri::command]
+pub async fn install_modpack(
+    app: AppHandle,
+    project: String,
+    version: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let info = pick_project_version(&project, version.as_deref(), &[]).await?;
+    let mc_version = version
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| info.game_versions.first().cloned())
+        .ok_or("Modpack does not declare a Minecraft version")?;
+    let inst_dir = paths::instance_dir(&app, &mc_version);
+    tokio::fs::create_dir_all(&inst_dir)
+        .await
+        .map_err(|e| e.to_string())?;
+    let zip_path = inst_dir.join(".crest-modpack-download.zip");
+    http::download_file(&info.url, &zip_path, info.sha1.as_deref(), None, &|_d, _t| {})
+        .await?;
+    let result = install_modpack_from_zip(&app, &inst_dir, &mc_version, &zip_path, &info).await;
+    let _ = tokio::fs::remove_file(&zip_path).await;
+    result
 }
 
 /// Remove a mod jar from a version's mods dir.
