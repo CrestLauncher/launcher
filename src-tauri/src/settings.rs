@@ -194,6 +194,8 @@ pub async fn system_memory() -> Result<SystemMemory, String> {
     })
 }
 
+/// Linux-only: the other platforms read total RAM through their own APIs.
+#[cfg(any(target_os = "linux", test))]
 fn parse_mem_total_kb(meminfo: &str) -> Option<u64> {
     for line in meminfo.lines() {
         if let Some(rest) = line.strip_prefix("MemTotal:") {

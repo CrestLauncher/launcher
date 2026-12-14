@@ -613,6 +613,7 @@ fn read_varint(buf: &[u8], mut pos: usize) -> Option<(i32, usize)> {
     Some((result, pos))
 }
 
+#[cfg(test)]
 fn varint_len(v: i32) -> usize {
     let mut v = v as u32;
     let mut n = 0;

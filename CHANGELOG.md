@@ -30,6 +30,12 @@ All notable changes to Crest Launcher are documented here.
 - The in-app Changelog now reads this `CHANGELOG.md` (one entry per
   version section) instead of GitHub release notes, and its
   version/date/pager header stays pinned while the notes scroll.
+- Windows beta builds ship the NSIS installer only: the MSI (WiX)
+  target rejects non-numeric prerelease identifiers such as
+  `beta.1`.
+- Build warnings cleaned up: test-only ping helpers and the
+  Linux-only RAM parser are `cfg`-gated, and the lazy 3D
+  skin-viewer chunk no longer trips Vite's default size warning.
 
 ## [1.0.0-beta] - 2026-12-13
 

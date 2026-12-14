@@ -21,5 +21,8 @@ export default defineConfig({
     target: "chrome110",
     minify: "oxc",
     sourcemap: false,
+    // The lazy-loaded 3D skin viewer (skinview3d + three) is one large
+    // chunk by nature; keep the warning for anything else.
+    chunkSizeWarningLimit: 600,
   },
 });
