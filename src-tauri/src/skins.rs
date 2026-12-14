@@ -367,7 +367,7 @@ pub async fn apply_skin(app: AppHandle, username: String) -> Result<serde_json::
     let (uuid, skin) = lookup_profile(&username).await?;
     let state = state::State::global();
     let mut accounts = state.accounts.write().await;
-    if let Some(sel) = accounts.iter_mut().max_by_key(|a| a.id) {
+    if let Some(sel) = accounts.first_mut() { // selected account is kept at the front (see select_account)
         sel.skin_url = skin.clone();
         sel.skin_source_uuid = Some(uuid.clone());
         state::save_accounts(&app, &accounts).await?;
@@ -387,7 +387,7 @@ pub async fn upload_skin(app: AppHandle, path: String) -> Result<serde_json::Val
     }
     let state = state::State::global();
     let mut accounts = state.accounts.write().await;
-    if let Some(sel) = accounts.iter_mut().max_by_key(|a| a.id) {
+    if let Some(sel) = accounts.first_mut() { // selected account is kept at the front (see select_account)
         // Save into the launcher's skins folder; real upload requires an MS
         // access token via the Mojang profile API.
         let dest = crate::paths::crest_root(&app).join("skins");
