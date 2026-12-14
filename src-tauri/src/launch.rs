@@ -835,12 +835,14 @@ async fn ensure_offline_skin_pack(
                 ));
             } else {
                 let slim = hash & 1 != 0;
+                // entity/ paths since the 1.6 assets rework (verified
+                // in the 1.8.9 jar); mob/ is the pre-1.6 layout.
                 let path = match (major, minor, slim) {
-                    (_, _, true) if (major, minor) < (1, 13) => {
+                    (_, _, true) if (major, minor) < (1, 6) => {
                         "assets/minecraft/textures/mob/alex.png"
                     }
                     (_, _, true) => "assets/minecraft/textures/entity/alex.png",
-                    _ if (major, minor) < (1, 13) => {
+                    _ if (major, minor) < (1, 6) => {
                         "assets/minecraft/textures/mob/steve.png"
                     }
                     _ => "assets/minecraft/textures/entity/steve.png",
