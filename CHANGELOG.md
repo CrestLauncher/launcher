@@ -2,6 +2,20 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.3] - 2026-12-14
+
+- Launcher version bumped to `1.0.0-alpha.3` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- Offline applied skins now show on your own player in multiplayer
+  (offline-mode servers) as well as singleplayer, under both the
+  Vanilla and Crest-base launches: the generated resource pack now
+  targets only your UUID's assigned default-skin variant instead
+  of every default skin.
+- The 3D skin preview canvas fills the preview pane, stays
+  contained when the window is resized, and shows a floating
+  Minecraft-style nametag above the model's head.
+- Build is warning-clean.
+
 ## [1.0.0-alpha.1] - 2026-12-14
 
 - Launcher version bumped to `1.0.0-alpha.1` (npm/Tauri/Rust/Arch
