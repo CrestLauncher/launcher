@@ -247,6 +247,7 @@ pub fn run() {
             settings::set_settings,
             settings::reset_settings,
             settings::detect_java,
+            settings::system_memory,
             settings::open_logs_folder,
             settings::open_folder,
             settings::clear_cache,

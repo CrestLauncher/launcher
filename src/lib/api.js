@@ -119,6 +119,9 @@ export async function resetSettings() {
 export async function detectJava() {
   return invoke("detect_java");
 }
+export async function systemMemory() {
+  return invoke("system_memory");
+}
 export async function openLogsFolder() {
   return invoke("open_logs_folder");
 }

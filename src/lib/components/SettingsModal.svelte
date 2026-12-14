@@ -22,6 +22,11 @@
   let javaOptions = $state(JAVA_OPTIONS);
   let javaMenu = $state(null); // whether the Java dropdown is open
 
+  // RAM slider ranges sized from this machine's installed memory
+  // (defaults 16/8 GB until detection reports back).
+  let ramMaxLimit = $state(16);
+  let ramMinLimit = $state(8);
+
   $effect(() => {
     if (open) {
       refreshSettings().catch(() => {});
@@ -33,6 +38,18 @@
           const javas = r.javas || [];
           if (javas.length && javas[0].version) {
             javaOptions = [`Auto Detect (JAVA ${javas[0].version})`, ...JAVA_OPTIONS.slice(1)];
+          }
+        })
+        .catch(() => {});
+      api
+        .systemMemory()
+        .then((m) => {
+          const total = m?.totalGb || 0;
+          if (total > 0) {
+            ramMaxLimit = Math.max(2, Math.floor(total * 2) / 2);
+            ramMinLimit = Math.max(1, Math.floor(ramMaxLimit / 2));
+            // Clamp a saved allocation that exceeds the real RAM.
+            if (s?.maxRam > ramMaxLimit) set({ maxRam: ramMaxLimit });
           }
         })
         .catch(() => {});
@@ -193,13 +210,13 @@
                 <span class="s-sub">Memory cap for the game process</span>
               </span>
               <div class="slider">
-                <output style={`left:${outLeft(pctOf(s.maxRam, 1, 16))}`}>{s.maxRam.toFixed(1)}GB</output>
+                <output style={`left:${outLeft(pctOf(s.maxRam, 1, ramMaxLimit))}`}>{s.maxRam.toFixed(1)}GB</output>
                 <input
                   type="range"
-                  min="1" max="16" step="0.5"
+                  min="1" max={ramMaxLimit} step="0.5"
                   value={s.maxRam}
                   aria-label="Maximum RAM"
-                  style={`--p:${pctOf(s.maxRam, 1, 16)}%`}
+                  style={`--p:${pctOf(s.maxRam, 1, ramMaxLimit)}%`}
                   oninput={(e) => set({ maxRam: parseFloat(e.target.value) })}
                 />
               </div>
@@ -211,13 +228,13 @@
                 <span class="s-sub">Memory allocated at launch</span>
               </span>
               <div class="slider">
-                <output style={`left:${outLeft(pctOf(s.minRam, 0.5, 8))}`}>{s.minRam.toFixed(1)}GB</output>
+                <output style={`left:${outLeft(pctOf(s.minRam, 0.5, ramMinLimit))}`}>{s.minRam.toFixed(1)}GB</output>
                 <input
                   type="range"
-                  min="0.5" max="8" step="0.5"
+                  min="0.5" max={ramMinLimit} step="0.5"
                   value={s.minRam}
                   aria-label="Minimum RAM"
-                  style={`--p:${pctOf(s.minRam, 0.5, 8)}%`}
+                  style={`--p:${pctOf(s.minRam, 0.5, ramMinLimit)}%`}
                   oninput={(e) => set({ minRam: parseFloat(e.target.value) })}
                 />
               </div>

@@ -175,6 +175,94 @@ pub async fn detect_java(_app: AppHandle) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "javas": out }))
 }
 
+/// Total physical RAM of this machine, for sizing the RAM sliders
+/// (previously hardcoded 16 GB / 8 GB regardless of the PC).
+#[derive(serde::Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemMemory {
+    pub total_bytes: u64,
+    pub total_gb: f64,
+}
+
+#[tauri::command]
+pub async fn system_memory() -> Result<SystemMemory, String> {
+    let total_bytes =
+        detect_total_memory_bytes().ok_or("could not detect installed RAM")?;
+    Ok(SystemMemory {
+        total_bytes,
+        total_gb: total_bytes as f64 / 1073741824.0,
+    })
+}
+
+fn parse_mem_total_kb(meminfo: &str) -> Option<u64> {
+    for line in meminfo.lines() {
+        if let Some(rest) = line.strip_prefix("MemTotal:") {
+            let kb: u64 = rest
+                .split_whitespace()
+                .next()
+                .and_then(|n| n.parse().ok())?;
+            return Some(kb.saturating_mul(1024));
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn detect_total_memory_bytes() -> Option<u64> {
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    parse_mem_total_kb(&text)
+}
+
+#[cfg(target_os = "macos")]
+fn detect_total_memory_bytes() -> Option<u64> {
+    let out = std::process::Command::new("sysctl")
+        .args(["-n", "hw.memsize"])
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse::<u64>().ok()
+}
+
+#[cfg(target_os = "windows")]
+fn detect_total_memory_bytes() -> Option<u64> {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        dw_length: u32,
+        dw_memory_load: u32,
+        ull_total_phys: u64,
+        ull_avail_phys: u64,
+        ull_total_page_file: u64,
+        ull_avail_page_file: u64,
+        ull_total_virtual: u64,
+        ull_avail_virtual: u64,
+        ull_avail_extended_virtual: u64,
+    }
+    extern "system" {
+        fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
+    }
+    let mut status = MemoryStatusEx {
+        dw_length: std::mem::size_of::<MemoryStatusEx>() as u32,
+        dw_memory_load: 0,
+        ull_total_phys: 0,
+        ull_avail_phys: 0,
+        ull_total_page_file: 0,
+        ull_avail_page_file: 0,
+        ull_total_virtual: 0,
+        ull_avail_virtual: 0,
+        ull_avail_extended_virtual: 0,
+    };
+    let ok = unsafe { GlobalMemoryStatusEx(&mut status) };
+    if ok != 0 && status.ull_total_phys > 0 {
+        Some(status.ull_total_phys)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+fn detect_total_memory_bytes() -> Option<u64> {
+    None
+}
+
 fn glob(pat: &str) -> Result<Vec<std::path::PathBuf>, String> {
     // tiny glob for the two fixed patterns above: /prefix/*/bin/java style
     if let Some(star) = pat.find('*') {
@@ -467,6 +555,13 @@ mod tests {
         assert_eq!(cands[0].0, "xdg-open");
         assert!(cands.iter().any(|(p, a)| p == "gio" && a[0] == "open"));
         assert!(cands.len() > 3);
+    }
+
+    #[test]
+    fn mem_total_parsed_from_meminfo() {
+        let text = "MemTotal:       16384000 kB\nMemFree:         1024000 kB\n";
+        assert_eq!(parse_mem_total_kb(text), Some(16384000u64 * 1024));
+        assert_eq!(parse_mem_total_kb("MemFree: 1 kB\n"), None);
     }
 
     #[test]

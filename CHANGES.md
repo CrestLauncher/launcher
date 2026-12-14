@@ -2,6 +2,12 @@
 
 ## This revision
 
+- RAM sliders now size from the machine's installed memory
+  (new `system_memory` backend command: `/proc/meminfo` on Linux,
+  `sysctl` on macOS, `GlobalMemoryStatusEx` on Windows) instead of
+  hardcoded 16 GB / 8 GB ranges; a saved allocation above the real
+  RAM is clamped on open.
+
 - Instance downloads can be cancelled: a Cancel download button
   shows under the launch pill while working, backed by a backend
   cancel flag that aborts the install (client jar race, libraries,
