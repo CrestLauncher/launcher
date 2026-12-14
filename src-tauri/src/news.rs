@@ -151,7 +151,9 @@ fn parse_changelog_markdown(text: &str) -> Vec<NewsEntry> {
         let version = std::mem::take(version);
         let date = std::mem::take(date);
         let body = std::mem::take(body);
-        if version.is_empty() || body.is_empty() {
+        // Sections with no date (e.g. [Unreleased]) are not shown
+        // in the launcher changelog.
+        if version.is_empty() || date.is_empty() || body.is_empty() {
             return;
         }
         entries.push(NewsEntry {

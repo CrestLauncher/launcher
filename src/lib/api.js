@@ -151,6 +151,9 @@ export async function openLogsFolder() {
 export async function openFolder(path) {
   return invoke("open_folder", { path });
 }
+export async function openTerminal(path) {
+  return invoke("open_terminal", { path });
+}
 export async function clearCache() {
   return invoke("clear_cache");
 }

@@ -348,6 +348,107 @@ pub async fn open_folder(app: AppHandle, path: String) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Terminal programs to try for a folder, best first. The working
+/// directory is set on the child process, so terminals that accept
+/// it (all of these) open right in the target folder.
+fn terminal_candidates() -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Ok(t) = std::env::var("TERMINAL") {
+        let t = t.trim();
+        if !t.is_empty() {
+            out.push(t.to_string());
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        for t in [
+            "xdg-terminal-emulator",
+            "kgx",
+            "gnome-terminal",
+            "konsole",
+            "xfce4-terminal",
+            "kitty",
+            "alacritty",
+            "wezterm",
+            "foot",
+            "st",
+            "xterm",
+        ] {
+            if !out.iter().any(|x| x == t) {
+                out.push(t.into());
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        out.push("wt".into());
+        out.push("cmd".into());
+    }
+    out
+}
+
+/// Open a terminal with its working directory set to a Settings
+/// folder path (the Browse buttons). Resolves placeholders and
+/// creates the directory first, like open_folder.
+#[tauri::command]
+pub async fn open_terminal(app: AppHandle, path: String) -> Result<bool, String> {
+    let settings = state::State::global().settings.read().await.clone();
+    let target = resolve_folder_path(&settings, &path);
+    if target.as_os_str().is_empty() {
+        return Err("That folder path is empty".into());
+    }
+    let target = if target.is_file() {
+        target
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or(target.clone())
+    } else {
+        target
+    };
+    std::fs::create_dir_all(&target)
+        .map_err(|e| format!("Could not create {}: {e}", target.display()))?;
+
+    #[cfg(target_os = "macos")]
+    {
+        let st = std::process::Command::new("open")
+            .arg("-a")
+            .arg("Terminal")
+            .arg(&target)
+            .spawn();
+        return match st {
+            Ok(_) => {
+                events::log(
+                    &app,
+                    ConsoleLineKind::Info,
+                    &format!("[Settings] Opening terminal in: {}", target.display()),
+                );
+                Ok(true)
+            }
+            Err(e) => Err(format!("Could not open a terminal: {e}")),
+        };
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        for term in terminal_candidates() {
+            let mut cmd = std::process::Command::new(&term);
+            #[cfg(target_os = "windows")]
+            if term == "wt" {
+                cmd.arg("-d").arg(&target);
+            }
+            if cmd.current_dir(&target).spawn().is_ok() {
+                events::log(
+                    &app,
+                    ConsoleLineKind::Info,
+                    &format!("[Settings] Opening terminal ({term}) in: {}", target.display()),
+                );
+                return Ok(true);
+            }
+        }
+        Err("No terminal emulator found (tried $TERMINAL, xdg-terminal-emulator, gnome-terminal, konsole, kitty, alacritty, xterm)".into())
+    }
+}
+
 /// Resolve a folder field value to a real path: {gameDir}/{version}
 /// placeholders and ~ expansion, relative paths anchored at the game dir.
 fn resolve_folder_path(s: &Settings, raw: &str) -> std::path::PathBuf {

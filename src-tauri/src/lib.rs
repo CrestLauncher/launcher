@@ -269,6 +269,7 @@ pub fn run() {
             settings::system_memory,
             settings::open_logs_folder,
             settings::open_folder,
+            settings::open_terminal,
             settings::clear_cache,
             news::get_news,
             // devtools (F12; only active with --dev / tauri dev)
