@@ -63,7 +63,9 @@ jobs:
       - run: npm ci
 
       - name: Rust tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+        # No --locked: Cargo.lock is regenerated in-runner until the
+        # discord-rich-presence entry is committed (see Cargo.lock).
+        run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Build
         run: npm run tauri build -- --bundles appimage,deb

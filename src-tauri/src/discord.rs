@@ -45,7 +45,10 @@ fn set_presence_blocking(details: &str, state: &str, started_unix: i64) {
         return;
     };
     if guard.is_none() {
-        let mut client = DiscordIpcClient::new(DISCORD_APP_ID);
+        let mut client = match DiscordIpcClient::new(DISCORD_APP_ID) {
+            Ok(c) => c,
+            Err(_) => return,
+        };
         if client.connect().is_err() {
             return; // Discord not running: fail silently.
         }
