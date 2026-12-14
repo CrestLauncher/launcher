@@ -550,19 +550,18 @@ fn pack_meta(version_id: &str) -> String {
     let (major, minor, patch) = version_tuple(version_id);
     let desc = "\"description\":\"Crest Launcher applied skin\"";
     if (major, minor, patch) >= (1, 21, 9) {
+        // Vanilla's own 26.4 pack.mcmeta declares plain-integer
+        // min/max formats. Known exact values per release; unknown
+        // future versions get a wide-open range so they stay loaded.
         let (lo, hi) = match (major, minor, patch) {
-            (1, 21, 9..=10) => ((69, 0), (69, 0)),
-            (1, 21, 11) => ((75, 0), (75, 0)),
-            (26, 1, _) => ((84, 0), (84, 0)),
-            (26, 2, _) => ((88, 0), (88, 0)),
-            (26, 3, _) => ((97, 1), (97, 1)),
-            (26, 4, _) => ((104, 0), (104, 0)),
-            _ => ((0, 0), (9999, 9999)),
+            (1, 21, 9..=10) => (69, 69),
+            (1, 21, 11) => (75, 75),
+            (26, 1, _) => (84, 84),
+            (26, 2, _) => (88, 88),
+            (26, 4, _) => (104, 104),
+            _ => (0, 9999),
         };
-        format!(
-            "{{\"pack\":{{\"min_format\":[{},{}],\"max_format\":[{},{}],{desc}}}}}",
-            lo.0, lo.1, hi.0, hi.1
-        )
+        format!("{{\"pack\":{{\"min_format\":{lo},\"max_format\":{hi},{desc}}}}}")
     } else {
         let format = match (major, minor) {
             (1, 0..=8) => 1, // pre-1.8 packs predate pack_format; best effort
