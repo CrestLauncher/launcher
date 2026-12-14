@@ -62,14 +62,14 @@ export async function searchSkins(mode, query, page) {
 export async function profileSkin(username) {
   return invoke("profile_skin", { username });
 }
-export async function applySkin(name, skinUrl) {
-  return invoke("apply_skin", { name, skinUrl });
+export async function applySkin(name, skinUrl, accountId) {
+  return invoke("apply_skin", { name, skinUrl, accountId });
 }
 export async function uploadSkin(path) {
   return invoke("upload_skin", { path });
 }
-export async function saveSkinPreview(dataUrl) {
-  return invoke("save_skin_preview", { dataUrl });
+export async function saveSkinPreview(dataUrl, accountId) {
+  return invoke("save_skin_preview", { dataUrl, accountId });
 }
 
 export async function listAccounts() {

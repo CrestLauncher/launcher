@@ -4,7 +4,8 @@
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
   import { posedSkin } from "../posedSkin.js";
-  import { toast, refreshAccounts } from "../stores.js";
+  import { get } from "svelte/store";
+  import { toast, refreshAccounts, activeAccountId } from "../stores.js";
 
   const TABS = ["Trending", "Tagged", "New", "Random"];
   // SkinMC catalog tags (backend validates against the same list).
@@ -57,9 +58,15 @@
   let show3d = $state(false);
   let viewer3d = null;
   let viewerCanvas = null;
+  // Key of the entry the 3D canvas currently shows (snapshot gating).
+  let loadedKey = $state(null);
+  function skinKey(e) {
+    return `${e?.uuid ?? ""}|${e?.skinUrl ?? ""}|${e?.name ?? ""}`;
+  }
   $effect(() => {
     const entry = chosen != null ? skins[chosen] : null;
     show3d = false;
+    loadedKey = null;
     if (!entry || !stageWrap) return;
     let cancelled = false;
     (async () => {
@@ -98,6 +105,7 @@
         viewer3d.setSize(260, 360);
         viewer3d.render();
         show3d = true;
+        loadedKey = skinKey(entry);
       } catch {
         show3d = false; // static render below stays visible
       }
@@ -189,24 +197,40 @@
 
   // Select button: "Select" -> click applies -> "Selected" + .done (skins.html)
   let selectBtnLabel = $state("Select");
+  let applying = $state(false);
   async function confirm() {
-    if (chosen == null) return;
+    if (chosen == null || applying) return;
     const s = skins[chosen];
+    applying = true;
     try {
       if (!s.skinUrl) throw new Error("This player has no custom skin to apply");
-      await api.applySkin(s.name, s.skinUrl);
-      // Best effort: posed snapshot for the drawer (it falls back to
-      // the frontal render if the 3D preview never loaded).
-      const shot = capturePosedPreview();
-      if (shot) {
-        try { await api.saveSkinPreview(shot); } catch {}
+      const targetId = get(activeAccountId);
+      // Snapshot BEFORE the (slow) apply, and only when the canvas
+      // provably shows this entry — otherwise the drawer would keep
+      // a stale/wrong-skin snapshot over the correct posed render.
+      const shot = show3d && loadedKey === skinKey(s) ? capturePosedPreview() : null;
+      const res = await api.applySkin(s.name, s.skinUrl, targetId);
+      if (shot && targetId != null) {
+        try { await api.saveSkinPreview(shot, targetId); } catch {}
       }
       await refreshAccounts(); // topbar chip + drawer pick up the new skin
-      toast(`Skin applied: ${s.name}`, "ok");
-      selected = true;
-      selectBtnLabel = "Selected";
+      if (res?.remote === "applied") {
+        toast(`Skin applied: ${s.name} — profile updated`, "ok");
+      } else if (typeof res?.remote === "string" && res.remote.startsWith("expired")) {
+        toast(`Skin saved locally. Profile update failed — sign in again and re-apply. (${res.remote})`, "error");
+      } else if (typeof res?.remote === "string" && res.remote !== "offline") {
+        toast(`Skin saved locally. Profile update failed. (${res.remote})`, "error");
+      } else {
+        toast(`Skin applied: ${s.name}`, "ok");
+      }
+      const appliedOk =
+        res?.remote === "applied" || res?.remote === "offline" || res?.remote == null;
+      selected = appliedOk;
+      selectBtnLabel = appliedOk ? "Selected" : "Select";
     } catch (e) {
       toast(e?.message || String(e), "error");
+    } finally {
+      applying = false;
     }
   }
 </script>
@@ -295,8 +319,8 @@
         </div>
       {/key}
     </div>
-    <button class="select-btn" disabled={chosen == null} class:done={selected} onclick={confirm}>
-      {selected ? "Selected" : "Select"}
+    <button class="select-btn" disabled={chosen == null || applying} class:done={selected} onclick={confirm}>
+      {applying ? "Applying…" : selected ? "Selected" : "Select"}
     </button>
   </div>
 </aside>

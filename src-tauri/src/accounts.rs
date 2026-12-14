@@ -209,9 +209,7 @@ pub async fn poll_microsoft(app: AppHandle, handle: String) -> Result<serde_json
     }
     let ms_token = v["access_token"].as_str().unwrap_or_default().to_string();
     let refresh = v["refresh_token"].as_str().unwrap_or_default().to_string();
-    let expires_in = v["expires_in"].as_i64().unwrap_or(3600);
-
-    let (mc_token, profile) = match minecraft_login(&ms_token).await {
+    let (mc_token, profile, mc_expires_in) = match minecraft_login(&ms_token).await {
         Ok(r) => r,
         Err(e) => {
             if let Some(l) = state.ms_logins.write().await.get_mut(&handle) {
@@ -245,7 +243,7 @@ pub async fn poll_microsoft(app: AppHandle, handle: String) -> Result<serde_json
         used: now,
         ms_access_token: Some(mc_token),
         ms_refresh_token: Some(refresh),
-        ms_expires_at: Some(chrono::Utc::now().timestamp() + expires_in),
+        ms_expires_at: Some(chrono::Utc::now().timestamp() + mc_expires_in),
     };
     let view = view_of(&acct);
     // account.html shows newest first (unshift).
@@ -261,8 +259,9 @@ pub async fn poll_microsoft(app: AppHandle, handle: String) -> Result<serde_json
     Ok(json!({ "status": "done", "account": view }))
 }
 
-/// Microsoft token -> Xbox Live -> XSTS -> Minecraft token and profile.
-async fn minecraft_login(ms_token: &str) -> Result<(String, serde_json::Value), String> {
+/// Microsoft token -> Xbox Live -> XSTS -> Minecraft token and
+/// profile. Returns (mc_token, profile, mc_expires_in seconds).
+async fn minecraft_login(ms_token: &str) -> Result<(String, serde_json::Value, i64), String> {
     // Xbox Live: user token
     let xbl = http::post_json(
         "https://user.auth.xboxlive.com/user/auth",
@@ -295,6 +294,7 @@ async fn minecraft_login(ms_token: &str) -> Result<(String, serde_json::Value), 
     )
     .await?;
     let mc_token = mc["access_token"].as_str().unwrap_or_default().to_string();
+    let mc_expires_in = mc["expires_in"].as_i64().unwrap_or(86400);
 
     // Profile (fails if the account does not own Minecraft)
     let profile_url = "https://api.minecraftservices.com/minecraft/profile";
@@ -302,7 +302,35 @@ async fn minecraft_login(ms_token: &str) -> Result<(String, serde_json::Value), 
     if profile["id"].as_str().map_or(true, str::is_empty) {
         return Err("This account has no Minecraft: Java Edition profile.".into());
     }
-    Ok((mc_token, profile))
+    Ok((mc_token, profile, mc_expires_in))
+}
+
+/// Exchange a stored Microsoft refresh token for a fresh Minecraft
+/// token. Returns (mc_token, refresh_token_to_store, mc_expires_in).
+pub async fn refresh_minecraft_token(
+    refresh_token: &str,
+) -> Result<(String, String, i64), String> {
+    let token_url = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+    let form = [
+        ("grant_type", "refresh_token"),
+        ("client_id", MS_CLIENT_ID),
+        ("refresh_token", refresh_token),
+        ("scope", "XboxLive.signin offline_access"),
+    ];
+    // post_form already errors on non-2xx (with the response body),
+    // so OAuth error JSON never reaches a success value here.
+    let v = http::post_form(token_url, &form).await?;
+    let ms_token = v["access_token"].as_str().unwrap_or_default();
+    if ms_token.is_empty() {
+        return Err("token refresh failed: empty access_token".into());
+    }
+    let new_refresh = v["refresh_token"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(refresh_token)
+        .to_string();
+    let (mc_token, _, mc_expires_in) = minecraft_login(ms_token).await?;
+    Ok((mc_token, new_refresh, mc_expires_in))
 }
 
 /// Abort a pending login.
@@ -331,16 +359,19 @@ pub async fn skin_face(_app: AppHandle, name: String) -> Result<String, String> 
 /// image as a WebGL texture without CORS headers, so fetch it here.
 #[tauri::command]
 pub async fn skin_texture(url: String) -> Result<String, String> {
-    const ALLOWED: [&str; 3] = [
-        "https://skinmc.net/",
-        "http://textures.minecraft.net/",
-        "https://textures.minecraft.net/",
-    ];
+    const ALLOWED: [&str; 2] = ["https://skinmc.net/", "https://textures.minecraft.net/"];
+    // Mojang profile texture URLs are issued over plain http; the
+    // same paths are served over https, so upgrade before fetching.
+    let url = url
+        .strip_prefix("http://textures.minecraft.net/")
+        .map(|rest| format!("https://textures.minecraft.net/{rest}"))
+        .unwrap_or(url);
     if !ALLOWED.iter().any(|p| url.starts_with(p)) {
         return Err("Unsupported skin host".into());
     }
-    let bytes = http::get_bytes(&url).await?;
-    if !bytes.starts_with(b"\x89PNG") {
+    // Per-hop host re-validation (redirects included) + a size cap.
+    let bytes = http::get_bytes_validated(&url, &ALLOWED, 1_000_000).await?;
+    if bytes.len() < 8 || bytes[..8] != [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a] {
         return Err("Skin is not a PNG".into());
     }
     Ok(format!("data:image/png;base64,{}", b64_encode(&bytes)))

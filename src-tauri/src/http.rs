@@ -21,6 +21,71 @@ pub fn client() -> &'static reqwest::Client {
     })
 }
 
+/// Like `client()` but never follows redirects automatically — used
+/// where every hop must be re-validated.
+fn no_redirect_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(USER_AGENT)
+            .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("reqwest client")
+    })
+}
+
+/// GET bytes, following at most 3 redirects and re-validating the
+/// URL against `allowed` prefixes on every hop, with a hard size cap.
+pub async fn get_bytes_validated(
+    url: &str,
+    allowed: &[&str],
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    let mut current = url.to_string();
+    for _ in 0..=3 {
+        if !allowed.iter().any(|p| current.starts_with(p)) {
+            return Err("Unsupported skin host".into());
+        }
+        let mut resp = no_redirect_client()
+            .get(&current)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+        if resp.status().is_redirection() {
+            let loc = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .ok_or("redirect without Location")?
+                .to_string();
+            current = if loc.starts_with("http://") || loc.starts_with("https://") {
+                loc
+            } else {
+                let origin = current.split('/').take(3).collect::<Vec<_>>().join("/");
+                if let Some(rest) = loc.strip_prefix('/') {
+                    format!("{origin}/{rest}")
+                } else {
+                    format!("{origin}/{loc}")
+                }
+            };
+            continue;
+        }
+        if !resp.status().is_success() {
+            return Err(format!("HTTP {} for {current}", resp.status()));
+        }
+        let mut out = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+            if out.len() + chunk.len() > max_bytes {
+                return Err("skin file too large".into());
+            }
+            out.extend_from_slice(&chunk);
+        }
+        return Ok(out);
+    }
+    Err("too many redirects".into())
+}
+
 /// Decode a response body as JSON, decompressing gzip when the server
 /// sent it that way (our reqwest build has no gzip feature, so gzipped
 /// bodies from CDNs like Fabric's meta would otherwise fail decoding).
@@ -241,6 +306,52 @@ pub async fn post_form(url: &str, form: &[(&str, &str)]) -> Result<Value, String
         return Err(format!("HTTP {status} for {url}: {text}"));
     }
     resp.json::<Value>().await.map_err(|e| e.to_string())
+}
+
+/// POST a single-file multipart form with a `variant` field
+/// (CLASSIC/SLIM; used to set the Minecraft profile skin).
+pub async fn post_multipart_file(
+    url: &str,
+    bearer: &str,
+    filename: &str,
+    variant: &str,
+    bytes: &[u8],
+) -> Result<Value, String> {
+    let boundary = format!("----CrestSkinBoundary{}", uuid::Uuid::new_v4().simple());
+    let mut body = Vec::with_capacity(bytes.len() + 512);
+    body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: image/png\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(bytes);
+    body.extend_from_slice(
+        format!(
+            "\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n{variant}\r\n--{boundary}--\r\n"
+        )
+        .as_bytes(),
+    );
+    let resp = client()
+        .post(url)
+        .bearer_auth(bearer)
+        .header(
+            reqwest::header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().await.unwrap_or_default();
+        return Err(format!("HTTP {status} for {url}: {text}"));
+    }
+    match resp.json::<Value>().await {
+        Ok(v) => Ok(v),
+        Err(_) => Ok(serde_json::json!({})),
+    }
 }
 
 /// Stream a file download to `dest`, calling `on_progress(done_bytes, total_bytes)`

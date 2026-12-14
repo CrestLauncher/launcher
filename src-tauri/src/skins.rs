@@ -359,22 +359,274 @@ pub async fn profile_skin(app: AppHandle, username: String) -> Result<SkinEntry,
     })
 }
 
-/// Apply the exact skin shown on a card to the selected account. The
-/// texture is stored as a data URL so the UI never has to look the
-/// player up again. Local only: nothing is sent to Mojang.
-#[tauri::command]
-pub async fn apply_skin(app: AppHandle, name: String, skin_url: String) -> Result<(), String> {
-    // Download before taking the lock so a slow host blocks nothing.
-    let texture = crate::accounts::skin_texture(skin_url).await?;
+/// Minimal PNG decoder (8-bit, non-interlaced, gray/gray+alpha/RGB/
+/// RGBA) to RGBA pixels — just enough to sample skin pixels.
+fn decode_png_rgba(data: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+    if data.len() < 8 || &data[..8] != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    let (mut w, mut h) = (0u32, 0u32);
+    let (mut bit_depth, mut color_type, mut interlace) = (0u8, 0u8, 0u8);
+    let mut idat: Vec<u8> = Vec::new();
+    let mut pos = 8usize;
+    while pos + 8 <= data.len() {
+        let len = u32::from_be_bytes(data[pos..pos + 4].try_into().ok()?) as usize;
+        let typ = &data[pos + 4..pos + 8];
+        let start = pos + 8;
+        let end = start.checked_add(len)?;
+        if end + 4 > data.len() {
+            return None;
+        }
+        let chunk = &data[start..end];
+        match typ {
+            b"IHDR" if chunk.len() >= 13 => {
+                w = u32::from_be_bytes(chunk[0..4].try_into().ok()?);
+                h = u32::from_be_bytes(chunk[4..8].try_into().ok()?);
+                bit_depth = chunk[8];
+                color_type = chunk[9];
+                interlace = chunk[12];
+            }
+            b"IDAT" => idat.extend_from_slice(chunk),
+            b"IEND" => break,
+            _ => {}
+        }
+        pos = end + 4;
+    }
+    if w == 0 || h == 0 || bit_depth != 8 || interlace != 0 {
+        return None;
+    }
+    let channels = match color_type {
+        0 => 1usize,
+        2 => 3,
+        4 => 2,
+        6 => 4,
+        _ => return None,
+    };
+    use std::io::Read;
+    let mut raw = Vec::new();
+    flate2::read::ZlibDecoder::new(&idat[..])
+        .read_to_end(&mut raw)
+        .ok()?;
+    let stride = w as usize * channels;
+    if raw.len() < (stride + 1) * h as usize {
+        return None;
+    }
+    let mut out = Vec::with_capacity(w as usize * h as usize * 4);
+    let mut prev = vec![0u8; stride];
+    for y in 0..h as usize {
+        let row = &raw[y * (stride + 1)..(y + 1) * (stride + 1)];
+        let (filter, src) = (row[0], &row[1..1 + stride]);
+        let mut cur = vec![0u8; stride];
+        for x in 0..stride {
+            let left = if x >= channels { cur[x - channels] } else { 0 };
+            let up = prev[x];
+            let ul = if x >= channels { prev[x - channels] } else { 0 };
+            cur[x] = match filter {
+                0 => src[x],
+                1 => src[x].wrapping_add(left),
+                2 => src[x].wrapping_add(up),
+                3 => src[x].wrapping_add(((left as u16 + up as u16) / 2) as u8),
+                4 => {
+                    let p = left as i32 + up as i32 - ul as i32;
+                    let pa = p.abs();
+                    let pb = (left as i32 - up as i32).abs();
+                    let pc = (ul as i32 - up as i32).abs();
+                    let pr = if pa <= pb && pa <= pc {
+                        left
+                    } else if pb <= pc {
+                        up
+                    } else {
+                        ul
+                    };
+                    src[x].wrapping_add(pr)
+                }
+                _ => return None,
+            };
+        }
+        for px in cur.chunks_exact(channels) {
+            match channels {
+                1 => out.extend_from_slice(&[px[0], px[0], px[0], 255]),
+                2 => out.extend_from_slice(&[px[0], px[0], px[0], px[1]]),
+                3 => out.extend_from_slice(&[px[0], px[1], px[2], 255]),
+                _ => out.extend_from_slice(px),
+            }
+        }
+        prev = cur;
+    }
+    Some((w, h, out))
+}
+
+/// Slim vs classic model, mirroring skinview-utils' inferModelType:
+/// slim skins leave classic-only arm columns transparent (or fill
+/// them solid black/white). 64x32 legacy skins are always classic.
+pub(crate) fn infer_slim(data: &[u8]) -> bool {
+    let Some((w, h, px)) = decode_png_rgba(data) else {
+        return false;
+    };
+    if w == 0 || w % 64 != 0 || h < 64 {
+        return false;
+    }
+    let scale = (w / 64) as usize;
+    let width = w as usize;
+    let at = |x: usize, y: usize| {
+        let i = (y * width + x) * 4;
+        (px[i], px[i + 1], px[i + 2], px[i + 3])
+    };
+    // (x, y, w, h) in 64x64 units: right arm bottom/back, left arm bottom/back
+    let regions = [(50usize, 16usize, 2usize, 4usize), (54, 20, 2, 12), (42, 48, 2, 4), (46, 52, 2, 12)];
+    let area = |x: usize, y: usize, ww: usize, hh: usize, f: &dyn Fn((u8, u8, u8, u8)) -> bool| {
+        (y * scale..(y + hh) * scale).all(|yy| (x * scale..(x + ww) * scale).all(|xx| f(at(xx, yy))))
+    };
+    regions.iter().any(|&(x, y, ww, hh)| area(x, y, ww, hh, &|p| p.3 != 0xff))
+        || regions
+            .iter()
+            .all(|&(x, y, ww, hh)| area(x, y, ww, hh, &|p| p == (0, 0, 0, 0xff)))
+        || regions
+            .iter()
+            .all(|&(x, y, ww, hh)| area(x, y, ww, hh, &|p| p == (0xff, 0xff, 0xff, 0xff)))
+}
+
+/// Persist refreshed Microsoft/Minecraft tokens for one account.
+async fn store_ms_tokens(app: &AppHandle, id: u32, token: String, refresh: String, expires_at: i64) {
     let state = state::State::global();
     let mut accounts = state.accounts.write().await;
-    let sel = accounts
-        .first_mut() // selected account is kept at the front (see select_account)
-        .ok_or_else(|| format!("No account selected for {name}"))?;
-    sel.skin_url = Some(texture);
-    sel.skin_source_uuid = None;
-    sel.skin_preview_url = None; // stale snapshot of the previous skin
-    state::save_accounts(&app, &accounts).await
+    if let Some(sel) = accounts.iter_mut().find(|x| x.id == id) {
+        sel.ms_access_token = Some(token);
+        sel.ms_refresh_token = Some(refresh);
+        sel.ms_expires_at = Some(expires_at);
+        let _ = state::save_accounts(app, &accounts).await;
+    }
+}
+
+/// Fresh Minecraft token from the account's stored refresh token
+/// (also persists the rotated tokens).
+async fn try_refresh(app: &AppHandle, acct: &state::Account) -> Result<String, String> {
+    let refresh = acct
+        .ms_refresh_token
+        .clone()
+        .filter(|t| !t.is_empty())
+        .ok_or("no refresh token")?;
+    let now = chrono::Utc::now().timestamp();
+    let (fresh, new_refresh, exp) = crate::accounts::refresh_minecraft_token(&refresh).await?;
+    store_ms_tokens(app, acct.id, fresh.clone(), new_refresh, now + exp).await;
+    Ok(fresh)
+}
+
+async fn set_profile_skin(token: &str, bytes: &[u8], variant: &str) -> Result<(), String> {
+    http::post_multipart_file(
+        "https://api.minecraftservices.com/minecraft/profile/skins",
+        token,
+        "skin.png",
+        variant,
+        bytes,
+    )
+    .await
+    .map(|_| ())
+}
+
+/// Set the skin on the account's Mojang profile. Refreshes the token
+/// first when it is (near) expiry, and once more on a 401 (the stored
+/// token can be revoked ahead of its timestamp). Returns "applied",
+/// "expired: ..." or "failed: ...".
+async fn apply_premium_skin(
+    app: &AppHandle,
+    acct: &state::Account,
+    bytes: &[u8],
+    variant: &str,
+) -> String {
+    let now = chrono::Utc::now().timestamp();
+    let mut token = acct.ms_access_token.clone().filter(|t| !t.is_empty());
+    let mut refreshed = false;
+    let mut refresh_err: Option<String> = None;
+    if acct.ms_expires_at.map_or(true, |e| e <= now + 60) {
+        match try_refresh(app, acct).await {
+            Ok(fresh) => {
+                token = Some(fresh);
+                refreshed = true;
+            }
+            Err(e) => refresh_err = Some(e),
+        }
+    }
+    let Some(tok) = token else {
+        return match refresh_err {
+            Some(e) => format!("expired: {e}"),
+            None => "expired: sign in again".to_string(),
+        };
+    };
+    match set_profile_skin(&tok, bytes, variant).await {
+        Ok(()) => "applied".to_string(),
+        Err(e) if e.contains("401") && !refreshed => match try_refresh(app, acct).await {
+            Ok(fresh) => match set_profile_skin(&fresh, bytes, variant).await {
+                Ok(()) => "applied".to_string(),
+                Err(e2) => format!("failed: {e2}"),
+            },
+            Err(e2) => format!("expired: {e2}"),
+        },
+        Err(e) => format!("failed: {e}"),
+    }
+}
+
+/// Apply the exact skin shown on a card to the selected account. The
+/// texture is stored as a data URL so the UI never has to look the
+/// player up again. For Microsoft accounts the skin is also set on
+/// the Mojang profile (Minecraft Services API) so it shows in game,
+/// in singleplayer and multiplayer alike. Returns
+/// `{ "name", "remote" }` where remote is "applied" (premium profile
+/// updated), "offline" (local only), "expired: ..." (sign in again)
+/// or "failed: ..." — a remote failure never undoes the local store.
+#[tauri::command]
+pub async fn apply_skin(
+    app: AppHandle,
+    name: String,
+    skin_url: String,
+    account_id: Option<u32>,
+) -> Result<serde_json::Value, String> {
+    // Download before taking the lock so a slow host blocks nothing.
+    let texture = crate::accounts::skin_texture(skin_url).await?;
+    let bytes = {
+        let b64 = texture
+            .strip_prefix("data:image/png;base64,")
+            .ok_or("texture is not a PNG data URL")?;
+        base64_decode(b64)?
+    };
+    let variant = if infer_slim(&bytes) { "SLIM" } else { "CLASSIC" };
+    let state = state::State::global();
+
+    // Target account: explicit id from the UI, else the front
+    // (selected) account. Captured before any further network work
+    // so switching accounts mid-apply cannot redirect the skin.
+    let acct = {
+        let accounts = state.accounts.read().await;
+        match account_id {
+            Some(id) => accounts.iter().find(|a| a.id == id).cloned(),
+            None => accounts.first().cloned(),
+        }
+    };
+    let Some(acct) = acct else {
+        return Err(format!("No account selected for {name}"));
+    };
+
+    // 1) Local store first, targeted by id — if this fails, nothing
+    // remote was touched.
+    {
+        let mut accounts = state.accounts.write().await;
+        let sel = accounts
+            .iter_mut()
+            .find(|x| x.id == acct.id)
+            .ok_or_else(|| format!("Account changed while applying {name}"))?;
+        sel.skin_url = Some(texture);
+        sel.skin_source_uuid = None;
+        sel.skin_preview_url = None; // stale snapshot of the previous skin
+        state::save_accounts(&app, &accounts).await?;
+    }
+
+    // 2) Premium: also set it on the Mojang profile.
+    let remote = if crate::accounts::is_microsoft(&acct) {
+        apply_premium_skin(&app, &acct, &bytes, variant).await
+    } else {
+        "offline".to_string()
+    };
+    Ok(serde_json::json!({ "name": name, "remote": remote }))
 }
 
 /// Upload a custom skin PNG for the selected account (needs MS auth to
@@ -408,7 +660,11 @@ pub async fn upload_skin(app: AppHandle, path: String) -> Result<serde_json::Val
 /// preview canvas) for the selected account. The account drawer shows
 /// this snapshot instead of the flat frontal render.
 #[tauri::command]
-pub async fn save_skin_preview(app: AppHandle, data_url: String) -> Result<String, String> {
+pub async fn save_skin_preview(
+    app: AppHandle,
+    account_id: Option<u32>,
+    data_url: String,
+) -> Result<String, String> {
     let b64 = data_url
         .strip_prefix("data:image/png;base64,")
         .ok_or("bad preview data")?;
@@ -416,11 +672,16 @@ pub async fn save_skin_preview(app: AppHandle, data_url: String) -> Result<Strin
     if bytes.len() < 8 || bytes[..8] != [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a] {
         return Err("preview is not a PNG".into());
     }
+    if bytes.len() > 2_000_000 {
+        return Err("preview too large".into());
+    }
     let state = state::State::global();
     let mut accounts = state.accounts.write().await;
-    let sel = accounts
-        .first_mut() // selected account is kept at the front (see select_account)
-        .ok_or("No account selected")?;
+    let sel = match account_id {
+        Some(id) => accounts.iter_mut().find(|a| a.id == id),
+        None => accounts.first_mut(), // selected account is kept at the front
+    }
+    .ok_or("No account selected")?;
     // Stored inline: the webview cannot load file:// images.
     let url = data_url.clone();
     sel.skin_preview_url = Some(url.clone());

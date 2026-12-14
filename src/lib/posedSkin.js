@@ -29,9 +29,12 @@ async function getViewer() {
   return viewer;
 }
 
-/** `loadTexture` resolves to the raw skin PNG as a data URL. */
+/** `loadTexture` resolves to the raw skin PNG as a data URL.
+ *  The cache holds in-flight promises (set synchronously) so
+ *  concurrent callers share one render instead of duplicating it. */
 export function posedSkin(key, loadTexture) {
-  if (cache.has(key)) return Promise.resolve(cache.get(key));
+  const hit = cache.get(key);
+  if (hit) return hit;
   // Download outside the queue so textures fetch in parallel.
   const texture = loadTexture();
   texture.catch(() => {});
@@ -40,9 +43,12 @@ export function posedSkin(key, loadTexture) {
     const v = await getViewer();
     await v.loadSkin(tex);
     v.render();
-    const url = v.canvas.toDataURL("image/png");
-    cache.set(key, url);
-    return url;
+    return v.canvas.toDataURL("image/png");
+  });
+  cache.set(key, job);
+  while (cache.size > 48) cache.delete(cache.keys().next().value);
+  job.catch(() => {
+    if (cache.get(key) === job) cache.delete(key); // allow a retry
   });
   queue = job.catch(() => {});
   return job;

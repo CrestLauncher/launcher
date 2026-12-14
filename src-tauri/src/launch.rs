@@ -521,6 +521,333 @@ pub async fn launch_game(
     }
 }
 
+// ---- offline applied-skin resource pack (singleplayer) ----
+
+/// Leading numeric (major, minor, patch) of a version id. Parsing
+/// stops at the first non-numeric component (snapshot suffixes like
+/// `_pre1` or `25w20a` simply yield what came before them).
+fn version_tuple(version_id: &str) -> (u32, u32, u32) {
+    let core = version_id.split('-').next().unwrap_or("");
+    let mut nums = [0u32; 3];
+    let mut i = 0;
+    for part in core.split('.') {
+        match part.parse::<u32>() {
+            Ok(n) if i < 3 => {
+                nums[i] = n;
+                i += 1;
+            }
+            _ => break,
+        }
+    }
+    (nums[0], nums[1], nums[2])
+}
+
+/// pack.mcmeta contents for a Minecraft version. Before 1.21.9 the
+/// pack declares a single `pack_format`; from 1.21.9 the schema is
+/// `min_format`/`max_format` as [major, minor] pairs. Unknown future
+/// versions get a wide-open range so the pack stays compatible.
+fn pack_meta(version_id: &str) -> String {
+    let (major, minor, patch) = version_tuple(version_id);
+    let desc = "\"description\":\"Crest Launcher applied skin\"";
+    if (major, minor, patch) >= (1, 21, 9) {
+        let (lo, hi) = match (major, minor, patch) {
+            (1, 21, 9..=10) => ((69, 0), (69, 0)),
+            (1, 21, 11) => ((75, 0), (75, 0)),
+            (26, 1, _) => ((84, 0), (84, 0)),
+            (26, 2, _) => ((88, 0), (88, 0)),
+            (26, 3, _) => ((97, 1), (97, 1)),
+            (26, 4, _) => ((104, 0), (104, 0)),
+            _ => ((0, 0), (9999, 9999)),
+        };
+        format!(
+            "{{\"pack\":{{\"min_format\":[{},{}],\"max_format\":[{},{}],{desc}}}}}",
+            lo.0, lo.1, hi.0, hi.1
+        )
+    } else {
+        let format = match (major, minor) {
+            (1, 0..=8) => 1, // pre-1.8 packs predate pack_format; best effort
+            (1, 9..=10) => 2,
+            (1, 11..=12) => 3,
+            (1, 13..=14) => 4,
+            (1, 15) => 5,
+            (1, 16) => if patch <= 1 { 5 } else { 6 },
+            (1, 17) => 7,
+            (1, 18) => 8,
+            (1, 19) => match patch { 3 => 12, 4 => 13, _ => 9 },
+            (1, 20) => match patch { 0 | 1 => 15, 2 => 18, 5 | 6 => 32, _ => 22 },
+            (1, 21) => match patch {
+                0 | 1 => 34,
+                2 | 3 => 42,
+                4 => 46,
+                5 => 55,
+                6 => 63,
+                _ => 64,
+            },
+            _ => 34,
+        };
+        format!("{{\"pack\":{{\"pack_format\":{format},{desc}}}}}")
+    }
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut table = [0u32; 256];
+    for (i, slot) in table.iter_mut().enumerate() {
+        let mut c = i as u32;
+        for _ in 0..8 {
+            c = if c & 1 != 0 { 0xEDB88320 ^ (c >> 1) } else { c >> 1 };
+        }
+        *slot = c;
+    }
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc = table[((crc ^ b as u32) & 0xFF) as usize] ^ (crc >> 8);
+    }
+    crc ^ 0xFFFF_FFFF
+}
+
+/// Minimal stored (uncompressed) ZIP writer — enough for a resource
+/// pack with a handful of small files.
+fn zip_stored(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut central = Vec::new();
+    let dos_date: u16 = (((2024u16 - 1980) << 9) | (1 << 5) | 1);
+    for (name, data) in entries {
+        let crc = crc32(data);
+        let offset = out.len() as u32;
+        let size = data.len() as u32;
+        out.extend_from_slice(&0x04034b50u32.to_le_bytes());
+        out.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        out.extend_from_slice(&0u16.to_le_bytes()); // flags
+        out.extend_from_slice(&0u16.to_le_bytes()); // method: stored
+        out.extend_from_slice(&0u16.to_le_bytes()); // mod time
+        out.extend_from_slice(&dos_date.to_le_bytes());
+        out.extend_from_slice(&crc.to_le_bytes());
+        out.extend_from_slice(&size.to_le_bytes());
+        out.extend_from_slice(&size.to_le_bytes());
+        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(data);
+        central.extend_from_slice(&0x02014b50u32.to_le_bytes());
+        central.extend_from_slice(&20u16.to_le_bytes()); // version made by
+        central.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        central.extend_from_slice(&0u16.to_le_bytes()); // flags
+        central.extend_from_slice(&0u16.to_le_bytes()); // method
+        central.extend_from_slice(&0u16.to_le_bytes()); // mod time
+        central.extend_from_slice(&dos_date.to_le_bytes());
+        central.extend_from_slice(&crc.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&size.to_le_bytes());
+        central.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        central.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        central.extend_from_slice(&0u16.to_le_bytes()); // comment len
+        central.extend_from_slice(&0u16.to_le_bytes()); // disk number
+        central.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+        central.extend_from_slice(&0u32.to_le_bytes()); // external attrs
+        central.extend_from_slice(&offset.to_le_bytes());
+        central.extend_from_slice(name.as_bytes());
+    }
+    let cd_offset = out.len() as u32;
+    out.extend_from_slice(&central);
+    out.extend_from_slice(&0x06054b50u32.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    out.extend_from_slice(&(central.len() as u32).to_le_bytes());
+    out.extend_from_slice(&cd_offset.to_le_bytes());
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out
+}
+
+/// Add or remove the generated pack in options.txt's resourcePacks
+/// list (and clear it from incompatibleResourcePacks so the game
+/// keeps it enabled). Other lines are preserved verbatim.
+async fn set_pack_enabled(options: &std::path::Path, enabled: bool) -> Result<(), String> {
+    const ENTRY: &str = "file/crest-skin.zip";
+    // Distinguish a missing file (fine — fresh install) from a real
+    // read error: never rewrite a file we could not read properly.
+    let text = match tokio::fs::read_to_string(options).await {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("cannot read options.txt: {e}")),
+    };
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let mut saw_packs = false;
+    for line in &mut lines {
+        for key in ["resourcePacks:", "incompatibleResourcePacks:"] {
+            let rest = match line.strip_prefix(key) {
+                Some(r) => r.to_string(),
+                None => continue,
+            };
+            // Unparseable pack list: bail out leaving the file
+            // untouched rather than wiping the user's packs.
+            let mut packs: Vec<String> = serde_json::from_str(&rest).map_err(|e| {
+                format!("options.txt {key} line is not valid JSON ({e}); leaving it alone")
+            })?;
+            packs.retain(|p| p != ENTRY);
+            if key == "resourcePacks:" {
+                saw_packs = true;
+                if enabled {
+                    if !packs.iter().any(|p| p == "vanilla") {
+                        packs.insert(0, "vanilla".to_string());
+                    }
+                    packs.push(ENTRY.to_string());
+                }
+            }
+            *line = format!(
+                "{key}{}",
+                serde_json::to_string(&packs).unwrap_or_default()
+            );
+            break;
+        }
+    }
+    if !saw_packs {
+        if enabled {
+            lines.push(format!("resourcePacks:[\"vanilla\",\"{ENTRY}\"]"));
+        } else if text.is_empty() {
+            return Ok(()); // nothing to disable; don't create options.txt
+        }
+    }
+    let mut out = lines.join("\n");
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    // Atomic-ish write: temp sibling, then rename over options.txt.
+    let tmp = options.with_file_name(format!(
+        "options.txt.{}.tmp",
+        std::process::id()
+    ));
+    tokio::fs::write(&tmp, out)
+        .await
+        .map_err(|e| e.to_string())?;
+    tokio::fs::rename(&tmp, options)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Remove the generated pack and disable it (guest/premium launches
+/// and offline accounts without an applied skin).
+async fn disable_offline_skin_pack(game_dir: &std::path::Path) {
+    let options = game_dir.join("options.txt");
+    let _ = set_pack_enabled(&options, false).await;
+    let _ = tokio::fs::remove_file(game_dir.join("resourcepacks").join("crest-skin.zip"))
+        .await;
+}
+
+/// For offline accounts with a launcher-applied skin (stored as a
+/// data URL): (re)generate `resourcepacks/crest-skin.zip` replacing
+/// the default player textures and enable it, so the skin shows in
+/// singleplayer. Otherwise remove the pack and disable it.
+async fn ensure_offline_skin_pack(
+    handle: &AppHandle,
+    game_dir: &std::path::Path,
+    version_id: &str,
+    account: &state::Account,
+) -> Result<(), String> {
+    let pack_path = game_dir.join("resourcepacks").join("crest-skin.zip");
+    let options = game_dir.join("options.txt");
+    let mut tex = account
+        .skin_url
+        .as_deref()
+        .and_then(|u| u.strip_prefix("data:image/png;base64,"))
+        .and_then(|b| crate::skins::base64_decode(b).ok())
+        .filter(|b| b.starts_with(b"\x89PNG"));
+    if tex.is_none() {
+        // Uploaded custom skins are stored as file:// paths.
+        if let Some(p) = account
+            .skin_url
+            .as_deref()
+            .and_then(|u| u.strip_prefix("file://"))
+        {
+            if let Ok(bytes) = tokio::fs::read(p).await {
+                if bytes.starts_with(b"\x89PNG") {
+                    tex = Some(bytes);
+                }
+            }
+        }
+    }
+    if tex.is_none() {
+        // Older applied skins are stored as plain texture URLs.
+        if let Some(u) = account
+            .skin_url
+            .as_deref()
+            .filter(|u| u.starts_with("http"))
+        {
+            if let Ok(data) = crate::accounts::skin_texture(u.to_string()).await {
+                let decoded = data
+                    .strip_prefix("data:image/png;base64,")
+                    .and_then(|b| crate::skins::base64_decode(b).ok())
+                    .filter(|b| b.starts_with(b"\x89PNG"));
+                if decoded.is_some() {
+                    tex = decoded;
+                    // Normalize to a data URL so later launches skip
+                    // the network fetch entirely.
+                    let st = state::State::global();
+                    let mut accounts = st.accounts.write().await;
+                    if let Some(sel) = accounts.iter_mut().find(|x| x.id == account.id) {
+                        sel.skin_url = Some(data);
+                        let _ = state::save_accounts(handle, &accounts).await;
+                    }
+                }
+            }
+        }
+    }
+    match tex {
+        Some(bytes) => {
+            tokio::fs::create_dir_all(game_dir.join("resourcepacks"))
+                .await
+                .map_err(|e| e.to_string())?;
+            let meta = pack_meta(version_id);
+            // Every default-skin location across versions: ≥1.19.3
+            // picks one of 18 wide/slim files by UUID hash, 1.13–1.19.2
+            // used entity/{steve,alex}.png, older used mob/…. Entries
+            // the running version never references are harmless.
+            let mut entries = vec![("pack.mcmeta".to_string(), meta.into_bytes())];
+            const NAMES: [&str; 9] = [
+                "alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri",
+            ];
+            // Only the matching model's files: a slim texture in the
+            // wide slots (or vice versa) renders with wrong arm UVs.
+            let slim = crate::skins::infer_slim(&bytes);
+            let model = if slim { "slim" } else { "wide" };
+            for n in NAMES {
+                entries.push((
+                    format!("assets/minecraft/textures/entity/player/{model}/{n}.png"),
+                    bytes.clone(),
+                ));
+            }
+            let legacy: [&str; 2] = if slim {
+                [
+                    "assets/minecraft/textures/entity/alex.png",
+                    "assets/minecraft/textures/mob/alex.png",
+                ]
+            } else {
+                [
+                    "assets/minecraft/textures/entity/steve.png",
+                    "assets/minecraft/textures/mob/steve.png",
+                ]
+            };
+            for p in legacy {
+                entries.push((p.to_string(), bytes.clone()));
+            }
+            tokio::fs::write(&pack_path, zip_stored(&entries))
+                .await
+                .map_err(|e| e.to_string())?;
+            set_pack_enabled(&options, true).await?;
+            events::log(
+                handle,
+                ConsoleLineKind::Ok,
+                "[Crest Launcher] Applied skin packed for offline singleplayer.",
+            );
+        }
+        None => {
+            disable_offline_skin_pack(game_dir).await;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn launch_game_inner(
     handle: AppHandle,
     version_id: String,
@@ -760,6 +1087,23 @@ pub(crate) async fn launch_game_inner(
         args.push("1280".into());
         args.push("--height".into());
         args.push("720".into());
+    }
+
+    // Offline accounts: show the launcher-applied skin in singleplayer
+    // via a generated resource pack (it only affects profile-less
+    // default models). Best effort — never block the launch. Guest
+    // and premium launches remove any stale pack from this game dir.
+    match selected {
+        Some(a) if !is_ms => {
+            if let Err(e) = ensure_offline_skin_pack(&handle, &game_dir, &version_id, a).await {
+                events::log(
+                    &handle,
+                    ConsoleLineKind::Warn,
+                    &format!("[Crest Launcher] Offline skin pack skipped: {e}"),
+                );
+            }
+        }
+        _ => disable_offline_skin_pack(&game_dir).await,
     }
 
     // ---- spawn ----

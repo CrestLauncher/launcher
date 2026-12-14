@@ -98,9 +98,16 @@
   let headFor = $state({ texture: null, url: null });
   $effect(() => {
     const texture = activeAccount?.skinUrl;
-    if (texture?.startsWith("data:")) {
-      skinHead(texture).then((url) => (headFor = { texture, url })).catch(() => {});
-    }
+    if (!texture?.startsWith("data:")) return;
+    let cancelled = false;
+    skinHead(texture)
+      .then((url) => {
+        if (!cancelled) headFor = { texture, url };
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   });
   const chipAvatar = $derived.by(() => {
     const a = activeAccount;
@@ -256,7 +263,7 @@
         aria-label="Open accounts"
         onclick={() => (drawerOpen = true)}
       >
-        <img id="user-avatar" src={chipAvatar} alt="" onerror={(e) => { if (!e.currentTarget.dataset.fb) { e.currentTarget.dataset.fb = "1"; e.currentTarget.src = "/assets/avatars/default.jpg"; } }} />
+        {#key chipAvatar}<img id="user-avatar" src={chipAvatar} alt="" onerror={(e) => { if (!e.currentTarget.dataset.fb) { e.currentTarget.dataset.fb = "1"; e.currentTarget.src = "/assets/avatars/default.jpg"; } }} />{/key}
         <div>
           <small>Signed in as</small>
           <strong id="user-name" class:long={chipLong} title={chipName}>{chipName}</strong>

@@ -143,7 +143,10 @@
     return id ? `https://visage.surgeplay.com/full/512/${id}` : a.skinUrl || DEFAULT_BODY;
   }
   function bodySrc(a) {
-    return a.skinPreviewUrl || bodySrcInner(a);
+    // Ignore legacy file:// previews (fbdd-era): the webview cannot
+    // load them; the posed render from the stored texture is used.
+    const preview = a.skinPreviewUrl?.startsWith("data:") ? a.skinPreviewUrl : null;
+    return preview || bodySrcInner(a);
   }
   function bodyFallback(e, a) {
     const el = e.currentTarget;
@@ -198,7 +201,7 @@
       {#each $accounts as a, i (a.id)}
         <article class="acct" style={`animation-delay:${Math.min(i * 45, 225)}ms`} data-id={a.id}>
           <div class="skin">
-            <img src={bodySrc(a)} alt={a.name} loading="lazy" onerror={(e) => bodyFallback(e, a)} />
+            {#key bodySrc(a)}<img src={bodySrc(a)} alt={a.name} loading="lazy" onerror={(e) => bodyFallback(e, a)} />{/key}
           </div>
           <div class="info">
             <div class="nm" title={a.name}>{a.name}</div>
