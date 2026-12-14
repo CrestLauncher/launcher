@@ -28,6 +28,9 @@ pub struct PingResult {
     pub icon_url: Option<String>,
     /// Listing-site wide banner URL, preferred for the card banner.
     pub banner_url: Option<String>,
+    /// Animated banner video (webm) from the listing; banner_url is
+    /// its poster/fallback frame.
+    pub banner_video_url: Option<String>,
     /// Gamemode tags from the listing (e.g. Prison, Towny, Lifesteal).
     pub tags: Vec<String>,
 }
@@ -100,6 +103,7 @@ struct DirectoryEntry {
     auth: String, // legacy curated fallback only; listing entries are ""
     icon_url: Option<String>,
     banner_url: Option<String>,
+    banner_video_url: Option<String>,
     tags: Vec<String>,
 }
 
@@ -152,6 +156,9 @@ fn parse_listing_page(html: &str, selected_tag: Option<&str>) -> Vec<DirectoryEn
     let copy_re = regex::Regex::new(r#"data-copy="([^"]+)""#).unwrap();
     let icon_re = regex::Regex::new(r#"(https://cdn\.minecraft-server-list\.com/servericon/[^"]+)""#).unwrap();
     let banner_re = regex::Regex::new(r#"class="m-srv-banner" src="([^"]+)""#).unwrap();
+    // The site swaps these posters for a looping <video> built from
+    // the data-ab (banner id) / data-abv (version) attributes.
+    let banner_ab_re = regex::Regex::new(r#"data-ab="([^"]+)"[^>]*data-abv="([^"]+)""#).unwrap();
     let desc_re = regex::Regex::new(r#"class="m-srv-desc"[^>]*>([^<]*)<"#).unwrap();
 
     let starts: Vec<usize> = article_re.find_iter(html).map(|m| m.start()).collect();
@@ -190,6 +197,12 @@ fn parse_listing_page(html: &str, selected_tag: Option<&str>) -> Vec<DirectoryEn
             auth: String::new(),
             icon_url: icon_re.captures(seg).map(|c| c[1].to_string()),
             banner_url: banner_re.captures(seg).map(|c| c[1].to_string()),
+            banner_video_url: banner_ab_re.captures(seg).map(|c| {
+                format!(
+                    "https://cdn.minecraft-server-list.com/serveranim/{}.webm?v={}",
+                    &c[1], &c[2]
+                )
+            }),
             tags,
         });
     }
@@ -338,6 +351,7 @@ pub async fn browse_servers(
                     auth: String::new(),
                     icon_url: None,
                     banner_url: None,
+                    banner_video_url: None,
                     tags: Vec::new(),
                 })
                 .collect(),
@@ -367,6 +381,7 @@ pub async fn browse_servers(
                     auth: String::new(),
                     icon_url: None,
                     banner_url: None,
+                    banner_video_url: None,
                     tags: Vec::new(),
                 });
             }
@@ -383,6 +398,7 @@ pub async fn browse_servers(
             r.auth = e.auth;
             r.icon_url = e.icon_url;
             r.banner_url = e.banner_url;
+            r.banner_video_url = e.banner_video_url;
             r.tags = e.tags;
             r
         })
@@ -494,6 +510,7 @@ async fn slp_ping_timeout(address: &str, timeout: Duration) -> Result<PingResult
                 auth: String::new(),
                 icon_url: None,
                 banner_url: None,
+                banner_video_url: None,
                 tags: Vec::new(),
             })
         }
@@ -515,6 +532,7 @@ fn offline_result(host: &str, port: u16) -> PingResult {
         auth: String::new(),
         icon_url: None,
         banner_url: None,
+        banner_video_url: None,
         tags: Vec::new(),
     }
 }
@@ -663,7 +681,7 @@ mod tests {
 
     #[test]
     fn parse_listing_page_extracts_cards_and_tags() {
-        let html = r#"<article class="m-card m-srv"><a class="m-srv-icon" href="https://minecraft-server-list.com/server/411920/"><img src="https://cdn.minecraft-server-list.com/servericon/411920.png?v=1" width="64" height="64" alt=""></a><h3 class="m-srv-title"><a class="m-srv-name" href="https://minecraft-server-list.com/server/411920/">Complex Gaming</a></h3><img class="m-srv-banner" src="https://cdn.minecraft-server-list.com/serveranim/411920.jpg?v=1"><p class="m-srv-desc" style="margin-top:8px">Complex Cobblemon and Pixelmon server</p><span class="m-ip-addr">mslc.mc-complex.com</span></article>
+        let html = r#"<article class="m-card m-srv"><a class="m-srv-icon" href="https://minecraft-server-list.com/server/411920/"><img src="https://cdn.minecraft-server-list.com/servericon/411920.png?v=1" width="64" height="64" alt=""></a><h3 class="m-srv-title"><a class="m-srv-name" href="https://minecraft-server-list.com/server/411920/">Complex Gaming</a></h3><img class="m-srv-banner" src="https://cdn.minecraft-server-list.com/serveranim/411920.jpg?v=1" data-ab="411920" data-abv="1"><p class="m-srv-desc" style="margin-top:8px">Complex Cobblemon and Pixelmon server</p><span class="m-ip-addr">mslc.mc-complex.com</span></article>
 <article class="m-card m-srv"><h3><a class="m-srv-name" href="https://minecraft-server-list.com/server/999/">PrisonTown</a></h3><p class="m-srv-desc">A Towny Earth prison realm</p><span class="m-ip-addr">play.prisontown.net</span></article>"#;
         let out = parse_listing_page(html, Some("Prison"));
         assert_eq!(out.len(), 2);
@@ -671,6 +689,7 @@ mod tests {
         assert_eq!(out[0].address, "mslc.mc-complex.com");
         assert_eq!(out[0].icon_url.as_deref(), Some("https://cdn.minecraft-server-list.com/servericon/411920.png?v=1"));
         assert_eq!(out[0].banner_url.as_deref(), Some("https://cdn.minecraft-server-list.com/serveranim/411920.jpg?v=1"));
+        assert_eq!(out[0].banner_video_url.as_deref(), Some("https://cdn.minecraft-server-list.com/serveranim/411920.webm?v=1"));
         // Selected tag is prepended when not already mentioned.
         assert_eq!(out[0].tags[0], "Prison");
         assert!(out[0].tags.contains(&"Cobblemon".to_string()));

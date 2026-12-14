@@ -136,6 +136,36 @@
     }
     el.remove();
   }
+
+  // Animated banners: the listing's webm (plus mp4 fallback) plays
+  // muted/looped only while visible, like the site itself; the
+  // static poster stays when reduced-motion is requested.
+  const reducedMotion =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const bannerSources = (r) =>
+    r.bannerVideoUrl
+      ? [r.bannerVideoUrl, r.bannerVideoUrl.replace(/\.webm(\?|$)/, ".mp4$1")]
+      : [];
+  function bannerObserver(node) {
+    if (reducedMotion) return {};
+    const io = new IntersectionObserver(
+      (es) => {
+        for (const e of es) {
+          if (e.isIntersecting && !document.hidden) node.play().catch(() => {});
+          else node.pause();
+        }
+      },
+      { rootMargin: "200px 0px" },
+    );
+    io.observe(node);
+    return {
+      destroy() {
+        io.disconnect();
+        node.pause();
+      },
+    };
+  }
 </script>
 
 <section class="browser" aria-label="Browse servers">
@@ -211,7 +241,7 @@
           {#each top as r, i (r.address)}
             <button class="server list-in" style={`animation-delay:${i * 45}ms`} onclick={() => copyIp(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{i === 0 ? "#1" : "#2"} Played Server</div>
-              <div class="banner"><Icon name="Image" />{#if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{/if}{#if playersLabel(r)}<span class="players">{playersLabel(r)}</span>{/if}</div>
+              <div class="banner">{#if r.bannerVideoUrl}<video class="banner-img" muted loop playsinline preload="metadata" poster={bannerOf(r) || undefined} use:bannerObserver aria-label="">{#each bannerSources(r) as s (s)}<source src={s} type={s.endsWith(".mp4") ? "video/mp4" : "video/webm"} />{/each}</video>{:else if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{:else}<Icon name="Image" />{/if}{#if playersLabel(r)}<span class="players">{playersLabel(r)}</span>{/if}</div>
               {#if r.tags?.length}<div class="tags" title={r.tags.join(", ")}>{r.tags.join(" · ")}</div>{/if}
               <div class="row">
                 <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
@@ -230,7 +260,7 @@
           {#each rest as r, i (r.address)}
             <button class="server list-in" style={`animation-delay:${Math.min((i + 2) * 40, 280)}ms`} onclick={() => copyIp(r)} title={`${r.address} — ${players(r)} · ${latency(r)}`}>
               <div class="rank">{authLabel(r)}</div>
-              <div class="banner"><Icon name="Image" />{#if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{/if}{#if playersLabel(r)}<span class="players">{playersLabel(r)}</span>{/if}</div>
+              <div class="banner">{#if r.bannerVideoUrl}<video class="banner-img" muted loop playsinline preload="metadata" poster={bannerOf(r) || undefined} use:bannerObserver aria-label="">{#each bannerSources(r) as s (s)}<source src={s} type={s.endsWith(".mp4") ? "video/mp4" : "video/webm"} />{/each}</video>{:else if bannerOf(r)}<img class="banner-img" src={bannerOf(r)} alt="" loading="lazy" onerror={(e) => bannerErr(e, r)} />{:else}<Icon name="Image" />{/if}{#if playersLabel(r)}<span class="players">{playersLabel(r)}</span>{/if}</div>
               {#if r.tags?.length}<div class="tags" title={r.tags.join(", ")}>{r.tags.join(" · ")}</div>{/if}
               <div class="row">
                 <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
@@ -307,7 +337,7 @@
   .server .rank { font: 600 16px var(--font-ui); color: var(--text); line-height: 1.2; min-height: 19px; }
   .server .banner { flex: 1; display: grid; place-items: center; color: var(--tile-icon); position: relative; }
   .server .banner :global(svg) { width: 76px; height: 76px; }
-  .server .banner img.banner-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; padding: 6px; }
+  .server .banner .banner-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; padding: 6px; }
   .server .players { position: absolute; top: 8px; right: 8px; z-index: 1; padding: 3px 8px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(0, 0, 0, .65); color: #f0ede8; font: 600 11px var(--font-ui); white-space: nowrap; }
   .rest .server { padding-top: 12px; }
   .rest .server .banner :global(svg) { width: 78px; height: 78px; }
