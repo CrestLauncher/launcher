@@ -2,6 +2,17 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.5] - 2026-12-14
+
+- Launcher version bumped to `1.0.0-alpha.5` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- Server banners now play their animations: listing banners render
+  as muted looping videos when visible (with the static poster as
+  fallback), and the placeholder icon no longer shows through
+  behind banners.
+- Server gamemode tags are multi-select: pick several tags to see
+  only servers carrying all of them.
+
 ## [1.0.0-alpha.4] - 2026-12-14
 
 - Launcher version bumped to `1.0.0-alpha.4` (npm/Tauri/Rust/Arch
