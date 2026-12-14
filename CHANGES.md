@@ -2,6 +2,12 @@
 
 ## This revision
 
+- Instance downloads can be cancelled: a Cancel download button
+  shows under the launch pill while working, backed by a backend
+  cancel flag that aborts the install (client jar race, libraries,
+  assets) and resets state to ready. Pressing Launch also reopens
+  the console if it was hidden.
+
 - Server cards show a live "N playing" badge (the ping's online
   player count) in the banner corner.
 

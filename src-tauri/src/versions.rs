@@ -8,9 +8,57 @@ use crate::paths;
 use crate::state::{self, Manifest};
 use serde::Serialize;
 use serde_json::Value;
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tauri::AppHandle;
 
 pub const PISTON_MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+
+/// Error string returned when an install is cancelled from the UI
+/// (compared by exact value in launch.rs to reset state quietly).
+pub const INSTALL_CANCELLED: &str = "cancelled";
+static INSTALL_CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
+static INSTALL_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+fn check_install_cancel() -> Result<(), String> {
+    if INSTALL_CANCEL_REQUESTED.load(Ordering::SeqCst) {
+        Err(INSTALL_CANCELLED.to_string())
+    } else {
+        Ok(())
+    }
+}
+
+/// Race a download against the cancel flag so cancelling interrupts
+/// even a single large in-flight file instead of waiting for it.
+async fn await_install_cancellable<F: Future>(fut: F) -> Result<F::Output, String> {
+    tokio::select! {
+        out = fut => Ok(out),
+        _ = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                if INSTALL_CANCEL_REQUESTED.load(Ordering::SeqCst) {
+                    break;
+                }
+            }
+        } => Err(INSTALL_CANCELLED.to_string()),
+    }
+}
+
+/// Cancel the in-progress version download (UI button). Returns
+/// false when no install is running. The install loop observes the
+/// flag (via check/race helpers) and aborts with INSTALL_CANCELLED;
+/// partially downloaded files are kept in the shared cache, and the
+/// client jar is re-verified by SHA-1 on the next attempt.
+#[tauri::command]
+pub fn cancel_install(app: AppHandle) -> bool {
+    if !INSTALL_ACTIVE.load(Ordering::SeqCst) {
+        return false;
+    }
+    INSTALL_CANCEL_REQUESTED.store(true, Ordering::SeqCst);
+    events::log(&app, ConsoleLineKind::Warn, "[Crest Launcher] Cancelling download...");
+    true
+}
 
 /// A "loader" as the picker understands it.
 #[derive(Serialize, Clone, Debug)]
@@ -558,6 +606,28 @@ pub async fn install_version(
     app: AppHandle,
     version_id: String,
 ) -> Result<serde_json::Value, String> {
+    INSTALL_CANCEL_REQUESTED.store(false, Ordering::SeqCst);
+    INSTALL_ACTIVE.store(true, Ordering::SeqCst);
+    let result = install_version_inner(app.clone(), version_id).await;
+    INSTALL_ACTIVE.store(false, Ordering::SeqCst);
+    match result {
+        Ok(v) => Ok(v),
+        Err(e) if e == INSTALL_CANCELLED => {
+            events::log(&app, ConsoleLineKind::Warn, "[Crest Launcher] Download cancelled");
+            events::state(&app, "ready");
+            Err(e)
+        }
+        Err(e) => {
+            events::state(&app, "error");
+            Err(e)
+        }
+    }
+}
+
+async fn install_version_inner(
+    app: AppHandle,
+    version_id: String,
+) -> Result<serde_json::Value, String> {
     let handle = app.clone();
     events::state(&handle, "working");
     events::log(
@@ -570,6 +640,7 @@ pub async fn install_version(
     events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher] Fetching version manifest...");
     events::progress(&handle, 2, "");
     let manifest = refresh_manifest(&handle).await?;
+    check_install_cancel()?;
     let mv = manifest
         .versions
         .iter()
@@ -581,7 +652,8 @@ pub async fn install_version(
     // 2. version detail
     events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher] Fetching version details...");
     events::progress(&handle, 8, "");
-    let detail: Value = http::get_json(&mv.url).await?;
+    let detail: Value = await_install_cancellable(http::get_json(&mv.url)).await??;
+    check_install_cancel()?;
 
     let inst_dir = paths::instance_dir(&handle, &version_id);
     tokio::fs::create_dir_all(&inst_dir).await.map_err(|e| e.to_string())?;
@@ -600,12 +672,11 @@ pub async fn install_version(
         ),
     );
     let h = handle.clone();
-    http::download_file(&client_url, &client_path, client_sha.as_deref(), client_size, &move |done, total| {
+    await_install_cancellable(http::download_file(&client_url, &client_path, client_sha.as_deref(), client_size, &move |done, total| {
         // 8..22% for the client jar
         let p = 8u64 + done.saturating_mul(14) / total.max(1);
         events::progress(&h, p as u8, "");
-    })
-    .await?;
+    })).await??;
     events::log(&handle, ConsoleLineKind::Ok, "[Crest Launcher] Client verified successfully");
 
     // 4. libraries (jars + natives)
@@ -615,6 +686,7 @@ pub async fn install_version(
     let n_libs = libs.len().max(1) as u64;
     let mut done_libs = 0u64;
     for lib in &libs {
+        check_install_cancel()?;
         // Skip libraries Mojang's rules disallow on this OS.
         if !rules_allow(lib.get("rules")) {
             continue;
@@ -625,7 +697,7 @@ pub async fn install_version(
             let sha = lib["downloads"]["artifact"]["sha1"].as_str();
             let size = lib["downloads"]["artifact"]["size"].as_u64();
             let dest = paths::library_path(&handle, path);
-            http::download_file(url, &dest, sha, size, &|_d, _t| {}).await?;
+            await_install_cancellable(http::download_file(url, &dest, sha, size, &|_d, _t| {})).await??;
         }
         done_libs += 1;
         events::progress(&handle, (25 + done_libs * 20 / n_libs) as u8, "");
@@ -646,6 +718,7 @@ pub async fn install_version(
             &format!("[Crest Launcher] Natives setup failed: {e}"),
         ),
     }
+    check_install_cancel()?;
 
     // 5. asset index + objects (parallel, 16 at a time)
     events::log(&handle, ConsoleLineKind::Info, "[Crest Launcher] Checking assets...");
@@ -654,7 +727,8 @@ pub async fn install_version(
     let asset_url = detail["assetIndex"]["url"].as_str().unwrap_or_default().to_string();
     let idx_path = paths::asset_index_path(&handle, &asset_id);
     let idx_sha = detail["assetIndex"]["sha1"].as_str().map(str::to_string);
-    http::download_file(&asset_url, &idx_path, idx_sha.as_deref(), None, &|_d, _t| {}).await?;
+    await_install_cancellable(http::download_file(&asset_url, &idx_path, idx_sha.as_deref(), None, &|_d, _t| {})).await??;
+    check_install_cancel()?;
     let idx: Value = tokio::fs::read(&idx_path)
         .await
         .map_err(|e| e.to_string())
@@ -688,12 +762,14 @@ pub async fn install_version(
         .buffer_unordered(8);
     use futures::StreamExt;
     while tasks.next().await.is_some() {
+        check_install_cancel()?;
         done_assets += 1;
         if done_assets % 25 == 0 || done_assets == n_assets {
             events::progress(&handle, (50 + done_assets * 30 / n_assets) as u8, "");
         }
     }
     events::log(&handle, ConsoleLineKind::Ok, "[Crest Launcher] Assets download complete");
+    check_install_cancel()?;
 
     // 6. persist version.json + .installed marker
     tokio::fs::write(

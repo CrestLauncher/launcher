@@ -11,6 +11,7 @@
     selectedLoader,
     selectedAddon,
     launchState,
+    consoleOpen,
     patchSettings,
     settings,
     toast,
@@ -265,14 +266,35 @@
 
   let launching = $state(false);
   async function launch() {
+    // Launching always shows the console (reopens it if hidden) so
+    // download/launch progress and errors are visible.
+    if (!$consoleOpen) consoleOpen.set(true);
     if (launching || $launchState === "working") return;
     launching = true;
     try {
       await api.launchGame($selectedVersion, $selectedLoader, $selectedAddon);
     } catch (e) {
-      toast(e?.message || String(e), "error");
+      const msg = e?.message || String(e);
+      if (msg.includes("cancel")) toast("Download cancelled", "info");
+      else toast(msg, "error");
     } finally {
       launching = false;
+    }
+  }
+
+  // Cancel an in-progress instance download (backend flag; the
+  // install loop aborts and launch state resets to ready).
+  let cancelling = $state(false);
+  async function cancelDownload() {
+    if (cancelling) return;
+    cancelling = true;
+    try {
+      const ok = await api.cancelInstall();
+      if (!ok) toast("Nothing to cancel right now", "info");
+    } catch (e) {
+      toast(e?.message || String(e), "error");
+    } finally {
+      cancelling = false;
     }
   }
 
@@ -355,6 +377,11 @@ aria-expanded={open}
       <Icon name="Chooseversion" />
     </button>
   </div>
+  {#if $launchState === "working"}
+    <button type="button" class="cancel-download" onclick={cancelDownload} disabled={cancelling}>
+      {cancelling ? "Cancelling…" : "Cancel download"}
+    </button>
+  {/if}
 
   <!-- ================= Version picker ================= -->
   {#if open}
@@ -697,6 +724,16 @@ aria-expanded={menu}
   /* ================= Version picker (from version.html) ================= */
   :global(:root) { --pill: rgba(6, 6, 6, .72); --tile: #282a2e; --on: #39df52; }
   .hero.picking :global(.launch) { display: none; }
+  .hero.picking .cancel-download { display: none; }
+  .cancel-download {
+    position: absolute; left: 50%; top: calc(50% + 42px); transform: translateX(-50%); z-index: 3;
+    height: 34px; padding: 0 16px; border-radius: 8px;
+    background: rgba(6, 6, 6, .78); border: 1px solid rgba(255, 255, 255, .16);
+    color: var(--text); font: 600 13px var(--font-ui); cursor: pointer;
+    transition: background .15s;
+  }
+  .cancel-download:hover { background: rgba(30, 30, 30, .9); }
+  .cancel-download:disabled { opacity: .6; cursor: default; }
 
   .picker:focus { outline: 0; }
   .picker {

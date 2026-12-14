@@ -9,6 +9,9 @@ export async function listVersions() {
 export async function installVersion(versionId) {
   return invoke("install_version", { versionId });
 }
+export async function cancelInstall() {
+  return invoke("cancel_install");
+}
 export async function installedVersions() {
   return invoke("installed_versions");
 }

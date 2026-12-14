@@ -507,6 +507,12 @@ pub async fn launch_game(
     events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher] Preparing to launch {version_id}..."));
     match launch_game_inner(handle.clone(), version_id.clone(), loader, addon).await {
         Ok(v) => Ok(v),
+        Err(e) if e == crate::versions::INSTALL_CANCELLED => {
+            // User cancelled the download: install already logged it
+            // and reset state to ready — don't surface as an error.
+            events::state(&handle, "ready");
+            Err(e)
+        }
         Err(e) => {
             events::log(&handle, ConsoleLineKind::Error, &format!("[Crest Launcher] Launch failed: {e}"));
             events::state(&handle, "error");

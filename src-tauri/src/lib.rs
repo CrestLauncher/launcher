@@ -210,6 +210,7 @@ pub fn run() {
             // versions
             versions::list_versions,
             versions::install_version,
+            versions::cancel_install,
             versions::installed_versions,
             versions::delete_instance,
             // launch
