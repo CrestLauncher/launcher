@@ -9,6 +9,8 @@ All notable changes to Crest Launcher are documented here.
 - Discord Rich Presence now also shows an idle "In launcher"
   status while no game is running, switching to the game
   version/loader on launch and back on exit.
+- Mod cards show "Installed" for mods already installed in the
+  selected version.
 
 ## [1.0.0-alpha.6] - 2026-12-14
 
