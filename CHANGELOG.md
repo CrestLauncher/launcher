@@ -2,6 +2,18 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.4] - 2026-12-14
+
+- Launcher version bumped to `1.0.0-alpha.4` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- Offline skin pack: legacy versions (1.6–1.12, including 1.8) now
+  use the correct `entity/steve.png` / `entity/alex.png` paths
+  (verified against the 1.8.9 jar, hash-parity selection included).
+- Offline skin pack: 1.21.9+ and 26.x versions use plain-integer
+  `min_format`/`max_format` matching vanilla's own packs (exact
+  values through 26.4, wide-open range for future versions), with
+  the same targeted default-skin variant verified on 26.4.
+
 ## [1.0.0-alpha.3] - 2026-12-14
 
 - Launcher version bumped to `1.0.0-alpha.3` (npm/Tauri/Rust/Arch
