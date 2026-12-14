@@ -117,9 +117,6 @@
         viewer3d.pixelRatio = window.devicePixelRatio || 1;
         const [fw, fh] = fitStage();
         viewer3d.setSize(fw, fh);
-        // Reset drag/zoom from the previous skin (the viewer is
-        // reused across picks, so camera state would otherwise stick).
-        viewer3d.controls.reset();
         viewer3d.render();
         show3d = true;
         loadedKey = skinKey(entry);
