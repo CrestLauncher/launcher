@@ -154,7 +154,7 @@
   }
   async function browse(dir) {
     try {
-      await api.openTerminal(resolveFolder(dir));
+      await api.openFolder(resolveFolder(dir));
     } catch (e) {
       toast(e?.message || String(e), "error");
     }

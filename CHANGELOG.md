@@ -6,8 +6,9 @@ All notable changes to Crest Launcher are documented here.
 
 - Launcher version bumped to `1.0.0-alpha.8` (npm/Tauri/Rust/Arch
   metadata and the Settings footer label).
-- Settings > Folders "Browse" buttons now open a terminal in
-  that folder instead of the file manager.
+- Settings > Folders "Browse" buttons open the folder in your
+  file manager (native Linux file managers like Dolphin/Thunar
+  are preferred).
 - The in-launcher changelog no longer shows sections without a
   date (such as `[Unreleased]`).
 - Downloaded Java runtimes keep their executable bits (fixes

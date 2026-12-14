@@ -476,18 +476,21 @@ fn opener_candidates(p: &std::path::Path) -> Vec<(String, Vec<String>)> {
     let s = p.to_string_lossy().into_owned();
     #[cfg(target_os = "linux")]
     {
+        // Native file managers first (Dolphin/Thunar/...): they
+        // open the folder directly and reliably, unlike xdg-open
+        // handlers that may be missing or point elsewhere.
         vec![
-            ("xdg-open".into(), vec![s.clone()]),
-            ("gio".into(), vec!["open".into(), s.clone()]),
-            ("kde-open".into(), vec![s.clone()]),
-            ("gnome-open".into(), vec![s.clone()]),
-            ("exo-open".into(), vec![s.clone()]),
-            ("nautilus".into(), vec![s.clone()]),
             ("dolphin".into(), vec![s.clone()]),
             ("thunar".into(), vec![s.clone()]),
-            ("pcmanfm".into(), vec![s.clone()]),
+            ("nautilus".into(), vec![s.clone()]),
             ("nemo".into(), vec![s.clone()]),
-            ("caja".into(), vec![s]),
+            ("caja".into(), vec![s.clone()]),
+            ("pcmanfm".into(), vec![s.clone()]),
+            ("exo-open".into(), vec![s.clone()]),
+            ("kde-open".into(), vec![s.clone()]),
+            ("gnome-open".into(), vec![s.clone()]),
+            ("xdg-open".into(), vec![s.clone()]),
+            ("gio".into(), vec!["open".into(), s]),
         ]
     }
     #[cfg(target_os = "macos")]
