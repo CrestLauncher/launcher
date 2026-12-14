@@ -113,6 +113,14 @@ pub fn run() {
                 let _ = versions::refresh_manifest(&h2).await;
                 let _ = news::refresh(&h2).await;
             });
+            // Idle Discord presence until a game launches (the game
+            // presence replaces it, and exit restores it again).
+            tauri::async_runtime::spawn(async {
+                let on = state::State::global().settings.read().await.discord;
+                if on {
+                    discord::set_idle_presence().await;
+                }
+            });
             // Responsive UI zoom: scale the webview with the window size
             // (clamped in zoom_for_logical_size) so layouts stay readable
             // at the minimum window size and don't balloon when maximized.

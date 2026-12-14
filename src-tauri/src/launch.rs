@@ -498,7 +498,7 @@ pub async fn kill_game() -> Result<bool, String> {
         let _ = inner.lock().await.start_kill();
         let lock = GAME.get_or_init(|| Mutex::new(None));
         *lock.lock().await = None;
-        crate::discord::clear_presence_async().await;
+        crate::discord::restore_idle_presence().await;
         Ok(true)
     } else {
         Ok(false)
@@ -1252,7 +1252,7 @@ pub(crate) async fn launch_game_inner(
                 Ok(Some(status)) => {
                     let lock = GAME.get_or_init(|| Mutex::new(None));
                     *lock.lock().await = None;
-                    crate::discord::clear_presence_async().await;
+                    crate::discord::restore_idle_presence().await;
                     events::log(&h4, ConsoleLineKind::Ok, &format!("[Crest Launcher] {v4} exited (code {status})."));
                     events::state(&h4, "ready");
                     events::progress(&h4, 0, "");
@@ -1262,7 +1262,7 @@ pub(crate) async fn launch_game_inner(
                 Err(e) => {
                     let lock = GAME.get_or_init(|| Mutex::new(None));
                     *lock.lock().await = None;
-                    crate::discord::clear_presence_async().await;
+                    crate::discord::restore_idle_presence().await;
                     events::log(&h4, ConsoleLineKind::Error, &format!("[Crest Launcher] Game process error: {e}"));
                     events::state(&h4, "error");
                     return;

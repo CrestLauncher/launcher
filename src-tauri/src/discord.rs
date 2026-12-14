@@ -37,6 +37,32 @@ pub async fn clear_presence_async() {
     let _ = tokio::task::spawn_blocking(clear_presence).await;
 }
 
+static APP_START: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+
+fn app_start_unix() -> i64 {
+    *APP_START.get_or_init(|| chrono::Utc::now().timestamp())
+}
+
+/// Idle presence shown while no game is running ("In launcher").
+pub async fn set_idle_presence() {
+    set_game_presence("Crest Launcher", "In launcher", app_start_unix()).await;
+}
+
+/// After a game exits: back to idle presence (or clear entirely
+/// when the setting has been turned off in the meantime).
+pub async fn restore_idle_presence() {
+    let on = crate::state::State::global()
+        .settings
+        .read()
+        .await
+        .discord;
+    if on {
+        set_idle_presence().await;
+    } else {
+        clear_presence_async().await;
+    }
+}
+
 fn set_presence_blocking(details: &str, state: &str, started_unix: i64) {
     if !enabled() {
         return;

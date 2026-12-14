@@ -32,6 +32,8 @@ pub async fn set_settings(app: AppHandle, patch: Value) -> Result<Settings, Stri
         if s.discord {
             if let Some((details, state, started)) = crate::launch::current_game_info().await {
                 crate::discord::set_game_presence(&details, &state, started).await;
+            } else {
+                crate::discord::set_idle_presence().await;
             }
         } else {
             crate::discord::clear_presence_async().await;
