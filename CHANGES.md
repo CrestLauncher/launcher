@@ -2,6 +2,9 @@
 
 ## This revision
 
+- Launcher version bumped to `1.0.0-beta.1` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label) for the beta.1 tag.
+
 - RAM sliders now size from the machine's installed memory
   (new `system_memory` backend command: `/proc/meminfo` on Linux,
   `sysctl` on macOS, `GlobalMemoryStatusEx` on Windows) instead of
