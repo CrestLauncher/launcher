@@ -1,4 +1,5 @@
 <script>
+  import { skinHead } from "./lib/posedSkin.js";
   import { scrollbar } from "./lib/scrollbar.js";
   import { onMount } from "svelte";
   import { fade, fly } from "svelte/transition";
@@ -93,9 +94,20 @@
   // Face render of the applied skin (source UUID if a skin was applied
   // in-app, else the Microsoft account's own UUID); falls back to the
   // stored texture, then the guest avatar.
+  // Skins applied in-app are stored as raw textures; crop the head.
+  let headFor = $state({ texture: null, url: null });
+  $effect(() => {
+    const texture = activeAccount?.skinUrl;
+    if (texture?.startsWith("data:")) {
+      skinHead(texture).then((url) => (headFor = { texture, url })).catch(() => {});
+    }
+  });
   const chipAvatar = $derived.by(() => {
     const a = activeAccount;
     if (!a) return "/assets/avatars/default.jpg";
+    if (a.skinUrl?.startsWith("data:")) {
+      return headFor.texture === a.skinUrl ? headFor.url : "/assets/avatars/default.jpg";
+    }
     const faceId = (a.skinSourceUuid || (a.kind !== "Offline" && a.skinUrl ? a.uuid : null))?.replaceAll("-", "");
     if (faceId) return `https://visage.surgeplay.com/face/116/${faceId}`;
     return a.skinUrl || "/assets/avatars/default.jpg";

@@ -1,4 +1,5 @@
 <script>
+  import { posedSkin } from "../posedSkin.js";
   import { scrollbar } from "../scrollbar.js";
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
@@ -126,7 +127,18 @@
   // stored texture, then a local Steve pose. (Snapshot errors fall
   // back to the frontal render, whose errors fall back to Steve.)
   const DEFAULT_BODY = "/assets/avatars/steve.png";
+  // Skins applied in-app are raw textures, so render them posed here.
+  let posedBodies = $state({});
+  $effect(() => {
+    for (const { skinUrl } of $accounts) {
+      if (!skinUrl?.startsWith("data:")) continue;
+      posedSkin(skinUrl, async () => skinUrl)
+        .then((url) => (posedBodies[skinUrl] = url))
+        .catch(() => {});
+    }
+  });
   function bodySrcInner(a) {
+    if (a.skinUrl?.startsWith("data:")) return posedBodies[a.skinUrl] || DEFAULT_BODY;
     const id = (a.skinSourceUuid || (a.kind !== "Offline" && a.skinUrl ? a.uuid : null))?.replaceAll("-", "");
     return id ? `https://visage.surgeplay.com/full/512/${id}` : a.skinUrl || DEFAULT_BODY;
   }

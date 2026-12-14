@@ -238,6 +238,7 @@ pub fn run() {
             accounts::delete_account,
             accounts::select_account,
             accounts::skin_face,
+            accounts::skin_texture,
             // servers
             servers::recent_servers,
             servers::add_recent_server,

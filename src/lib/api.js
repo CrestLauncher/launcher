@@ -62,8 +62,8 @@ export async function searchSkins(mode, query, page) {
 export async function profileSkin(username) {
   return invoke("profile_skin", { username });
 }
-export async function applySkin(username) {
-  return invoke("apply_skin", { username });
+export async function applySkin(name, skinUrl) {
+  return invoke("apply_skin", { name, skinUrl });
 }
 export async function uploadSkin(path) {
   return invoke("upload_skin", { path });
@@ -95,6 +95,10 @@ export async function selectAccount(id) {
 }
 export async function skinFace(name) {
   return invoke("skin_face", { name });
+}
+
+export async function skinTexture(url) {
+  return invoke("skin_texture", { url });
 }
 
 export async function recentServers() {

@@ -359,22 +359,22 @@ pub async fn profile_skin(app: AppHandle, username: String) -> Result<SkinEntry,
     })
 }
 
-/// Apply a skin (by username) to the currently selected account. For
-/// Microsoft accounts this calls the Mojang profile API with the bearer
-/// token; offline accounts can only mimic (store the url for preview).
+/// Apply the exact skin shown on a card to the selected account. The
+/// texture is stored as a data URL so the UI never has to look the
+/// player up again. Local only: nothing is sent to Mojang.
 #[tauri::command]
-pub async fn apply_skin(app: AppHandle, username: String) -> Result<serde_json::Value, String> {
-    let (uuid, skin) = lookup_profile(&username).await?;
+pub async fn apply_skin(app: AppHandle, name: String, skin_url: String) -> Result<(), String> {
+    // Download before taking the lock so a slow host blocks nothing.
+    let texture = crate::accounts::skin_texture(skin_url).await?;
     let state = state::State::global();
     let mut accounts = state.accounts.write().await;
-    if let Some(sel) = accounts.first_mut() { // selected account is kept at the front (see select_account)
-        sel.skin_url = skin.clone();
-        sel.skin_source_uuid = Some(uuid.clone());
-        sel.skin_preview_url = None; // stale snapshot of the previous skin
-        state::save_accounts(&app, &accounts).await?;
-        return Ok(serde_json::json!({ "applied": username, "skin": skin, "skinSourceUuid": uuid }));
-    }
-    Err("No account selected".into())
+    let sel = accounts
+        .first_mut() // selected account is kept at the front (see select_account)
+        .ok_or_else(|| format!("No account selected for {name}"))?;
+    sel.skin_url = Some(texture);
+    sel.skin_source_uuid = None;
+    sel.skin_preview_url = None; // stale snapshot of the previous skin
+    state::save_accounts(&app, &accounts).await
 }
 
 /// Upload a custom skin PNG for the selected account (needs MS auth to
@@ -421,15 +421,8 @@ pub async fn save_skin_preview(app: AppHandle, data_url: String) -> Result<Strin
     let sel = accounts
         .first_mut() // selected account is kept at the front (see select_account)
         .ok_or("No account selected")?;
-    let dir = crate::paths::crest_root(&app).join("skins");
-    tokio::fs::create_dir_all(&dir)
-        .await
-        .map_err(|e| e.to_string())?;
-    let file = dir.join(format!("{}-preview.png", sel.name));
-    tokio::fs::write(&file, &bytes)
-        .await
-        .map_err(|e| e.to_string())?;
-    let url = format!("file://{}", file.to_string_lossy());
+    // Stored inline: the webview cannot load file:// images.
+    let url = data_url.clone();
     sel.skin_preview_url = Some(url.clone());
     state::save_accounts(&app, &accounts).await?;
     Ok(url)

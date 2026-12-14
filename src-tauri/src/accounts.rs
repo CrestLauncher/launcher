@@ -327,6 +327,25 @@ pub async fn skin_face(_app: AppHandle, name: String) -> Result<String, String> 
     }
 }
 
+/// Raw skin PNG as a data URL. The webview cannot use a cross-origin
+/// image as a WebGL texture without CORS headers, so fetch it here.
+#[tauri::command]
+pub async fn skin_texture(url: String) -> Result<String, String> {
+    const ALLOWED: [&str; 3] = [
+        "https://skinmc.net/",
+        "http://textures.minecraft.net/",
+        "https://textures.minecraft.net/",
+    ];
+    if !ALLOWED.iter().any(|p| url.starts_with(p)) {
+        return Err("Unsupported skin host".into());
+    }
+    let bytes = http::get_bytes(&url).await?;
+    if !bytes.starts_with(b"\x89PNG") {
+        return Err("Skin is not a PNG".into());
+    }
+    Ok(format!("data:image/png;base64,{}", b64_encode(&bytes)))
+}
+
 /// Standard base64 encode (with padding).
 pub fn b64_encode(data: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

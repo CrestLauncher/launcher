@@ -3,6 +3,7 @@
   import { onMount, onDestroy } from "svelte";
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
+  import { posedSkin } from "../posedSkin.js";
   import { toast, refreshAccounts } from "../stores.js";
 
   const TABS = ["Trending", "Tagged", "New", "Random"];
@@ -33,24 +34,21 @@
   let chosen = $state(null); // index into skins
   let selected = $state(false);
 
-  // Grid previews reveal one by one: only the first `shownIdx` cards
-  // start loading their render; each load (or a slow tick) admits the
-  // next card instead of all 18 images fetching at once.
-  let shownIdx = $state(0);
-  let revealTimer = null;
-  function advanceReveal(i) {
-    if (i >= shownIdx - 1 && shownIdx < skins.length) shownIdx += 1;
-  }
-  function startReveal() {
-    clearInterval(revealTimer);
-    revealTimer = setInterval(() => {
-      if (shownIdx >= skins.length) {
-        clearInterval(revealTimer);
-        return;
+  // Posed grid images, filled in one by one. Until a card's render is
+  // ready it shows a skeleton; if rendering fails it uses the flat image.
+  let posed = $state({});
+  $effect(() => {
+    for (const s of skins) {
+      if (!s.skinUrl) {
+        posed[s.uuid] = renderUrl(s);
+        continue;
       }
-      shownIdx += 1;
-    }, 900); // backstop if an image hangs
-  }
+      // Mojang entries are keyed by texture URL, so a changed skin re-renders.
+      posedSkin(s.skinUrl, () => api.skinTexture(s.skinUrl))
+        .then((url) => (posed[s.uuid] = url))
+        .catch(() => (posed[s.uuid] = renderUrl(s)));
+    }
+  });
 
   // Draggable 3D preview (skinview3d, lazily imported so three.js only
   // loads when someone actually opens the preview). Falls back to the
@@ -77,6 +75,7 @@
             if (data) tex = data;
           } catch {}
         }
+        if (tex && !tex.startsWith("data:")) tex = await api.skinTexture(tex);
         if (!tex || cancelled) return;
         const { SkinViewer } = await import("skinview3d");
         if (cancelled || !stageWrap) return;
@@ -120,8 +119,6 @@
     selected = false;
     try {
       skins = await api.searchSkins(tab === "Tagged" ? `tagged:${tagSel}` : tab.toLowerCase(), q, forPage);
-      shownIdx = skins.length ? 1 : 0;
-      startReveal();
     } catch (e) {
       toast(e?.message || String(e), "error");
     } finally {
@@ -196,7 +193,8 @@
     if (chosen == null) return;
     const s = skins[chosen];
     try {
-      await api.applySkin(s.name);
+      if (!s.skinUrl) throw new Error("This player has no custom skin to apply");
+      await api.applySkin(s.name, s.skinUrl);
       // Best effort: posed snapshot for the drawer (it falls back to
       // the frontal render if the 3D preview never loaded).
       const shot = capturePosedPreview();
@@ -264,8 +262,8 @@
         <div class="name">{s.name}</div>
         <div class="rank">#{i + 1}</div>
         <div class="art">
-          {#if i < shownIdx}
-            <img class="face" src={renderUrl(s)} alt={s.name} onload={() => advanceReveal(i)} onerror={(e) => { imgFallback(e, s); advanceReveal(i); }} />
+          {#if posed[s.uuid]}
+            <img class="face" src={posed[s.uuid]} alt={s.name} onerror={(e) => imgFallback(e, s)} />
           {:else}
             <span class="sk sk-face"></span>
           {/if}
