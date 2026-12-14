@@ -33,6 +33,10 @@ All notable changes to Crest Launcher are documented here.
 - Windows beta builds ship the NSIS installer only: the MSI (WiX)
   target rejects non-numeric prerelease identifiers such as
   `beta.1`.
+- Both Windows installers use the launcher icon: the MSI through the
+  app icon and NSIS setup/uninstaller through explicit
+  `installerIcon`/`uninstallerIcon` entries (NSIS otherwise falls
+  back to its generic icon).
 - Build warnings cleaned up: test-only ping helpers and the
   Linux-only RAM parser are `cfg`-gated, and the lazy 3D
   skin-viewer chunk no longer trips Vite's default size warning.
