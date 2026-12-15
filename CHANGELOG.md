@@ -2,6 +2,18 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.8] - 2026-12-14
+
+- Launcher version bumped to `1.0.0-alpha.8` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- The Mods page gained a pager, per-type category filters for
+  Modpacks/Resource Packs/Shaders, and a guard for vanilla
+  profiles (installs explain that a modloader is needed).
+- Servers you copy/play from the launcher are recorded in
+  Recent Servers on the Play page.
+- Settings > Folders gained a Mods folder row (Browse opens it
+  in your file manager).
+
 ## [1.0.0-alpha.7] - 2026-12-14
 
 - Launcher version bumped to `1.0.0-alpha.7` (npm/Tauri/Rust/Arch
