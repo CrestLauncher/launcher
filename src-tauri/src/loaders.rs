@@ -202,6 +202,11 @@ async fn fabric_detail(app: &AppHandle, mc_version: &str, vanilla: &Value) -> Re
         .as_str()
         .ok_or("Fabric meta entry missing loader maven coordinate")?
         .to_string();
+    events::log(
+        app,
+        ConsoleLineKind::Info,
+        &format!("[Crest Launcher] Using Fabric loader {loader_version} for {mc_version}..."),
+    );
 
     let profile_url = format!(
         "https://meta.fabricmc.net/v2/versions/loader/{}/{}",
@@ -242,10 +247,19 @@ async fn fabric_detail(app: &AppHandle, mc_version: &str, vanilla: &Value) -> Re
     }
 
     let mut loader_libs: Vec<Value> = Vec::new();
-    for (name, base, sha, size) in wanted {
+    let total = wanted.len();
+    for (i, (name, base, sha, size)) in wanted.into_iter().enumerate() {
         let Some(path) = maven_path(&name) else {
             continue;
         };
+        // Per-library progress: this loop can take minutes on slow
+        // links (maven.fabricmc.net is often very slow) and was
+        // previously completely silent until the final "ready" line.
+        events::log(
+            app,
+            ConsoleLineKind::Info,
+            &format!("[Crest Launcher] Fabric library {}/{}: {}", i + 1, total, name),
+        );
         let full = if base.ends_with(".jar") {
             base.clone()
         } else {
@@ -425,6 +439,11 @@ async fn ensure_cached_library(app: &AppHandle, lib: &Value, staging: &Path) -> 
             "Loader library {path} was not produced by the installer and has no download URL"
         ));
     };
+    events::log(
+        app,
+        ConsoleLineKind::Info,
+        &format!("[Crest Launcher] Downloading loader library {path}..."),
+    );
     http::download_file(
         &url,
         &dest,
