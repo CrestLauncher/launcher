@@ -704,7 +704,6 @@ aria-expanded={menu}
                     onclick={() => (addon = a.id)}
                   >
                     {#if a.svg}<Icon name={a.svg} />{:else}<img src={a.img} alt="" />{/if}
-                    <span class="tile-name">{a.name}</span>
                   </button>
                 {/each}
               </div>
@@ -1040,8 +1039,7 @@ aria-expanded={menu}
   .d-info .d-date { font-weight: 700; color: #fff; }
   .d-addons { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; }
   .d-addons h3 { font: 600 20px var(--font-display); margin-right: 4px; }
-  .tile { position: relative; min-width: 52px; padding: 5px 7px 4px; border-radius: 7px; background: var(--tile); display: flex; flex-direction: column; align-items: center; gap: 2px; transition: background .15s, transform .15s; }
-  .tile-name { font: 600 9px/1.1 var(--font-ui); letter-spacing: .2px; color: var(--text-soft, #9a9a9a); white-space: nowrap; }
+  .tile { position: relative; width: 32px; height: 32px; border-radius: 7px; background: var(--tile); display: grid; place-items: center; transition: background .15s, transform .15s; }
   .tile:hover { background: #34373c; }
   .tile :global(img), .tile :global(svg) { filter: grayscale(1) brightness(.65); opacity: .55; transition: filter .15s, opacity .15s; }
   .tile :global(img) { width: 26px; height: 26px; image-rendering: pixelated; }
