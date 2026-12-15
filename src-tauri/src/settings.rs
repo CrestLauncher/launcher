@@ -98,6 +98,9 @@ fn apply_one(s: &mut Settings, k: &str, v: Value) {
         "savesDir" => {
             if let Some(x) = as_str() { s.saves_dir = x; }
         }
+        "modsDir" => {
+            if let Some(x) = as_str() { s.mods_dir = x; }
+        }
         "analytics" => {
             if let Some(x) = as_b() { s.analytics = x; }
         }

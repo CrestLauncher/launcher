@@ -59,8 +59,22 @@ pub fn ensure_dirs(app: &AppHandle) -> std::io::Result<()> {
 }
 
 /// Path of the per-instance mods folder, creating it if needed.
+/// Honors the Settings > Folders mods directory template when set
+/// (default resolves to the same per-instance path).
 pub fn mods_dir(app: &AppHandle, version: &str) -> PathBuf {
-    let p = instance_dir(app, version).join("mods");
+    let p = crate::state::State::global()
+        .settings
+        .try_read()
+        .ok()
+        .and_then(|s| {
+            let resolved = s.resolved_mods_dir_for(version);
+            if resolved.trim().is_empty() {
+                None
+            } else {
+                Some(PathBuf::from(resolved))
+            }
+        })
+        .unwrap_or_else(|| instance_dir(app, version).join("mods"));
     let _ = std::fs::create_dir_all(&p);
     p
 }

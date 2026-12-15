@@ -41,6 +41,7 @@ pub struct Settings {
     pub game_dir: String,
     pub shots_dir: String,
     pub saves_dir: String,
+    pub mods_dir: String,
     pub analytics: bool,
     pub discord: bool,
     pub selected_version: String,
@@ -70,6 +71,7 @@ impl Default for Settings {
             // so users only ever see (and open) real expanded paths.
             shots_dir: "{gameDir}/versions/{version}/screenshots".into(),
             saves_dir: "{gameDir}/versions/{version}/saves".into(),
+            mods_dir: "{gameDir}/versions/{version}/mods".into(),
             analytics: true,
             discord: true,
             selected_version: "1.21.5".into(),
@@ -113,6 +115,24 @@ impl Settings {
         paths::expand_home(&raw)
     }
 
+    /// Real mods folder for a specific version (see resolved_shots_dir).
+    /// Relative templates anchor at the resolved game dir.
+    pub fn resolved_mods_dir_for(&self, version: &str) -> String {
+        let raw = paths::expand(&self.mods_dir, &self.resolved_game_dir(), version);
+        let raw = paths::expand_home(&raw);
+        let p = std::path::PathBuf::from(&raw);
+        if p.is_relative() {
+            format!("{}/{}", self.resolved_game_dir(), raw)
+        } else {
+            raw
+        }
+    }
+
+    /// Real mods folder for the selected version (display).
+    pub fn resolved_mods_dir(&self) -> String {
+        self.resolved_mods_dir_for(self.path_version())
+    }
+
     /// Clone with the folder fields resolved to real paths for display.
     /// The persisted settings keep their templates, so the folders follow
     /// the selected version / game dir instead of freezing to whichever
@@ -122,6 +142,7 @@ impl Settings {
         c.game_dir = self.resolved_game_dir();
         c.shots_dir = self.resolved_shots_dir();
         c.saves_dir = self.resolved_saves_dir();
+        c.mods_dir = self.resolved_mods_dir();
         c
     }
 }

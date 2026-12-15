@@ -341,8 +341,17 @@
                 </div>
               </div>
             </div>
+            <div class="s-row path" data-q="mods folder" hidden={!rowVisible("mods folder")}>
+              <div>
+                <span class="s-lbl">Mods folder</span>
+                <div class="field">
+                  <input aria-label="Mods folder" spellcheck="false" value={resolveFolder(s.modsDir)} onchange={(e) => set({ modsDir: e.target.value })} />
+                  <button type="button" onclick={() => browse(s.modsDir)}>Browse</button>
+                </div>
+              </div>
+            </div>
             <div style="flex:1"></div>
-            <div class="m-actions" hidden={!rowVisible("screenshots folder saves crest game folder")}>
+            <div class="m-actions" hidden={!rowVisible("screenshots folder saves mods crest game folder")}>
               <button class="danger" type="button" onclick={clearCache}>Clear Cache</button>
               <button type="button" onclick={reset}>Reset to defaults</button>
               <button type="button" onclick={openLogs}>Open logs folder</button>
