@@ -14,6 +14,8 @@ use crate::paths;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::AppHandle;
 
@@ -185,7 +187,7 @@ async fn fabric_detail(app: &AppHandle, mc_version: &str, vanilla: &Value) -> Re
         "https://meta.fabricmc.net/v2/versions/loader/{}",
         urlencoding::encode(mc_version)
     );
-    let list = http::get_json(&list_url).await?;
+    let list = crate::versions::await_install_cancellable(http::get_json(&list_url)).await??;
     let entries = list
         .as_array()
         .ok_or_else(|| "Fabric meta returned a non-list response".to_string())?;
@@ -213,7 +215,7 @@ async fn fabric_detail(app: &AppHandle, mc_version: &str, vanilla: &Value) -> Re
         urlencoding::encode(mc_version),
         urlencoding::encode(&loader_version)
     );
-    let profile = http::get_json(&profile_url).await?;
+    let profile = crate::versions::await_install_cancellable(http::get_json(&profile_url)).await??;
     let meta = &profile["launcherMeta"];
     let main_class = meta["mainClass"]["client"]
         .as_str()
@@ -249,6 +251,7 @@ async fn fabric_detail(app: &AppHandle, mc_version: &str, vanilla: &Value) -> Re
     let mut loader_libs: Vec<Value> = Vec::new();
     let total = wanted.len();
     for (i, (name, base, sha, size)) in wanted.into_iter().enumerate() {
+        crate::versions::check_install_cancel()?;
         let Some(path) = maven_path(&name) else {
             continue;
         };
@@ -266,7 +269,42 @@ async fn fabric_detail(app: &AppHandle, mc_version: &str, vanilla: &Value) -> Re
             format!("{}/{}", base.trim_end_matches('/'), path)
         };
         let dest = paths::library_path(app, &path);
-        http::download_file(&full, &dest, sha.as_deref(), size, &|_d, _t| {}).await?;
+        // In-file progress output every ~25% (throttled via the
+        // atomic bucket), so a multi-minute single jar still shows
+        // signs of life between the per-library lines.
+        let h = app.clone();
+        let nm = name.clone();
+        let last_pct = Arc::new(AtomicU32::new(0));
+        let last_pct2 = last_pct.clone();
+        let on_progress = move |done: u64, total_b: u64| {
+            if total_b == 0 {
+                return;
+            }
+            let pct = (done.saturating_mul(100) / total_b) as u32;
+            let prev = last_pct2.load(Ordering::SeqCst);
+            if pct >= prev + 25 || (done >= total_b && prev < 100) {
+                last_pct2.store(pct.max(prev), Ordering::SeqCst);
+                events::log(
+                    &h,
+                    ConsoleLineKind::Info,
+                    &format!(
+                        "[Crest Launcher] {}: {}% ({:.1} MiB / {:.1} MiB)",
+                        nm,
+                        pct,
+                        done as f64 / 1048576.0,
+                        total_b as f64 / 1048576.0
+                    ),
+                );
+            }
+        };
+        crate::versions::await_install_cancellable(http::download_file(
+            &full,
+            &dest,
+            sha.as_deref(),
+            size,
+            &on_progress,
+        ))
+        .await??;
         loader_libs.push(json!({
             "name": name,
             "downloads": { "artifact": { "path": path, "url": full, "sha1": sha, "size": size } }
@@ -439,19 +477,20 @@ async fn ensure_cached_library(app: &AppHandle, lib: &Value, staging: &Path) -> 
             "Loader library {path} was not produced by the installer and has no download URL"
         ));
     };
+    crate::versions::check_install_cancel()?;
     events::log(
         app,
         ConsoleLineKind::Info,
         &format!("[Crest Launcher] Downloading loader library {path}..."),
     );
-    http::download_file(
+    crate::versions::await_install_cancellable(http::download_file(
         &url,
         &dest,
         artifact["sha1"].as_str(),
         artifact["size"].as_u64(),
         &|_d, _t| {},
-    )
-    .await?;
+    ))
+    .await??;
     Ok(())
 }
 

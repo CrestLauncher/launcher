@@ -416,11 +416,21 @@ async fn download_java_runtime(app: &AppHandle, major: u32) -> Result<String, St
         .map_err(|e| format!("Failed to create {}: {e}", cache_dir.display()))?;
     let archive = cache_dir.join(&name);
     let h = app.clone();
-    crate::http::download_file(&link, &archive, None, size, &move |done, total| {
-        events::progress(&h, (50 + done.saturating_mul(49) / total.max(1)) as u8, "");
-    })
-    .await
-    .map_err(|e| format!("Failed to download Java {major} runtime: {e}"))?;
+    let dl = crate::versions::await_install_cancellable(crate::http::download_file(
+        &link,
+        &archive,
+        None,
+        size,
+        &move |done, total| {
+            events::progress(&h, (50 + done.saturating_mul(49) / total.max(1)) as u8, "");
+        },
+    ))
+    .await;
+    match dl {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => return Err(format!("Failed to download Java {major} runtime: {e}")),
+        Err(e) => return Err(e),
+    }
     let dest = paths::crest_root(app)
         .join("runtimes")
         .join(format!("java-{major}"));
@@ -555,13 +565,17 @@ pub async fn launch_game(
     addon: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let handle = app.clone();
+    // Cancellation stays armed for the whole launch (version
+    // install, Java runtime, loader resolution/downloads), not
+    // just while install_version runs.
+    crate::versions::begin_cancellable_op();
     events::state(&handle, "working");
     events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher] Preparing to launch {version_id}..."));
-    match launch_game_inner(handle.clone(), version_id.clone(), loader, addon).await {
+    let result = match launch_game_inner(handle.clone(), version_id.clone(), loader, addon).await {
         Ok(v) => Ok(v),
         Err(e) if e == crate::versions::INSTALL_CANCELLED => {
-            // User cancelled the download: install already logged it
-            // and reset state to ready — don't surface as an error.
+            // User cancelled: reset quietly without an error toast.
+            events::log(&handle, ConsoleLineKind::Warn, "[Crest Launcher] Download cancelled");
             events::state(&handle, "ready");
             Err(e)
         }
@@ -570,7 +584,9 @@ pub async fn launch_game(
             events::state(&handle, "error");
             Err(e)
         }
-    }
+    };
+    crate::versions::end_cancellable_op();
+    result
 }
 
 // ---- offline applied-skin resource pack (singleplayer) ----

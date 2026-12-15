@@ -9,7 +9,7 @@ use crate::state::{self, Manifest};
 use serde::Serialize;
 use serde_json::Value;
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 use tauri::AppHandle;
 
@@ -19,9 +19,26 @@ pub const PISTON_MANIFEST: &str = "https://piston-meta.mojang.com/mc/game/versio
 /// (compared by exact value in launch.rs to reset state quietly).
 pub const INSTALL_CANCELLED: &str = "cancelled";
 static INSTALL_CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
-static INSTALL_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Reference-counted: whole-launch operations (launch_game) nest
+/// install_version inside them, and cancellation must stay armed
+/// through the loader stage that follows the version install.
+static INSTALL_ACTIVE: AtomicUsize = AtomicUsize::new(0);
 
-fn check_install_cancel() -> Result<(), String> {
+/// Begin a cancellable operation (outermost begin clears any stale
+/// cancel request from a previous operation).
+pub(crate) fn begin_cancellable_op() {
+    if INSTALL_ACTIVE.fetch_add(1, Ordering::SeqCst) == 0 {
+        INSTALL_CANCEL_REQUESTED.store(false, Ordering::SeqCst);
+    }
+}
+
+pub(crate) fn end_cancellable_op() {
+    let _ = INSTALL_ACTIVE.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
+        Some(v.saturating_sub(1))
+    });
+}
+
+pub(crate) fn check_install_cancel() -> Result<(), String> {
     if INSTALL_CANCEL_REQUESTED.load(Ordering::SeqCst) {
         Err(INSTALL_CANCELLED.to_string())
     } else {
@@ -31,7 +48,7 @@ fn check_install_cancel() -> Result<(), String> {
 
 /// Race a download against the cancel flag so cancelling interrupts
 /// even a single large in-flight file instead of waiting for it.
-async fn await_install_cancellable<F: Future>(fut: F) -> Result<F::Output, String> {
+pub(crate) async fn await_install_cancellable<F: Future>(fut: F) -> Result<F::Output, String> {
     tokio::select! {
         out = fut => Ok(out),
         _ = async {
@@ -52,7 +69,7 @@ async fn await_install_cancellable<F: Future>(fut: F) -> Result<F::Output, Strin
 /// client jar is re-verified by SHA-1 on the next attempt.
 #[tauri::command]
 pub fn cancel_install(app: AppHandle) -> bool {
-    if !INSTALL_ACTIVE.load(Ordering::SeqCst) {
+    if INSTALL_ACTIVE.load(Ordering::SeqCst) == 0 {
         return false;
     }
     INSTALL_CANCEL_REQUESTED.store(true, Ordering::SeqCst);
@@ -606,10 +623,9 @@ pub async fn install_version(
     app: AppHandle,
     version_id: String,
 ) -> Result<serde_json::Value, String> {
-    INSTALL_CANCEL_REQUESTED.store(false, Ordering::SeqCst);
-    INSTALL_ACTIVE.store(true, Ordering::SeqCst);
+    begin_cancellable_op();
     let result = install_version_inner(app.clone(), version_id).await;
-    INSTALL_ACTIVE.store(false, Ordering::SeqCst);
+    end_cancellable_op();
     match result {
         Ok(v) => Ok(v),
         Err(e) if e == INSTALL_CANCELLED => {
