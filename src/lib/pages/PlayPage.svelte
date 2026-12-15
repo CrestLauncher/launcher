@@ -11,7 +11,8 @@
     selectedVersion,
     selectedLoader,
     selectedAddon,
-    versionSummary,
+    profileSummary,
+    addonDisplay,
     launchState,
     consoleOpen,
     patchSettings,
@@ -497,12 +498,12 @@
 {/if}
 <section class="hero" class:picking={open} class:detail-open={open && view === "detail"} aria-label="Launch">
   <div class="launch" class:busy={launching || $launchState === "working"} id="launch" aria-label="Launch">
-    <button type="button" class="launch-go" id="launch-go" onclick={launch} title={$versionSummary}>
+    <button type="button" class="launch-go" id="launch-go" onclick={launch} title={$profileSummary}>
       <span class="launch-main">
         <strong>LAUNCH {$selectedVersion}</strong>
         <span>
           <Icon name="Play" />
-          <em style="font-style:normal" id="launch-status">{$launchState === "ready" ? $versionSummary : statusText}</em>
+          <em style="font-style:normal" id="launch-status">{$launchState === "ready" ? $profileSummary : $launchState === "working" ? `LAUNCHING ${($selectedLoader + " " + (addonDisplay($selectedAddon) ?? "")).trim().toUpperCase()}` : statusText}</em>
         </span>
       </span>
     </button>

@@ -89,8 +89,26 @@ export const selectedVersion = writable("1.21.5");
 export const selectedLoader = writable("Crest");
 export const selectedAddon = writable("fabric");
 
-// e.g. "Crest · 1.21.5", "Vanilla · 1.21.5"
-export const versionSummary = derived(
-  [selectedVersion, selectedLoader],
-  ([$v, $l]) => `${$l} · ${$v}`
+// Display name for a modloader addon id, or null for base/vanilla.
+export function addonDisplay(id) {
+  switch (id) {
+    case "fabric":
+      return "Fabric";
+    case "forge":
+      return "Forge";
+    case "neoforge":
+      return "NeoForge";
+    default:
+      return null;
+  }
+}
+
+// e.g. "Crest · Fabric", "Vanilla · NeoForge"; just "Crest"/"Vanilla"
+// when no modloader addon is selected (base/vanilla).
+export const profileSummary = derived(
+  [selectedLoader, selectedAddon],
+  ([$l, $a]) => {
+    const name = addonDisplay($a);
+    return name ? `${$l} · ${name}` : $l;
+  }
 );
