@@ -13,6 +13,9 @@ All notable changes to Crest Launcher are documented here.
 - Loader installation now streams progress output in the console
   and Cancel works during the Java/Fabric/Forge download stages
   (previously those stages were silent and uncancellable).
+- Launches now use the per-version instance as the game directory,
+  so installed mods, resource packs and shaders actually load
+  in-game (previously the game looked in the shared root folder).
 
 ## [1.0.0-alpha.9] - 2026-12-15
 
