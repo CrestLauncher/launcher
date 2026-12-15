@@ -2,6 +2,15 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.10] - 2026-12-15
+
+- Launcher version bumped to `1.0.0-alpha.10` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- The Mods page gained a Delete button for installed mods and a
+  loader choice when downloading (no more silently downloading
+  another loader's build); installed state now refreshes when the
+  window regains focus, and the pager moved to the bottom.
+
 ## [1.0.0-alpha.9] - 2026-12-15
 
 - Launcher version bumped to `1.0.0-alpha.9` (npm/Tauri/Rust/Arch
@@ -18,7 +27,6 @@ All notable changes to Crest Launcher are documented here.
   modloader (e.g. `Vanilla · NeoForge`, `LAUNCHING CREST FABRIC`);
   picker addon tiles gained text labels and the Mods page explains
   when a no-modloader profile blocks installs.
-
 ## [1.0.0-alpha.8] - 2026-12-14
 
 - Launcher version bumped to `1.0.0-alpha.8` (npm/Tauri/Rust/Arch
