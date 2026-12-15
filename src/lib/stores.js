@@ -89,29 +89,8 @@ export const selectedVersion = writable("1.21.5");
 export const selectedLoader = writable("Crest");
 export const selectedAddon = writable("fabric");
 
-// Human label for an addon (modloader) id; base/vanilla have none.
-export function addonLabel(id) {
-  switch (id) {
-    case "base":
-      return "Crest base · no modloader";
-    case "vanilla":
-      return "no modloader";
-    case "fabric":
-      return "Fabric";
-    case "forge":
-      return "Forge";
-    case "neoforge":
-      return "NeoForge";
-    default:
-      return id || "";
-  }
-}
-
-export const noModloader = derived(selectedAddon, ($a) => $a === "base" || $a === "vanilla");
-
-// e.g. "Crest · Fabric · 1.21.5", "Vanilla · no modloader · 1.21.5",
-// "Crest · Crest base · no modloader · 1.21.5"
+// e.g. "Crest · 1.21.5", "Vanilla · 1.21.5"
 export const versionSummary = derived(
-  [selectedVersion, selectedLoader, selectedAddon],
-  ([$v, $l, $a]) => `${$l} · ${addonLabel($a)} · ${$v}`
+  [selectedVersion, selectedLoader],
+  ([$v, $l]) => `${$l} · ${$v}`
 );

@@ -502,9 +502,8 @@
         <strong>LAUNCH {$selectedVersion}</strong>
         <span>
           <Icon name="Play" />
-          <em style="font-style:normal" id="launch-status">{$launchState === "working" ? "LAUNCHING..." : statusText}</em>
+          <em style="font-style:normal" id="launch-status">{$launchState === "ready" ? $versionSummary : statusText}</em>
         </span>
-        <span class="launch-profile">{$versionSummary}</span>
       </span>
     </button>
     <span class="launch-sep" aria-hidden="true"></span>
