@@ -3,7 +3,8 @@
   import Icon from "../components/Icon.svelte";
   import * as api from "../api.js";
   import { scrollbar } from "../scrollbar.js";
-  import { toast, selectedVersion } from "../stores.js";
+  import ModIssuesDialog from "../components/ModIssuesDialog.svelte";
+  import { toast, selectedVersion, selectedAddon } from "../stores.js";
 
   const SORTS = ["Relevance", "Downloads", "Follows", "Recently updated", "Newest"];
   const PTYPES = [
@@ -37,7 +38,9 @@
   let envSel = $state("Client");
   let closed = $state({}); // group id -> bool
 
-  async function load() {
+  let pageNum = $state(1);
+  async function load(forPage = 1) {
+    pageNum = forPage;
     loading = true;
     try {
       mods = await api.searchMods(q, {
@@ -49,6 +52,7 @@
         excludeCategories: projType === "mod" ? catsOff : [],
         environment: projType === "mod" ? envSel : null,
         sort,
+        offset: (forPage - 1) * viewCount,
         limit: viewCount,
       });
     } catch (e) {
@@ -166,6 +170,13 @@
   }
   const isInstalled = (m) =>
     installedIds.has(m.id) || sessionInstalled.has(`${projType}:${m.id}`);
+  // Vanilla/base selections have no modloader: installs are blocked
+  // (resource packs still work — vanilla supports those natively).
+  const vanillaOff = $derived(
+    ($selectedAddon === "vanilla" || $selectedAddon === "base") &&
+      projType !== "resourcepack",
+  );
+  let vanillaDialog = $state(false);
   $effect(() => {
     $selectedVersion;
     refreshInstalled();
@@ -178,6 +189,12 @@
       toast("Pick a version first (Play page).", "error");
       return;
     }
+    if (installing[m.id]) return;
+    if (vanillaOff) {
+      vanillaDialog = true;
+      return;
+    }
+    if (isInstalled(m)) return;
     installing[m.id] = true;
     installing = installing;
     try {
@@ -260,6 +277,16 @@
     </div>
   </div>
 
+  <div class="pager">
+    <button disabled={pageNum === 1 || loading} onclick={() => load(pageNum - 1)} aria-label="Previous page">
+      <Icon name="Previouspage" />
+    </button>
+    <span>Page {pageNum}</span>
+    <button disabled={loading || mods.length < viewCount} onclick={() => load(pageNum + 1)} aria-label="Next page">
+      <Icon name="Nextpage" />
+    </button>
+  </div>
+
   <div class="mods" class:loading={loading && mods.length} use:scrollbar>
     {#if loading && !mods.length}
       {#each [1, 2, 3, 4, 5] as n (n)}
@@ -300,15 +327,27 @@
             <span><Icon name="Heart" />{m.likes}</span>
           </div>
           <div><span><Icon name="Clock" />{m.updated}</span></div>
-          <button class="install" onclick={() => install(m)} disabled={installing[m.id] || isInstalled(m)} title={isInstalled(m) ? `Installed for ${$selectedVersion}` : `Install into ${$selectedVersion}`}>
-            <Icon name="Download" />
-            {installing[m.id] ? "Installing…" : isInstalled(m) ? "Installed" : "Install"}
-          </button>
+          <span class="tip-wrap">
+            <button class="install" class:off={vanillaOff} aria-disabled={vanillaOff || isInstalled(m)} onclick={() => install(m)} title={vanillaOff ? undefined : isInstalled(m) ? `Installed for ${$selectedVersion}` : `Install into ${$selectedVersion}`}>
+              <Icon name="Download" />
+              {installing[m.id] ? "Installing…" : isInstalled(m) ? "Installed" : "Install"}
+            </button>
+            {#if vanillaOff}<span class="tip" role="tooltip">Vanilla selected — choose a modloader (Fabric, Forge or NeoForge) to install</span>{/if}
+          </span>
         </div>
       </article>
     {/each}
   </div>
 </section>
+
+{#if vanillaDialog}
+  <ModIssuesDialog
+    title="Vanilla selected"
+    lines={["You're using a vanilla profile with no modloader, so mods can't be installed for this version. Pick Fabric, Forge or NeoForge (or a Crest/Fabric profile) in the Play page version picker, then install."]}
+    buttons={[{ label: "Got it", value: "cancel", primary: true }]}
+    onchoose={() => (vanillaDialog = false)}
+  />
+{/if}
 
 <aside class="side">
   <h2>Filters</h2>
@@ -480,6 +519,31 @@
   .mod .install :global(svg) { width: 15px; height: 15px; }
   .mod .install:not(:disabled):hover { filter: brightness(1.1); }
   .mod .install:disabled { background: #444; color: #999; cursor: default; }
+  .mod .install.off { background: #444; color: #999; cursor: not-allowed; }
+  .mod .install[aria-disabled="true"]:not(.off) { background: #444; color: #999; cursor: default; }
+  .tip-wrap { position: relative; display: inline-flex; margin-top: auto; }
+  .tip-wrap .install { margin-top: 0; }
+  .tip {
+    position: absolute; bottom: calc(100% + 9px); left: 50%; z-index: 40;
+    transform: translateX(-50%) translateY(3px);
+    background: #0a0a0a; border: 1px solid #2e2e2e; border-radius: 8px;
+    padding: 8px 11px; box-shadow: 0 12px 30px rgba(0, 0, 0, .55);
+    font: 500 12px/1.45 var(--font-ui); color: var(--text); white-space: nowrap;
+    opacity: 0; pointer-events: none; transition: opacity .15s ease, transform .15s ease;
+  }
+  .tip::after {
+    content: ""; position: absolute; left: 50%; top: 100%;
+    width: 8px; height: 8px; margin-left: -4px; margin-top: -5px;
+    background: #0a0a0a; border-right: 1px solid #2e2e2e; border-bottom: 1px solid #2e2e2e;
+    transform: rotate(45deg);
+  }
+  .tip-wrap:hover .tip, .tip-wrap:focus-within .tip { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .pager { align-self: center; display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--card); border-radius: var(--r-row); }
+  .pager span { font: 600 15px var(--font-ui); min-width: 62px; text-align: center; }
+  .pager button { width: 18px; height: 18px; color: #909090; display: grid; place-items: center; background: none; border: 0; cursor: pointer; }
+  .pager button:hover { color: var(--text); }
+  .pager button:disabled { color: var(--faint); cursor: default; }
+  .pager :global(svg) { width: 14px; height: 14px; }
 
   .side { grid-area: side; display: flex; flex-direction: column; min-height: 0; }
   .side > h2 {
