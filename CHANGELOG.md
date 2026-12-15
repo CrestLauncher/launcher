@@ -10,6 +10,9 @@ All notable changes to Crest Launcher are documented here.
   loader choice when downloading (no more silently downloading
   another loader's build); installed state now refreshes when the
   window regains focus, and the pager moved to the bottom.
+- Loader installation now streams progress output in the console
+  and Cancel works during the Java/Fabric/Forge download stages
+  (previously those stages were silent and uncancellable).
 
 ## [1.0.0-alpha.9] - 2026-12-15
 
