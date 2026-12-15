@@ -361,6 +361,23 @@ mod facet_tests {
     }
 
     #[test]
+    fn available_loaders_filters_by_game_version() {
+        let arr: Vec<serde_json::Value> = serde_json::from_str(
+            r#"[{"game_versions":["1.21.5"],"loaders":["NeoForge"]},{"game_versions":["1.20.1"],"loaders":["fabric"]},{"game_versions":["1.21.5"],"loaders":["neoforge","forge"]}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            available_loaders(&arr, Some("1.21.5")),
+            vec!["neoforge".to_string(), "forge".to_string()]
+        );
+        assert_eq!(available_loaders(&arr, Some("1.19.2")), Vec::<String>::new());
+        assert_eq!(
+            available_loaders(&arr, None),
+            vec!["neoforge".to_string(), "fabric".to_string(), "forge".to_string()]
+        );
+    }
+
+    #[test]
     fn parse_loaders_mod_only() {
         let v: serde_json::Value = serde_json::from_str(
             r#"[{"name":"fabric","supported_project_types":["mod","project"]},{"name":"canvas","supported_project_types":["shader","project"]},{"name":"NeoForge","supported_project_types":["mod"]}]"#,
@@ -1620,6 +1637,35 @@ async fn download_mod_file(
     Ok(safe)
 }
 
+/// Loader slugs (deduped, order-preserving) that have at least one
+/// version for the given game version (any version when None).
+fn available_loaders(arr: &[serde_json::Value], game_version: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in arr {
+        let for_game = match game_version {
+            None => true,
+            Some(gv) => v["game_versions"]
+                .as_array()
+                .map(|g| g.iter().any(|g| g.as_str() == Some(gv)))
+                .unwrap_or(false),
+        };
+        if !for_game {
+            continue;
+        }
+        if let Some(ls) = v["loaders"].as_array() {
+            for l in ls {
+                if let Some(s) = l.as_str() {
+                    let slug = facet_slug(s);
+                    if !slug.is_empty() && !out.contains(&slug) {
+                        out.push(slug);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Pick the best version of a project: compatible with the game
 /// version (when given), preferring a requested loader.
 async fn pick_project_version(
@@ -1639,24 +1685,38 @@ async fn pick_project_version(
                 .unwrap_or(false),
         }
     };
-    let pick = arr
-        .iter()
-        .find(|v| {
-            for_game(v)
-                && (wanted.is_empty()
-                    || v["loaders"]
-                        .as_array()
-                        .map(|ls| {
-                            ls.iter()
-                                .any(|l| l.as_str().is_some_and(|s| wanted.contains(&facet_slug(s))))
-                        })
-                        .unwrap_or(false))
-        })
-        .or_else(|| arr.iter().find(|v| for_game(v)))
-        .ok_or_else(|| match game_version {
+    let pick = arr.iter().find(|v| {
+        for_game(v)
+            && (wanted.is_empty()
+                || v["loaders"].as_array().map(|ls| {
+                    ls.iter()
+                        .any(|l| l.as_str().is_some_and(|s| wanted.contains(&facet_slug(s))))
+                }).unwrap_or(false))
+    });
+    let pick = match pick {
+        Some(p) => p,
+        // A loader was requested but has no build for this game
+        // version: fail loudly instead of silently installing a
+        // different loader's jar (the old fallback did exactly that).
+        None if !wanted.is_empty() => {
+            let avail = available_loaders(&arr, game_version);
+            return Err(match game_version {
+                Some(gv) if avail.is_empty() => {
+                    format!("No version of {project} for Minecraft {gv}")
+                }
+                Some(gv) => format!(
+                    "No {} version of {project} for Minecraft {gv} (available for: {})",
+                    wanted.join(", "),
+                    avail.join(", ")
+                ),
+                None => format!("No {} version of {project} found", wanted.join(", ")),
+            });
+        }
+        None => arr.iter().find(|v| for_game(v)).ok_or_else(|| match game_version {
             Some(gv) => format!("No version of {project} for Minecraft {gv}"),
             None => format!("No versions of {project} found"),
-        })?;
+        })?,
+    };
     parse_mod_version(pick).ok_or_else(|| format!("No downloadable file for {project}"))
 }
 
@@ -2508,6 +2568,8 @@ pub async fn install_modpack(
 /// Remove a mod jar from a version's mods dir.
 #[tauri::command]
 pub async fn uninstall_mod(app: AppHandle, version: String, file: String) -> Result<bool, String> {
+    // Basename + .jar only: never let a file argument escape mods/.
+    let file = safe_file_name(&file)?;
     let p = paths::mods_dir(&app, &version).join(&file);
     if p.exists() {
         tokio::fs::remove_file(p).await.map_err(|e| e.to_string())?;

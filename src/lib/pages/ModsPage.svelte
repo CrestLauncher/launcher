@@ -4,7 +4,7 @@
   import * as api from "../api.js";
   import { scrollbar } from "../scrollbar.js";
   import ModIssuesDialog from "../components/ModIssuesDialog.svelte";
-  import { toast, selectedVersion, selectedLoader, selectedAddon } from "../stores.js";
+  import { toast, selectedVersion, selectedLoader, selectedAddon, addonDisplay } from "../stores.js";
 
   const SORTS = ["Relevance", "Downloads", "Follows", "Recently updated", "Newest"];
   const PTYPES = [
@@ -21,6 +21,7 @@
   let sort = $state("Relevance");
   let viewCount = $state(20);
   let mods = $state([]);
+  let modsEl = $state(null); // scrollable results list (pager scrolls it to top)
   let loading = $state(false);
 
   // Dropdown menus (styled like the server.html mode menu).
@@ -57,6 +58,7 @@
   let pageNum = $state(1);
   async function load(forPage = 1) {
     pageNum = forPage;
+    if (modsEl) modsEl.scrollTop = 0;
     loading = true;
     try {
       mods = await api.searchMods(q, {
@@ -142,8 +144,17 @@
     // Close dropdowns on outside click.
     const off1 = () => { sortMenu = false; viewMenu = false; };
     window.addEventListener("click", off1);
+    // Re-scan installed mods when the window regains focus or becomes
+    // visible again (throttled): catches jars deleted/added manually
+    // in the file explorer while staying on this page.
+    const onFocus = () => refreshInstalled(false);
+    const onVis = () => { if (!document.hidden) refreshInstalled(false); };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVis);
     return () => {
       window.removeEventListener("click", off1);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVis);
     };
   });
 
@@ -214,17 +225,39 @@
   // Mods already installed in the selected version (backend
   // identifies jars by SHA-1): their cards show "Installed".
   let installedIds = $state(new Set());
+  let installedFiles = $state({}); // projectId -> [jar filenames on disk]
   let sessionInstalled = $state(new Set()); // type:id installed this session
-  async function refreshInstalled() {
+  let lastInstalledRefresh = 0;
+  async function refreshInstalled(force = true) {
+    const now = Date.now();
+    if (!force && now - lastInstalledRefresh < 3000) return;
+    lastInstalledRefresh = now;
     if (!$selectedVersion) {
       installedIds = new Set();
+      installedFiles = {};
       return;
     }
     try {
       const list = await api.listInstalledMods($selectedVersion);
       installedIds = new Set(list.filter((m) => m.projectId).map((m) => m.projectId));
+      const byId = {};
+      for (const m of list) {
+        if (m.projectId) (byId[m.projectId] ??= []).push(m.file);
+      }
+      installedFiles = byId;
+      // Prune session-installed entries the backend no longer sees
+      // (e.g. the jar was deleted in the file explorer). Keep them
+      // only when identification found nothing despite jars existing
+      // (Modrinth unreachable), to avoid false "not installed".
+      const unverifiable = installedIds.size === 0 && list.length > 0;
+      if (!unverifiable) {
+        sessionInstalled = new Set(
+          [...sessionInstalled].filter((k) => installedIds.has(k.split(":").slice(1).join(":"))),
+        );
+      }
     } catch {
       installedIds = new Set();
+      installedFiles = {};
     }
   }
   const isInstalled = (m) =>
@@ -238,6 +271,14 @@
       projType !== "datapack",
   );
   let vanillaDialog = $state(false);
+  // The modloader of the selected profile (null = no modloader).
+  const profileLoader = $derived(
+    ["fabric", "forge", "neoforge"].includes($selectedAddon) ? $selectedAddon : null,
+  );
+  const loaderLabel = (l) =>
+    l === "neoforge" ? "NeoForge" : l.charAt(0).toUpperCase() + l.slice(1);
+  let loaderPick = $state(null); // {mod, options} awaiting a loader choice
+  let deletePick = $state(null); // mod awaiting delete confirmation
   $effect(() => {
     $selectedVersion;
     refreshInstalled();
@@ -256,6 +297,30 @@
       return;
     }
     if (isInstalled(m)) return;
+    if (projType === "mod") {
+      // Let the user choose the loader build instead of silently
+      // downloading whatever loader the mod prefers: ask whenever
+      // there is a real choice, or the only build is not for the
+      // selected profile's loader.
+      const opts = [...new Set((m.loaders || []).map((l) => String(l).toLowerCase()))].filter(Boolean);
+      const ordered =
+        profileLoader && opts.includes(profileLoader)
+          ? [profileLoader, ...opts.filter((l) => l !== profileLoader)]
+          : opts;
+      const needsPick =
+        ordered.length > 1 ||
+        (profileLoader && ordered.length === 1 && ordered[0] !== profileLoader);
+      if (needsPick && ordered.length) {
+        loaderPick = { mod: m, options: ordered };
+        return;
+      }
+      await doInstall(m, profileLoader ? [profileLoader] : ordered);
+      return;
+    }
+    await doInstall(m, []);
+  }
+
+  async function doInstall(m, wanted) {
     installing[m.id] = true;
     installing = installing;
     try {
@@ -287,9 +352,10 @@
           "ok",
         );
       } else {
-        // Prefer a build for the loader(s) selected in the filters;
-        // otherwise any loader this mod ships for the selected version.
-        const res = await api.installMod(m.slug, $selectedVersion, loadersOn.length ? loadersOn : m.loaders);
+        // The chosen/profile loader build only — the backend refuses
+        // (listing the loaders that do have a build) rather than
+        // silently installing another loader's jar.
+        const res = await api.installMod(m.slug, $selectedVersion, wanted);
         if (res?.unmet?.length) {
           toast(
             `Installed ${m.name}, but could not install: ${res.unmet.join(", ")}`,
@@ -307,6 +373,22 @@
     } finally {
       installing[m.id] = false;
       installing = installing;
+    }
+  }
+
+  // Delete an installed mod's jar(s) from the selected version.
+  async function doDelete(m) {
+    const files = installedFiles[m.id] || [];
+    if (!files.length || !$selectedVersion) return;
+    try {
+      for (const f of files) await api.uninstallMod($selectedVersion, f);
+      sessionInstalled = new Set(
+        [...sessionInstalled].filter((x) => x !== `${projType}:${m.id}`),
+      );
+      toast(`Deleted ${m.name} (${files.join(", ")})`, "ok");
+      await refreshInstalled();
+    } catch (e) {
+      toast(e?.message || String(e), "error");
     }
   }
 </script>
@@ -356,17 +438,7 @@
     </div>
   {/if}
 
-  <div class="pager">
-    <button disabled={pageNum === 1 || loading} onclick={() => load(pageNum - 1)} aria-label="Previous page">
-      <Icon name="Previouspage" />
-    </button>
-    <span>Page {pageNum}</span>
-    <button disabled={loading || mods.length < viewCount} onclick={() => load(pageNum + 1)} aria-label="Next page">
-      <Icon name="Nextpage" />
-    </button>
-  </div>
-
-  <div class="mods" class:loading={loading && mods.length} use:scrollbar>
+  <div class="mods" bind:this={modsEl} class:loading={loading && mods.length} use:scrollbar>
     {#if loading && !mods.length}
       {#each [1, 2, 3, 4, 5] as n (n)}
         <div class="sk mod-skeleton" aria-hidden="true">
@@ -407,15 +479,31 @@
           </div>
           <div><span><Icon name="Clock" />{m.updated}</span></div>
           <span class="tip-wrap">
-            <button class="install" class:off={vanillaOff} aria-disabled={vanillaOff || isInstalled(m)} onclick={() => install(m)} title={vanillaOff ? undefined : isInstalled(m) ? `Installed for ${$selectedVersion}` : `Install into ${$selectedVersion}`}>
-              <Icon name="Download" />
-              {installing[m.id] ? "Installing…" : isInstalled(m) ? "Installed" : "Install"}
-            </button>
-            {#if vanillaOff}<span class="tip" role="tooltip">Vanilla selected — choose a modloader (Fabric, Forge or NeoForge) to install</span>{/if}
+            {#if installedFiles[m.id]?.length}
+              <button class="install delete" onclick={() => (deletePick = m)} title={`Installed for ${$selectedVersion}: ${installedFiles[m.id].join(", ")} — click to delete`}>
+                Delete
+              </button>
+            {:else}
+              <button class="install" class:off={vanillaOff} aria-disabled={vanillaOff || isInstalled(m)} onclick={() => install(m)} title={vanillaOff ? undefined : isInstalled(m) ? `Installed for ${$selectedVersion}` : `Install into ${$selectedVersion}`}>
+                <Icon name="Download" />
+                {installing[m.id] ? "Installing…" : isInstalled(m) ? "Installed" : "Install"}
+              </button>
+              {#if vanillaOff}<span class="tip" role="tooltip">Vanilla selected — choose a modloader (Fabric, Forge or NeoForge) to install</span>{/if}
+            {/if}
           </span>
         </div>
       </article>
     {/each}
+  </div>
+
+  <div class="pager">
+    <button disabled={pageNum === 1 || loading} onclick={() => load(pageNum - 1)} aria-label="Previous page">
+      <Icon name="Previouspage" />
+    </button>
+    <span>Page {pageNum}</span>
+    <button disabled={loading || mods.length < viewCount} onclick={() => load(pageNum + 1)} aria-label="Next page">
+      <Icon name="Nextpage" />
+    </button>
   </div>
 </section>
 
@@ -425,6 +513,38 @@
     lines={["You're using a vanilla profile with no modloader, so mods can't be installed for this version. Pick Fabric, Forge or NeoForge (or a Crest/Fabric profile) in the Play page version picker, then install."]}
     buttons={[{ label: "Got it", value: "cancel", primary: true }]}
     onchoose={() => (vanillaDialog = false)}
+  />
+{/if}
+
+{#if loaderPick}
+  <ModIssuesDialog
+    title="Choose loader"
+    lines={[`Which build of ${loaderPick.mod.name} should be downloaded for Minecraft ${$selectedVersion}? Your selected profile uses ${profileLoader ? addonDisplay(profileLoader) : "no modloader"} — mods are shared per game version, so pick the loader you launch with.`]}
+    buttons={[
+      ...loaderPick.options.map((l) => ({ label: loaderLabel(l), value: l, primary: l === profileLoader })),
+      { label: "Cancel", value: "cancel" },
+    ]}
+    onchoose={(v) => {
+      const p = loaderPick;
+      loaderPick = null;
+      if (p && v && v !== "cancel") doInstall(p.mod, [v]);
+    }}
+  />
+{/if}
+
+{#if deletePick}
+  <ModIssuesDialog
+    title="Delete mod?"
+    lines={[`Delete ${deletePick.name} from Minecraft ${$selectedVersion}? This removes ${(installedFiles[deletePick.id] || []).join(", ")}.`]}
+    buttons={[
+      { label: "Cancel", value: "cancel", primary: true },
+      { label: "Delete", value: "delete" },
+    ]}
+    onchoose={(v) => {
+      const p = deletePick;
+      deletePick = null;
+      if (p && v === "delete") doDelete(p);
+    }}
   />
 {/if}
 
@@ -603,6 +723,8 @@
   .mod .install:not(:disabled):hover { filter: brightness(1.1); }
   .mod .install:disabled { background: #444; color: #999; cursor: default; }
   .mod .install.off { background: #444; color: #999; cursor: not-allowed; }
+  .mod .install.delete { background: #8c2b23; color: #fff; }
+  .mod .install.delete:hover { filter: brightness(1.15); }
   .mod .install[aria-disabled="true"]:not(.off) { background: #444; color: #999; cursor: default; }
   .tip-wrap { position: relative; display: inline-flex; margin-top: auto; }
   .tip-wrap .install { margin-top: 0; }
