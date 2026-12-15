@@ -116,6 +116,12 @@
       ta.remove();
     }
     toast(`Copied IP: ${r.address}`, "ok");
+    // Record as recently played so it shows in the Play page
+    // recents panel (backend dedupes by address, newest first).
+    try {
+      await api.addRecentServer(nameOf(r), r.address, r.players || "", (r.tags || []).join(", "));
+      recent.set(await api.recentServers());
+    } catch {}
   }
 
   // Server icon: SLP favicon first, listing-site logo as fallback.

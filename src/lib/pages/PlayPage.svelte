@@ -394,6 +394,26 @@
     }
   }
 
+  // Recent server click: copy its IP and bump it to the front of
+  // the recents list (it is the most recently played one now).
+  async function copyRecent(s) {
+    try {
+      await navigator.clipboard.writeText(s.address);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = s.address;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch {}
+      ta.remove();
+    }
+    toast(`Copied IP: ${s.address}`, "ok");
+    try {
+      await api.addRecentServer(s.name, s.address, s.players || "", s.tags || "");
+      recent.set(await api.recentServers());
+    } catch {}
+  }
+
   // Cancel an in-progress instance download (backend flag; the
   // install loop aborts and launch state resets to ready).
   let cancelling = $state(false);
@@ -782,7 +802,7 @@ aria-expanded={menu}
     <div class="panel" use:scrollbar>
       <div class="servers">
         {#each $recent as s (s.address)}
-          <button class="server">
+          <button class="server" onclick={() => copyRecent(s)} title={s.address}>
             <span class="icon"><Icon name="Image" /></span>
             <span class="info">
               <span class="name">{s.name}</span>
