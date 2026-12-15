@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Bump Crest Launcher version strings across the repo.
+
+Usage:
+  python bump-version OLD NEW [--dry-run] [--changelog]
+  python bump-version NEW            # OLD inferred from package.json
+  ./bump-version v1.0.0-alpha.9 v1.0.0
+
+Versions may be given with or without a leading "v". Examples:
+  python bump-version v1.0.0-alpha.8 v1.0.0-alpha.9
+  python bump-version v1.0.0-alpha.9 v1.0.0
+
+Updates: package.json, package-lock.json, src-tauri/Cargo.toml,
+src-tauri/Cargo.lock, src-tauri/tauri.conf.json,
+packaging/arch/PKGBUILD (pkgver, with '-'->'_' plus pkgrel reset to 1),
+the Settings footer label, and the NSIS comment in build.yml.
+All replacements are computed and validated before anything is
+written; if package.json is not at OLD the script aborts untouched.
+
+--changelog additionally inserts a stub "## [NEW] - <date>" section
+at the top of CHANGELOG.md for you to fill in.
+"""
+
+import argparse
+import json
+import re
+import sys
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+SEMVER = re.compile(
+    r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?(?:\+[0-9A-Za-z][0-9A-Za-z.-]*)?$"
+)
+JSON_FILES = {"package.json", "package-lock.json", "src-tauri/tauri.conf.json"}
+
+
+def norm(v: str) -> str:
+    return v[1:] if v.startswith("v") else v
+
+
+def underscore(v: str) -> str:
+    return v.replace("-", "_").replace("+", "_")
+
+
+def fail(msg: str) -> None:
+    print(f"error: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def read_text(path: Path) -> str:
+    return path.read_bytes().decode("utf-8")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("versions", nargs="+", metavar="VERSION",
+                    help="OLD NEW, or just NEW (OLD taken from package.json)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="show what would change, write nothing")
+    ap.add_argument("--changelog", action="store_true",
+                    help="insert a stub section for NEW at the top of CHANGELOG.md")
+    args = ap.parse_args()
+
+    if len(args.versions) == 1:
+        new = norm(args.versions[0])
+        pkg = ROOT / "package.json"
+        if not pkg.exists():
+            fail(f"{pkg} not found (run from the repo containing package.json)")
+        try:
+            old = norm(json.loads(read_text(pkg))["version"])
+        except Exception as e:
+            fail(f"cannot read current version from package.json: {e}")
+    elif len(args.versions) == 2:
+        old, new = norm(args.versions[0]), norm(args.versions[1])
+    else:
+        ap.error("expected one (NEW) or two (OLD NEW) version arguments")
+
+    for v in (old, new):
+        if not SEMVER.match(v):
+            fail(f"invalid version {v!r} (expected e.g. 1.0.0-alpha.9 or v1.0.0)")
+    if old == new:
+        fail(f"OLD and NEW are the same ({old}); nothing to do")
+
+    pkg = ROOT / "package.json"
+    if not pkg.exists():
+        fail(f"{pkg} not found (run from the repo containing package.json)")
+    current = norm(json.loads(read_text(pkg))["version"])
+    if current != old:
+        fail(f"package.json is at {current}, not {old}; aborting without changes "
+             f"(pass the current version as OLD, or use the single-argument form)")
+
+    # (path, [(search, replace, max_replacements)], required)
+    specs = [
+        ("package.json",
+         [(f'"version": "{old}"', f'"version": "{new}"', 0)], True),
+        ("package-lock.json",
+         [(f'"version": "{old}"', f'"version": "{new}"', 0)], True),
+        ("src-tauri/tauri.conf.json",
+         [(f'"version": "{old}"', f'"version": "{new}"', 0)], True),
+        ("src-tauri/Cargo.toml",
+         [(f'version = "{old}"', f'version = "{new}"', 1)], True),
+        ("src-tauri/Cargo.lock",
+         [(f'name = "crest-launcher"\nversion = "{old}"',
+           f'name = "crest-launcher"\nversion = "{new}"', 1)], True),
+        ("src/lib/components/SettingsModal.svelte",
+         [(f">v{old}<", f">v{new}<", 0)], False),
+        (".github/workflows/build.yml",
+         [(f"({old}) ship the NSIS", f"({new}) ship the NSIS", 0)], False),
+    ]
+
+    planned = {}  # rel -> new text
+    report = []   # (rel, replacement count)
+    for rel, replacements, required in specs:
+        path = ROOT / rel
+        if not path.exists():
+            if required:
+                fail(f"required file missing: {rel} (no changes written)")
+            print(f"warning: {rel} not found, skipped")
+            continue
+        text = read_text(path)
+        total = 0
+        for search, repl, maxrep in replacements:
+            n = text.count(search)
+            if n:
+                take = n if maxrep == 0 else min(n, maxrep)
+                text = text.replace(search, repl, take)
+                total += take
+        if total == 0:
+            if required:
+                fail(f"{rel} does not contain version {old} (no changes written)")
+            print(f"warning: {rel} has no {old} to bump, skipped")
+            continue
+        planned[rel] = text
+        report.append((rel, total))
+
+    # PKGBUILD: pkgver uses underscores; reset pkgrel to 1 on a bump.
+    rel = "packaging/arch/PKGBUILD"
+    path = ROOT / rel
+    if path.exists():
+        text = read_text(path)
+        search, repl = f"pkgver={underscore(old)}", f"pkgver={underscore(new)}"
+        if search not in text:
+            fail(f"{rel} does not contain {search} (no changes written)")
+        text = text.replace(search, repl, 1)
+        text, n = re.subn(r"^pkgrel=\d+$", "pkgrel=1", text, count=1, flags=re.M)
+        planned[rel] = text
+        report.append((rel, 1 + n))
+    else:
+        fail(f"required file missing: {rel} (no changes written)")
+
+    if args.changelog:
+        rel = "CHANGELOG.md"
+        path = ROOT / rel
+        if not path.exists():
+            fail(f"{rel} not found for --changelog (no changes written)")
+        text = read_text(path)
+        if f"## [{new}]" in text:
+            fail(f"{rel} already has a [{new}] section (no changes written)")
+        stub = (
+            f"## [{new}] - {date.today().isoformat()}\n\n"
+            f"- Launcher version bumped to `{new}` (npm/Tauri/Rust/Arch\n"
+            f"  metadata and the Settings footer label).\n"
+            f"- TODO: release notes\n\n"
+        )
+        m = re.search(r"(?m)^## \[", text)
+        if not m:
+            fail(f"{rel} has no existing '## [' section to insert before (no changes written)")
+        planned[rel] = text[:m.start()] + stub + text[m.start():]
+        report.append((rel, 1))
+
+    for rel, text in planned.items():
+        if rel in JSON_FILES:
+            try:
+                json.loads(text)
+            except Exception as e:
+                fail(f"{rel} would become invalid JSON ({e}); aborting without changes")
+
+    verb = "would update" if args.dry_run else "updating"
+    print(f"{old} -> {new} ({'dry run: ' if args.dry_run else ''}{verb}):")
+    for rel, n in report:
+        print(f"  {rel}: {n} replacement{'s' if n != 1 else ''}")
+    if args.dry_run:
+        print("dry run: nothing written")
+        return
+    for rel, text in planned.items():
+        (ROOT / rel).write_bytes(text.encode("utf-8"))
+    print("done. Next: fill in CHANGELOG notes (or re-run with --changelog), "
+          "commit, then tag v" + new + ".")
+
+
+if __name__ == "__main__":
+    main()
