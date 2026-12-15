@@ -42,6 +42,10 @@ fn tag_label(slug: &str) -> String {
     match slug {
         "neoforge" => return "NeoForge".into(),
         "bta-babric" => return "BTA Babric".into(),
+        // Resolution slugs keep their suffixes verbatim ("8x-", "512x+"):
+        // splitting on '-' would turn "8x-" into "8x " (trailing space).
+        "8x-" => return "8x-".into(),
+        "512x+" => return "512x+".into(),
         _ => {}
     }
     slug.split('-')
@@ -253,6 +257,9 @@ mod facet_tests {
         assert_eq!(tag_label("game-mechanics"), "Game Mechanics");
         assert_eq!(tag_label("neoforge"), "NeoForge");
         assert_eq!(tag_label("adventure"), "Adventure");
+        assert_eq!(tag_label("8x-"), "8x-");
+        assert_eq!(tag_label("512x+"), "512x+");
+        assert_eq!(tag_label("16x"), "16x");
     }
 
     #[test]
@@ -790,18 +797,28 @@ pub async fn get_facets(app: AppHandle) -> Result<serde_json::Value, String> {
     // tagGroups is the primary shape; the flat legacy fields stay
     // for older frontends (resourcePackCategories/shaderCategories
     // now mean the true "categories" header, not "features").
-    let (tag_groups, loaders_by_type) = match &cat_r {
-        Ok(v) => (
-            build_tag_groups(v, &categories),
-            match &ld_r {
-                Ok(lv) => build_loaders_by_type(lv, &loaders),
-                Err(_) => serde_json::json!({ "mod": loaders.clone() }),
-            },
-        ),
-        Err(_) => (
-            serde_json::json!({}),
-            serde_json::json!({ "mod": loaders.clone() }),
-        ),
+    // Build tagGroups and loadersByType independently: a failure of
+    // one Modrinth endpoint must not discard the other's results.
+    let tag_groups = match &cat_r {
+        Ok(v) => build_tag_groups(v, &categories),
+        // Still emit mod/datapack groups from the fallback categories
+        // (already resolved above) instead of an empty object.
+        Err(_) => build_tag_groups(&serde_json::json!([]), &categories),
+    };
+    let loaders_by_type = match &ld_r {
+        Ok(lv) => build_loaders_by_type(lv, &loaders),
+        Err(_) => {
+            let datapack_fallback: Vec<serde_json::Value> = loaders
+                .iter()
+                .filter(|o| o["value"].as_str() != Some("datapack"))
+                .cloned()
+                .collect();
+            serde_json::json!({
+                "mod": loaders.clone(),
+                "modpack": loaders.clone(),
+                "datapack": datapack_fallback,
+            })
+        }
     };
     let (modpack_categories, resourcepack_categories, shader_categories, resourcepack_features, resourcepack_resolutions, shader_features, shader_performance) = match &cat_r {
         Ok(v) => (
@@ -1566,12 +1583,20 @@ fn safe_download_name(name: &str) -> Result<String, String> {
     Ok(base.to_string())
 }
 
+/// Extensions are validated per destination kind: mods must stay
+/// .jar (the installed-mod scanner only tracks jars in mods/), while
+/// pack files (resourcepacks/shaderpacks/datapacks) may be .zip.
 async fn download_file_to(
     app: &AppHandle,
     dir: &std::path::Path,
     info: &ModVersionInfo,
+    allow_zip: bool,
 ) -> Result<String, String> {
-    let safe = safe_download_name(&info.file_name)?;
+    let safe = if allow_zip {
+        safe_download_name(&info.file_name)?
+    } else {
+        safe_file_name(&info.file_name)?
+    };
     tokio::fs::create_dir_all(dir)
         .await
         .map_err(|e| e.to_string())?;
@@ -1586,7 +1611,7 @@ async fn download_mod_file(
     game_version: &str,
     info: &ModVersionInfo,
 ) -> Result<String, String> {
-    let safe = download_file_to(app, &paths::mods_dir(app, game_version), info).await?;
+    let safe = download_file_to(app, &paths::mods_dir(app, game_version), info, false).await?;
     events::log(
         app,
         ConsoleLineKind::Ok,
@@ -2223,7 +2248,7 @@ pub async fn install_project_file(
     }
     let info = pick_project_version(&project, Some(&version), &[]).await?;
     let dir = paths::instance_dir(&app, &version).join(&dest_subdir);
-    let file = download_file_to(&app, &dir, &info).await?;
+    let file = download_file_to(&app, &dir, &info, true).await?;
     events::log(
         &app,
         ConsoleLineKind::Ok,

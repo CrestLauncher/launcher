@@ -4,7 +4,7 @@
   import * as api from "../api.js";
   import { scrollbar } from "../scrollbar.js";
   import ModIssuesDialog from "../components/ModIssuesDialog.svelte";
-  import { toast, selectedVersion, selectedAddon } from "../stores.js";
+  import { toast, selectedVersion, selectedLoader, selectedAddon } from "../stores.js";
 
   const SORTS = ["Relevance", "Downloads", "Follows", "Recently updated", "Newest"];
   const PTYPES = [
@@ -348,6 +348,14 @@
     </div>
   </div>
 
+  {#if vanillaOff}
+    <div class="vanilla-hint" role="status">
+      <strong>No modloader selected.</strong>
+      You're using the {$selectedLoader} profile ({$selectedAddon === "base" ? "Crest base" : "Vanilla"}), so mods, modpacks and shaders
+      can't be installed. Pick Fabric, Forge or NeoForge in the Play page version picker — resource packs and datapacks still work.
+    </div>
+  {/if}
+
   <div class="pager">
     <button disabled={pageNum === 1 || loading} onclick={() => load(pageNum - 1)} aria-label="Previous page">
       <Icon name="Previouspage" />
@@ -613,6 +621,12 @@
     transform: rotate(45deg);
   }
   .tip-wrap:hover .tip, .tip-wrap:focus-within .tip { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .vanilla-hint {
+    background: var(--card); border: 1px solid #2e2e2e; border-left: 3px solid var(--accent);
+    border-radius: var(--r-row); padding: 10px 14px;
+    font: 500 13px/1.5 var(--font-ui); color: var(--text-soft);
+  }
+  .vanilla-hint strong { color: var(--text); }
   .pager { align-self: center; display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--card); border-radius: var(--r-row); }
   .pager span { font: 600 15px var(--font-ui); min-width: 62px; text-align: center; }
   .pager button { width: 18px; height: 18px; color: #909090; display: grid; place-items: center; background: none; border: 0; cursor: pointer; }
