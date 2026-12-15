@@ -15,10 +15,10 @@ pub const MODRINTH: &str = "https://api.modrinth.com/v2";
 /// GET /tag/loader, filtered to loaders supporting mods). Used to split
 /// result categories into display tags vs. loaders.
 const LOADER_SLUGS: &[&str] = &[
-    "babric", "bta-babric", "bukkit", "bungeecord", "datapack", "fabric", "folia", "forge",
-    "geyser", "java-agent", "legacy-fabric", "liteloader", "modloader", "neoforge",
-    "nilloader", "ornithe", "paper", "purpur", "quilt", "rift", "spigot", "sponge",
-    "velocity", "waterfall",
+    "babric", "bta-babric", "bukkit", "bungeecord", "canvas", "datapack", "fabric", "folia",
+    "forge", "geyser", "iris", "java-agent", "legacy-fabric", "liteloader", "minecraft",
+    "modloader", "neoforge", "nilloader", "optifine", "ornithe", "paper", "purpur", "quilt",
+    "rift", "spigot", "sponge", "vanilla", "velocity", "waterfall",
 ];
 
 /// Mod category slugs (GET /tag/category, project_type=mod,
@@ -138,16 +138,17 @@ fn parse_categories(v: &serde_json::Value) -> Vec<serde_json::Value> {
     parse_categories_for(v, "mod", "categories")
 }
 
-/// Parse GET /tag/loader → loaders supporting mods, as {value,label}.
-fn parse_loaders(v: &serde_json::Value) -> Vec<serde_json::Value> {
+/// Parse GET /tag/loader → loaders supporting one project type
+/// (mod/modpack/resourcepack/shader/datapack), as {value,label}.
+fn parse_loaders_for(v: &serde_json::Value, project_type: &str) -> Vec<serde_json::Value> {
     let mut out: Vec<serde_json::Value> = Vec::new();
     if let Some(arr) = v.as_array() {
         for l in arr {
-            let supports_mod = l["supported_project_types"]
+            let supports = l["supported_project_types"]
                 .as_array()
-                .map(|a| a.iter().any(|t| t.as_str() == Some("mod")))
+                .map(|a| a.iter().any(|t| t.as_str() == Some(project_type)))
                 .unwrap_or(false);
-            if supports_mod {
+            if supports {
                 if let Some(name) = l["name"].as_str() {
                     let slug = facet_slug(name);
                     if !slug.is_empty()
@@ -160,6 +161,86 @@ fn parse_loaders(v: &serde_json::Value) -> Vec<serde_json::Value> {
         }
     }
     out
+}
+
+/// Mod loaders (the original parse_loaders behavior).
+fn parse_loaders(v: &serde_json::Value) -> Vec<serde_json::Value> {
+    parse_loaders_for(v, "mod")
+}
+
+/// Display label for a /tag/category header group.
+fn facet_group_label(header: &str) -> String {
+    match header {
+        "categories" => "Categories".into(),
+        "features" => "Features".into(),
+        "resolutions" => "Resolutions".into(),
+        "performance impact" => "Performance Impact".into(),
+        other => tag_label(other),
+    }
+}
+
+/// One sidebar tag group {id,label,options} for a project type/header.
+fn tag_group(v: &serde_json::Value, project_type: &str, header: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": if header == "performance impact" { "performance" } else { header },
+        "label": facet_group_label(header),
+        "options": parse_categories_for(v, project_type, header),
+    })
+}
+
+/// Per-type tag groups over the same /tag/category response:
+/// mod/modpack/datapack have just Categories (datapacks reuse the mod
+/// vocabulary in Modrinth's search index — there are no datapack tags),
+/// resource packs add Features + Resolutions, shaders add Features +
+/// Performance Impact. Groups with no options are dropped.
+fn build_tag_groups(v: &serde_json::Value, mod_categories: &[serde_json::Value]) -> serde_json::Value {
+    let cat_group = |options: Vec<serde_json::Value>| {
+        serde_json::json!({
+            "id": "categories",
+            "label": "Categories",
+            "options": options,
+        })
+    };
+    let keep = |groups: Vec<serde_json::Value>| -> Vec<serde_json::Value> {
+        groups
+            .into_iter()
+            .filter(|g| g["options"].as_array().map(|a| !a.is_empty()).unwrap_or(false))
+            .collect()
+    };
+    serde_json::json!({
+        "mod": keep(vec![cat_group(mod_categories.to_vec())]),
+        "modpack": keep(vec![tag_group(v, "modpack", "categories")]),
+        "resourcepack": keep(vec![
+            tag_group(v, "resourcepack", "categories"),
+            tag_group(v, "resourcepack", "features"),
+            tag_group(v, "resourcepack", "resolutions"),
+        ]),
+        "shader": keep(vec![
+            tag_group(v, "shader", "categories"),
+            tag_group(v, "shader", "features"),
+            tag_group(v, "shader", "performance impact"),
+        ]),
+        "datapack": keep(vec![cat_group(mod_categories.to_vec())]),
+    })
+}
+
+/// Loader options per project type. Datapacks reuse the mod loader
+/// list (minus the catch-all "datapack" loader, which matches every
+/// datapack): Modrinth's search index carries version loaders such
+/// as fabric/forge/paper in datapack hits' categories.
+fn build_loaders_by_type(v: &serde_json::Value, mod_loaders: &[serde_json::Value]) -> serde_json::Value {
+    let datapack_loaders: Vec<serde_json::Value> = mod_loaders
+        .iter()
+        .filter(|o| o["value"].as_str() != Some("datapack"))
+        .cloned()
+        .collect();
+    serde_json::json!({
+        "mod": mod_loaders,
+        "modpack": parse_loaders_for(v, "modpack"),
+        "resourcepack": parse_loaders_for(v, "resourcepack"),
+        "shader": parse_loaders_for(v, "shader"),
+        "datapack": datapack_loaders,
+    })
 }
 
 #[cfg(test)]
@@ -225,6 +306,51 @@ mod facet_tests {
         let sh = parse_categories_for(&v, "shader", "features");
         assert_eq!(sh.len(), 1);
         assert_eq!(sh[0]["value"], "magic");
+    }
+
+    #[test]
+    fn build_tag_groups_per_type() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"[{"name":"realistic","project_type":"resourcepack","header":"categories"},{"name":"audio","project_type":"resourcepack","header":"features"},{"name":"512x+","project_type":"resourcepack","header":"resolutions"},{"name":"potato","project_type":"shader","header":"performance impact"},{"name":"shadows","project_type":"shader","header":"features"},{"name":"adventure","project_type":"modpack","header":"categories"}]"#,
+        )
+        .unwrap();
+        let mod_cats = vec![tag_option("worldgen")];
+        let groups = build_tag_groups(&v, &mod_cats);
+        let rp = groups["resourcepack"].as_array().unwrap();
+        assert_eq!(rp.len(), 3);
+        assert_eq!(rp[0]["label"], "Categories");
+        assert_eq!(rp[1]["label"], "Features");
+        assert_eq!(rp[2]["label"], "Resolutions");
+        assert_eq!(rp[2]["options"][0]["value"], "512x+");
+        let sh = groups["shader"].as_array().unwrap();
+        assert_eq!(sh.len(), 2);
+        assert_eq!(sh[1]["id"], "performance");
+        assert_eq!(sh[1]["label"], "Performance Impact");
+        assert_eq!(sh[1]["options"][0]["value"], "potato");
+        // Datapacks reuse the mod category vocabulary.
+        assert_eq!(groups["datapack"][0]["options"][0]["value"], "worldgen");
+        assert_eq!(groups["modpack"][0]["options"][0]["value"], "adventure");
+    }
+
+    #[test]
+    fn build_loaders_by_type_filters() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"[{"name":"fabric","supported_project_types":["mod","modpack"]},{"name":"iris","supported_project_types":["shader"]},{"name":"minecraft","supported_project_types":["resourcepack"]},{"name":"datapack","supported_project_types":["datapack","mod"]}]"#,
+        )
+        .unwrap();
+        let mod_loaders = parse_loaders(&v);
+        let by = build_loaders_by_type(&v, &mod_loaders);
+        assert_eq!(by["modpack"].as_array().unwrap().len(), 1);
+        assert_eq!(by["shader"][0]["value"], "iris");
+        assert_eq!(by["resourcepack"][0]["value"], "minecraft");
+        // Catch-all datapack loader dropped from the datapack list.
+        let dp: Vec<&str> = by["datapack"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["value"].as_str().unwrap())
+            .collect();
+        assert_eq!(dp, vec!["fabric"]);
     }
 
     #[test]
@@ -343,6 +469,7 @@ pub async fn search_mods(
     exclude_loaders: Option<Vec<String>>,
     categories: Option<Vec<String>>,
     exclude_categories: Option<Vec<String>>,
+    facet_groups: Option<Vec<Vec<String>>>,
     environment: Option<String>,
     sort: Option<String>,
     offset: Option<u64>,
@@ -359,6 +486,7 @@ pub async fn search_mods(
         Some("modpack") => "modpack",
         Some("resourcepack") => "resourcepack",
         Some("shader") => "shader",
+        Some("datapack") => "datapack",
         _ => "mod",
     };
     let mut facets: Vec<Vec<String>> = Vec::new();
@@ -368,10 +496,11 @@ pub async fn search_mods(
             facets.push(vec![format!("versions:{v}")]);
         }
     }
-    // Loader/environment facets only apply to mods. Categories
-    // apply to every type, each with its own slug vocabulary
-    // (modpack categories; resourcepack/shader "features").
-    if ptype == "mod" {
+    // Loaders apply to mods, modpacks, shaders and datapacks
+    // (resource packs have only the trivial "minecraft" loader).
+    // Environment facets only apply to mods. Category-style facets
+    // apply to every type, each with its own slug vocabulary.
+    if ptype != "resourcepack" {
         if let Some(vals) = &loaders {
             let group: Vec<String> = vals
                 .iter()
@@ -383,6 +512,8 @@ pub async fn search_mods(
                 facets.push(group);
             }
         }
+    }
+    if ptype == "mod" {
         if let Some(e) = environment.as_deref() {
             let ef = environment_facets(e);
             if !ef.is_empty() {
@@ -390,6 +521,7 @@ pub async fn search_mods(
             }
         }
     }
+    // Legacy single category group (OR within the group).
     if let Some(vals) = &categories {
         let group: Vec<String> = vals
             .iter()
@@ -399,6 +531,21 @@ pub async fn search_mods(
             .collect();
         if !group.is_empty() {
             facets.push(group);
+        }
+    }
+    // Per-group facets: OR within each group, AND across groups
+    // (e.g. resourcepack Features=audio AND Resolutions=16x).
+    if let Some(groups) = &facet_groups {
+        for vals in groups {
+            let group: Vec<String> = vals
+                .iter()
+                .map(|l| facet_slug(l))
+                .filter(|l| !l.is_empty())
+                .map(|l| format!("categories:{l}"))
+                .collect();
+            if !group.is_empty() {
+                facets.push(group);
+            }
         }
     }
     facets.push(vec![format!("project_type:{ptype}")]);
@@ -639,23 +786,49 @@ pub async fn get_facets(app: AppHandle) -> Result<serde_json::Value, String> {
         }
     };
 
-    // Per-type category lists from the same /tag/category response.
-    let (modpack_categories, resourcepack_categories, shader_categories) = match &cat_r {
+    // Per-type tag groups + loader lists from the same responses.
+    // tagGroups is the primary shape; the flat legacy fields stay
+    // for older frontends (resourcePackCategories/shaderCategories
+    // now mean the true "categories" header, not "features").
+    let (tag_groups, loaders_by_type) = match &cat_r {
+        Ok(v) => (
+            build_tag_groups(v, &categories),
+            match &ld_r {
+                Ok(lv) => build_loaders_by_type(lv, &loaders),
+                Err(_) => serde_json::json!({ "mod": loaders.clone() }),
+            },
+        ),
+        Err(_) => (
+            serde_json::json!({}),
+            serde_json::json!({ "mod": loaders.clone() }),
+        ),
+    };
+    let (modpack_categories, resourcepack_categories, shader_categories, resourcepack_features, resourcepack_resolutions, shader_features, shader_performance) = match &cat_r {
         Ok(v) => (
             parse_categories_for(v, "modpack", "categories"),
+            parse_categories_for(v, "resourcepack", "categories"),
+            parse_categories_for(v, "shader", "categories"),
             parse_categories_for(v, "resourcepack", "features"),
+            parse_categories_for(v, "resourcepack", "resolutions"),
             parse_categories_for(v, "shader", "features"),
+            parse_categories_for(v, "shader", "performance impact"),
         ),
-        Err(_) => (Vec::new(), Vec::new(), Vec::new()),
+        Err(_) => (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()),
     };
 
     let out = serde_json::json!({
         "gameVersions": game_versions,
         "loaders": loaders,
+        "loadersByType": loaders_by_type,
         "categories": categories,
+        "tagGroups": tag_groups,
         "modpackCategories": modpack_categories,
         "resourcePackCategories": resourcepack_categories,
+        "resourcePackFeatures": resourcepack_features,
+        "resourcePackResolutions": resourcepack_resolutions,
         "shaderCategories": shader_categories,
+        "shaderFeatures": shader_features,
+        "shaderPerformance": shader_performance,
         "environments": ["Client", "Server"]
     });
 
@@ -1375,12 +1548,30 @@ fn safe_file_name(name: &str) -> Result<String, String> {
     Ok(base.to_string())
 }
 
+/// Like safe_file_name but also allows .zip — datapack and
+/// resource-pack files are zips, mods are jars.
+fn safe_download_name(name: &str) -> Result<String, String> {
+    let base = std::path::Path::new(name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    let lower = base.to_ascii_lowercase();
+    if base.is_empty()
+        || base == "."
+        || base == ".."
+        || !(lower.ends_with(".jar") || lower.ends_with(".zip"))
+    {
+        return Err(format!("Refusing unsafe download filename: {name}"));
+    }
+    Ok(base.to_string())
+}
+
 async fn download_file_to(
     app: &AppHandle,
     dir: &std::path::Path,
     info: &ModVersionInfo,
 ) -> Result<String, String> {
-    let safe = safe_file_name(&info.file_name)?;
+    let safe = safe_download_name(&info.file_name)?;
     tokio::fs::create_dir_all(dir)
         .await
         .map_err(|e| e.to_string())?;
@@ -2003,10 +2194,20 @@ mod preflight_tests {
         assert!(safe_file_name("notes.txt").is_err());
         assert!(safe_file_name("").is_err());
     }
+
+    #[test]
+    fn safe_download_names_allow_jar_and_zip() {
+        assert_eq!(safe_download_name("pack.zip").unwrap(), "pack.zip");
+        assert_eq!(safe_download_name("../pack.zip").unwrap(), "pack.zip");
+        assert_eq!(safe_download_name("mod.jar").unwrap(), "mod.jar");
+        assert!(safe_download_name("notes.txt").is_err());
+    }
 }
 
-/// Install a resource pack or shader pack file into the selected
-/// version instance's resourcepacks/ or shaderpacks/ folder.
+/// Install a resource pack, shader pack or datapack file into the
+/// selected version instance's resourcepacks/, shaderpacks/ or
+/// datapacks/ folder. (Datapacks belong in saves/<world>/datapacks
+/// in-game; the instance folder is where the user collects them.)
 #[tauri::command]
 pub async fn install_project_file(
     app: AppHandle,
@@ -2014,7 +2215,10 @@ pub async fn install_project_file(
     version: String,
     dest_subdir: String,
 ) -> Result<serde_json::Value, String> {
-    if dest_subdir != "resourcepacks" && dest_subdir != "shaderpacks" {
+    if dest_subdir != "resourcepacks"
+        && dest_subdir != "shaderpacks"
+        && dest_subdir != "datapacks"
+    {
         return Err(format!("Unsupported destination: {dest_subdir}"));
     }
     let info = pick_project_version(&project, Some(&version), &[]).await?;

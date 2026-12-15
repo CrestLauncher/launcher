@@ -10,6 +10,7 @@
   const PTYPES = [
     { id: "mod", label: "Mods" },
     { id: "modpack", label: "Modpacks" },
+    { id: "datapack", label: "Datapacks" },
     { id: "resourcepack", label: "Resource Packs" },
     { id: "shader", label: "Shaders" },
   ];
@@ -28,21 +29,28 @@
 
   // ---------- filter state ----------
   // groups: gameVersions (single), loaders (multi include/exclude),
-  // categories (multi), environments (single)
+  // per-type tag groups (multi include/exclude, AND across groups),
+  // environments (single, mods only)
   let facets = $state({
     gameVersions: [],
     loaders: [],
+    loadersByType: {},
     categories: [],
+    tagGroups: {},
     modpackCategories: [],
     resourcePackCategories: [],
+    resourcePackFeatures: [],
+    resourcePackResolutions: [],
     shaderCategories: [],
+    shaderFeatures: [],
+    shaderPerformance: [],
     environments: [],
   });
   let gvSel = $state(null); // single
   let loadersOn = $state([]); // included
   let loadersOff = $state([]); // excluded
-  let catsOn = $state([]);
-  let catsOff = $state([]);
+  let tagOn = $state({}); // groupId -> included values
+  let tagOff = $state({}); // groupId -> excluded values
   let envSel = $state("Client");
   let closed = $state({}); // group id -> bool
 
@@ -54,10 +62,12 @@
       mods = await api.searchMods(q, {
         projectType: projType,
         gameVersion: gvSel,
-        loaders: projType === "mod" ? loadersOn : [],
-        excludeLoaders: projType === "mod" ? loadersOff : [],
-        categories: catsOn,
-        excludeCategories: catsOff,
+        loaders: showLoaders ? loadersOn : [],
+        excludeLoaders: showLoaders ? loadersOff : [],
+        // Per-group facets (AND across groups, OR within);
+        // exclusions flatten into the backend post-filter.
+        facetGroups: Object.values(tagOn).filter((a) => Array.isArray(a) && a.length),
+        excludeCategories: Object.values(tagOff).flat(),
         environment: projType === "mod" ? envSel : null,
         sort,
         offset: (forPage - 1) * viewCount,
@@ -81,18 +91,39 @@
   // Facet options are {value: slug, label} objects fetched from
   // Modrinth tags; tolerate plain strings from older backends.
   const opt = (x) => (typeof x === "string" ? { value: x, label: x } : x);
-  const loaderOpts = $derived((facets.loaders || []).map(opt));
-  // Each project type has its own category vocabulary.
-  const categoryOpts = $derived.by(() => {
-    const src =
-      projType === "modpack"
-        ? facets.modpackCategories
-        : projType === "resourcepack"
-          ? facets.resourcePackCategories
-          : projType === "shader"
-            ? facets.shaderCategories
-            : facets.categories;
-    return (src || []).map(opt);
+  // Each project type has its own loader list (resource packs only
+  // have the trivial "minecraft" loader, so their group is hidden).
+  const loaderOpts = $derived.by(() => {
+    const by = facets.loadersByType?.[projType];
+    if (Array.isArray(by)) return by.map(opt);
+    return projType === "mod" ? (facets.loaders || []).map(opt) : [];
+  });
+  const showLoaders = $derived(loaderOpts.length >= 2);
+  // Per-type tag filter groups from the backend, with a fallback to
+  // the flat legacy fields for older backends.
+  const tagGroups = $derived.by(() => {
+    const tg = facets.tagGroups?.[projType];
+    if (Array.isArray(tg) && tg.length) {
+      return tg.map((g) => ({ ...g, options: (g.options || []).map(opt) }));
+    }
+    const grp = (id, label, opts) => ({ id, label, options: (opts || []).map(opt) });
+    const all =
+      projType === "resourcepack"
+        ? [
+            grp("categories", "Categories", facets.resourcePackCategories),
+            grp("features", "Features", facets.resourcePackFeatures),
+            grp("resolutions", "Resolutions", facets.resourcePackResolutions),
+          ]
+        : projType === "shader"
+          ? [
+              grp("categories", "Categories", facets.shaderCategories),
+              grp("features", "Features", facets.shaderFeatures),
+              grp("performance", "Performance Impact", facets.shaderPerformance),
+            ]
+          : projType === "modpack"
+            ? [grp("categories", "Categories", facets.modpackCategories)]
+            : [grp("categories", "Categories", facets.categories)];
+    return all.filter((g) => g.options.length);
   });
 
   onMount(async () => {
@@ -139,21 +170,26 @@
     }
     load();
   }
-  function toggleCat(c, exclude = false) {
+  function toggleTag(gid, c, exclude = false) {
+    const on = tagOn[gid] || [];
+    const off = tagOff[gid] || [];
     if (exclude) {
-      catsOn = catsOn.filter((x) => x !== c);
-      catsOff = catsOff.includes(c) ? catsOff.filter((x) => x !== c) : [...catsOff, c];
+      tagOn = { ...tagOn, [gid]: on.filter((x) => x !== c) };
+      tagOff = { ...tagOff, [gid]: off.includes(c) ? off.filter((x) => x !== c) : [...off, c] };
     } else {
-      catsOff = catsOff.filter((x) => x !== c);
-      catsOn = catsOn.includes(c) ? catsOn.filter((x) => x !== c) : [...catsOn, c];
+      tagOff = { ...tagOff, [gid]: off.filter((x) => x !== c) };
+      tagOn = { ...tagOn, [gid]: on.includes(c) ? on.filter((x) => x !== c) : [...on, c] };
     }
     load();
   }
+  const isTagOn = (t) => Object.values(tagOn).some((a) => Array.isArray(a) && a.includes(t));
 
   function pickType(t) {
     projType = t;
-    catsOn = [];
-    catsOff = [];
+    tagOn = {};
+    tagOff = {};
+    loadersOn = [];
+    loadersOff = [];
     load();
   }
 
@@ -168,9 +204,11 @@
     load();
   }
 
-  // Clicking a tag on a result card filters by that category tag.
+  // Clicking a tag on a result card toggles it in whichever filter
+  // group owns it (categories/features/resolutions/performance…).
   function filterByTag(t) {
-    toggleCat(t);
+    const g = tagGroups.find((g) => g.options.some((o) => o.value === t));
+    toggleTag(g ? g.id : "categories", t);
   }
 
   // Mods already installed in the selected version (backend
@@ -191,11 +229,13 @@
   }
   const isInstalled = (m) =>
     installedIds.has(m.id) || sessionInstalled.has(`${projType}:${m.id}`);
-  // Vanilla/base selections have no modloader: installs are blocked
-  // (resource packs still work — vanilla supports those natively).
+  // Vanilla/base selections have no modloader: mod/modpack/shader
+  // installs are blocked (resource packs and datapacks work —
+  // vanilla supports those natively).
   const vanillaOff = $derived(
     ($selectedAddon === "vanilla" || $selectedAddon === "base") &&
-      projType !== "resourcepack",
+      projType !== "resourcepack" &&
+      projType !== "datapack",
   );
   let vanillaDialog = $state(false);
   $effect(() => {
@@ -232,10 +272,20 @@
             "ok",
           );
         }
-      } else if (projType === "resourcepack" || projType === "shader") {
-        const subdir = projType === "resourcepack" ? "resourcepacks" : "shaderpacks";
+      } else if (projType === "resourcepack" || projType === "shader" || projType === "datapack") {
+        const subdir =
+          projType === "resourcepack"
+            ? "resourcepacks"
+            : projType === "shader"
+              ? "shaderpacks"
+              : "datapacks";
         const res = await api.installProjectFile(m.slug, $selectedVersion, subdir);
-        toast(`Installed ${res.installed} to ${subdir}`, "ok");
+        toast(
+          subdir === "datapacks"
+            ? `Installed ${res.installed} to datapacks — move it into saves/<world>/datapacks to use it in-game`
+            : `Installed ${res.installed} to ${subdir}`,
+          "ok",
+        );
       } else {
         // Prefer a build for the loader(s) selected in the filters;
         // otherwise any loader this mod ships for the selected version.
@@ -340,7 +390,7 @@
         <div>
           <div class="title">{m.name} <span>by {m.author}</span></div>
           <p class="desc">{m.description}</p>
-          <div class="tags">{#each m.tags as t (t)}<button type="button" class="tag" title={`Filter by ${t}`} aria-pressed={catsOn.includes(t)} onclick={() => filterByTag(t)}>{t}</button>{/each}</div>
+          <div class="tags">{#each m.tags as t (t)}<button type="button" class="tag" title={`Filter by ${t}`} aria-pressed={isTagOn(t)} onclick={() => filterByTag(t)}>{t}</button>{/each}</div>
         </div>
         <div class="meta">
           <div>
@@ -386,8 +436,8 @@
       </div>
     </section>
 
-    {#if projType === "mod"}
-    <!-- Loader: include / exclude -->
+    {#if showLoaders}
+    <!-- Loader: include / exclude (per project type) -->
     <section class="group" class:closed={closed.ld}>
       <button class="head" onclick={() => toggleGroup("ld")}>Loader <Icon name="ChevDown" /></button>
       <div class="items">
@@ -409,21 +459,22 @@
     </section>
 
     {/if}
-    {#if categoryOpts.length}
-    <!-- Categories: include / exclude (modpage.html shows marks on every
-         non-single group) -->
-    <section class="group" class:closed={closed.cat}>
-      <button class="head" onclick={() => toggleGroup("cat")}>Categories <Icon name="ChevDown" /></button>
+    <!-- Per-type tag groups: Categories everywhere; Features +
+         Resolutions (resource packs); Features + Performance
+         Impact (shaders). Include/exclude marks on every group. -->
+    {#each tagGroups as g (g.id)}
+    <section class="group" class:closed={closed[`tag-${g.id}`]}>
+      <button class="head" onclick={() => toggleGroup(`tag-${g.id}`)}>{g.label} <Icon name="ChevDown" /></button>
       <div class="items">
-        {#each categoryOpts as c (c.value)}
+        {#each g.options as c (c.value)}
           <div
             class="item"
-            class:on={catsOn.includes(c.value)}
-            class:off={catsOff.includes(c.value)} role="button" tabindex="0" aria-pressed={catsOn.includes(c.value)} onclick={() => toggleCat(c.value)} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleCat(c.value); } }} >
+            class:on={(tagOn[g.id] || []).includes(c.value)}
+            class:off={(tagOff[g.id] || []).includes(c.value)} role="button" tabindex="0" aria-pressed={(tagOn[g.id] || []).includes(c.value)} onclick={() => toggleTag(g.id, c.value)} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleTag(g.id, c.value); } }} >
             <span>{c.label}</span>
             <span class="marks">
               <span class="inc"><Icon name="Check" /></span>
-              <span class="exc" title="Exclude" role="button" tabindex="0" aria-label={`Exclude ${c.label}`} onclick={(e) => { e.stopPropagation(); toggleCat(c.value, true); }} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleCat(c.value, true); } }}>
+              <span class="exc" title="Exclude" role="button" tabindex="0" aria-label={`Exclude ${c.label}`} onclick={(e) => { e.stopPropagation(); toggleTag(g.id, c.value, true); }} onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); toggleTag(g.id, c.value, true); } }}>
                 <Icon name="Ban" />
               </span>
             </span>
@@ -431,8 +482,7 @@
         {/each}
       </div>
     </section>
-
-    {/if}
+    {/each}
     {#if projType === "mod"}
     <!-- Environment: single -->
     <section class="group" class:closed={closed.env}>

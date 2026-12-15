@@ -38,6 +38,7 @@ export async function searchMods(q, opts = {}) {
     excludeLoaders: opts.excludeLoaders ?? null,
     categories: opts.categories ?? null,
     excludeCategories: opts.excludeCategories ?? null,
+    facetGroups: opts.facetGroups ?? null,
     environment: opts.environment ?? null,
     sort: opts.sort ?? null,
     offset: opts.offset ?? 0,
