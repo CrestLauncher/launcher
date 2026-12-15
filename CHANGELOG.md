@@ -2,6 +2,23 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.9] - 2026-12-15
+
+- Launcher version bumped to `1.0.0-alpha.9` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- Modrinth browsing gained the missing filters: Resource Packs
+  have Categories, Features and Resolutions; Shaders have
+  Categories, Features, Performance Impact and Loaders; Modpacks
+  gained a Loader filter; and there is a new Datapacks tab
+  (installs to the instance `datapacks/` folder).
+- Fixed facet fallbacks (loader/tag groups no longer lost when one
+  Modrinth endpoint fails), kept `.zip` files out of the mods
+  folder, and fixed the `8x-` resolution label.
+- The Play page launch button now shows the selected profile and
+  modloader (e.g. `Vanilla · NeoForge`, `LAUNCHING CREST FABRIC`);
+  picker addon tiles gained text labels and the Mods page explains
+  when a no-modloader profile blocks installs.
+
 ## [1.0.0-alpha.8] - 2026-12-14
 
 - Launcher version bumped to `1.0.0-alpha.8` (npm/Tauri/Rust/Arch

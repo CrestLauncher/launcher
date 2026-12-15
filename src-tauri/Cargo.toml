@@ -1,6 +1,6 @@
 [package]
 name = "crest-launcher"
-version = "1.0.0-alpha.8"
+version = "1.0.0-alpha.9"
 description = "Crest Launcher — Minecraft launcher (Tauri + Svelte + Rust)"
 authors = ["corecommit"]
 edition = "2021"
