@@ -1110,7 +1110,19 @@ pub(crate) async fn launch_game_inner(
     // ---- game args ----
     let asset_id = detail["assetIndex"]["id"].as_str().unwrap_or("legacy").to_string();
     let assets_dir = paths::crest_root(&handle).join("cache").join("assets");
-    let game_dir = expand_game_dir(&settings, &version_id);
+    // The game must run with the per-version instance as its game
+    // directory: mods/resourcepacks/saves/shaderpacks are stored
+    // under versions/<id>/ (paths::instance_dir and the folder
+    // templates), and Fabric/Forge look for mods in
+    // <gameDir>/mods. Pointing gameDirectory at the shared root
+    // made installed mods invisible in-game ("(Modded)" title with
+    // zero mods loaded). A gameDir template containing an explicit
+    // {version} placeholder is honoured as-is.
+    let game_dir = if settings.game_dir.contains("{version}") {
+        expand_game_dir(&settings, &version_id)
+    } else {
+        inst_dir.clone()
+    };
     let _ = tokio::fs::create_dir_all(&game_dir).await;
 
     let mut args: Vec<String> = Vec::new();
