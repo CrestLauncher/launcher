@@ -29,7 +29,15 @@
   // ---------- filter state ----------
   // groups: gameVersions (single), loaders (multi include/exclude),
   // categories (multi), environments (single)
-  let facets = $state({ gameVersions: [], loaders: [], categories: [], environments: [] });
+  let facets = $state({
+    gameVersions: [],
+    loaders: [],
+    categories: [],
+    modpackCategories: [],
+    resourcePackCategories: [],
+    shaderCategories: [],
+    environments: [],
+  });
   let gvSel = $state(null); // single
   let loadersOn = $state([]); // included
   let loadersOff = $state([]); // excluded
@@ -48,8 +56,8 @@
         gameVersion: gvSel,
         loaders: projType === "mod" ? loadersOn : [],
         excludeLoaders: projType === "mod" ? loadersOff : [],
-        categories: projType === "mod" ? catsOn : [],
-        excludeCategories: projType === "mod" ? catsOff : [],
+        categories: catsOn,
+        excludeCategories: catsOff,
         environment: projType === "mod" ? envSel : null,
         sort,
         offset: (forPage - 1) * viewCount,
@@ -74,7 +82,18 @@
   // Modrinth tags; tolerate plain strings from older backends.
   const opt = (x) => (typeof x === "string" ? { value: x, label: x } : x);
   const loaderOpts = $derived((facets.loaders || []).map(opt));
-  const categoryOpts = $derived((facets.categories || []).map(opt));
+  // Each project type has its own category vocabulary.
+  const categoryOpts = $derived.by(() => {
+    const src =
+      projType === "modpack"
+        ? facets.modpackCategories
+        : projType === "resourcepack"
+          ? facets.resourcePackCategories
+          : projType === "shader"
+            ? facets.shaderCategories
+            : facets.categories;
+    return (src || []).map(opt);
+  });
 
   onMount(async () => {
     try {
@@ -133,6 +152,8 @@
 
   function pickType(t) {
     projType = t;
+    catsOn = [];
+    catsOff = [];
     load();
   }
 
@@ -387,6 +408,8 @@
       </div>
     </section>
 
+    {/if}
+    {#if categoryOpts.length}
     <!-- Categories: include / exclude (modpage.html shows marks on every
          non-single group) -->
     <section class="group" class:closed={closed.cat}>
@@ -409,6 +432,8 @@
       </div>
     </section>
 
+    {/if}
+    {#if projType === "mod"}
     <!-- Environment: single -->
     <section class="group" class:closed={closed.env}>
       <button class="head" onclick={() => toggleGroup("env")}>Environment <Icon name="ChevDown" /></button>

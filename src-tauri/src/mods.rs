@@ -109,13 +109,15 @@ fn parse_game_versions(v: &serde_json::Value) -> Vec<String> {
     out
 }
 
-/// Parse GET /tag/category → mod categories as {value,label} options.
-fn parse_categories(v: &serde_json::Value) -> Vec<serde_json::Value> {
+/// Parse GET /tag/category → categories for one project type/header
+/// (mods/modpacks: "categories"; resource packs/shaders: "features")
+/// as {value,label} options.
+fn parse_categories_for(v: &serde_json::Value, project_type: &str, header: &str) -> Vec<serde_json::Value> {
     let mut out: Vec<serde_json::Value> = Vec::new();
     if let Some(arr) = v.as_array() {
         for c in arr {
-            if c["project_type"].as_str() == Some("mod")
-                && c["header"].as_str() == Some("categories")
+            if c["project_type"].as_str() == Some(project_type)
+                && c["header"].as_str() == Some(header)
             {
                 if let Some(name) = c["name"].as_str() {
                     let slug = facet_slug(name);
@@ -129,6 +131,11 @@ fn parse_categories(v: &serde_json::Value) -> Vec<serde_json::Value> {
         }
     }
     out
+}
+
+/// Mod categories (the original parse_categories behavior).
+fn parse_categories(v: &serde_json::Value) -> Vec<serde_json::Value> {
+    parse_categories_for(v, "mod", "categories")
 }
 
 /// Parse GET /tag/loader → loaders supporting mods, as {value,label}.
@@ -201,6 +208,23 @@ mod facet_tests {
         assert_eq!(out[0]["value"], "adventure");
         assert_eq!(out[0]["label"], "Adventure");
         assert_eq!(out[1]["value"], "magic");
+    }
+
+    #[test]
+    fn parse_categories_for_other_types() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"[{"name":"audio","project_type":"resourcepack","header":"features"},{"name":"Adventure","project_type":"modpack","header":"categories"},{"name":"magic","project_type":"shader","header":"features"}]"#,
+        )
+        .unwrap();
+        let rp = parse_categories_for(&v, "resourcepack", "features");
+        assert_eq!(rp.len(), 1);
+        assert_eq!(rp[0]["value"], "audio");
+        let mp = parse_categories_for(&v, "modpack", "categories");
+        assert_eq!(mp.len(), 1);
+        assert_eq!(mp[0]["value"], "adventure");
+        let sh = parse_categories_for(&v, "shader", "features");
+        assert_eq!(sh.len(), 1);
+        assert_eq!(sh[0]["value"], "magic");
     }
 
     #[test]
@@ -344,20 +368,19 @@ pub async fn search_mods(
             facets.push(vec![format!("versions:{v}")]);
         }
     }
-    // Loader/category/environment facets only apply to mods;
-    // other project types have different facet vocabularies.
+    // Loader/environment facets only apply to mods. Categories
+    // apply to every type, each with its own slug vocabulary
+    // (modpack categories; resourcepack/shader "features").
     if ptype == "mod" {
-        for group_src in [&loaders, &categories] {
-            if let Some(vals) = group_src {
-                let group: Vec<String> = vals
-                    .iter()
-                    .map(|l| facet_slug(l))
-                    .filter(|l| !l.is_empty())
-                    .map(|l| format!("categories:{l}"))
-                    .collect();
-                if !group.is_empty() {
-                    facets.push(group);
-                }
+        if let Some(vals) = &loaders {
+            let group: Vec<String> = vals
+                .iter()
+                .map(|l| facet_slug(l))
+                .filter(|l| !l.is_empty())
+                .map(|l| format!("categories:{l}"))
+                .collect();
+            if !group.is_empty() {
+                facets.push(group);
             }
         }
         if let Some(e) = environment.as_deref() {
@@ -365,6 +388,17 @@ pub async fn search_mods(
             if !ef.is_empty() {
                 facets.push(ef);
             }
+        }
+    }
+    if let Some(vals) = &categories {
+        let group: Vec<String> = vals
+            .iter()
+            .map(|l| facet_slug(l))
+            .filter(|l| !l.is_empty())
+            .map(|l| format!("categories:{l}"))
+            .collect();
+        if !group.is_empty() {
+            facets.push(group);
         }
     }
     facets.push(vec![format!("project_type:{ptype}")]);
@@ -387,9 +421,6 @@ pub async fn search_mods(
         }
     }
 
-    if ptype != "mod" {
-        excludes.clear();
-    }
     let sort_param = match sort.as_deref() {
         Some("Downloads") => "downloads",
         Some("Follows") => "follows",
@@ -608,10 +639,23 @@ pub async fn get_facets(app: AppHandle) -> Result<serde_json::Value, String> {
         }
     };
 
+    // Per-type category lists from the same /tag/category response.
+    let (modpack_categories, resourcepack_categories, shader_categories) = match &cat_r {
+        Ok(v) => (
+            parse_categories_for(v, "modpack", "categories"),
+            parse_categories_for(v, "resourcepack", "features"),
+            parse_categories_for(v, "shader", "features"),
+        ),
+        Err(_) => (Vec::new(), Vec::new(), Vec::new()),
+    };
+
     let out = serde_json::json!({
         "gameVersions": game_versions,
         "loaders": loaders,
         "categories": categories,
+        "modpackCategories": modpack_categories,
+        "resourcePackCategories": resourcepack_categories,
+        "shaderCategories": shader_categories,
         "environments": ["Client", "Server"]
     });
 
