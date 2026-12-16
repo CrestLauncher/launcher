@@ -390,10 +390,21 @@ input, textarea { -webkit-user-select: text; user-select: text; }
 
 /* ---------------- Console (right column) ---------------- */
 .console { grid-area: console; display: flex; flex-direction: column; min-height: 0; }
+.console-head {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 4px 0 12px; padding: 0 2px;
+}
 .console h2 {
   font-family: var(--font-display); font-weight: 600; font-size: 28px;
-  text-align: center; line-height: 1; margin: 4px 0 12px;
+  line-height: 1; margin: 0;
 }
+.console-clear {
+  height: 26px; padding: 0 10px; border-radius: 6px;
+  border: 1px solid #2a2a2a; background: #171717; color: var(--text-dim);
+  font: 600 12px var(--font-ui); cursor: pointer;
+}
+.console-clear:hover:not(:disabled) { color: var(--text); background: #202020; }
+.console-clear:disabled { opacity: .45; cursor: default; }
 .console pre {
   flex: 1; min-height: 0; overflow: auto;
   background: var(--panel); border-radius: var(--r-panel);

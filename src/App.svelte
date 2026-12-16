@@ -334,7 +334,16 @@
        on skins/mods/servers the page's own layout fills the window. -->
   {#if $consoleOpen && $page === "play"}
     <aside class="console">
-      <h2>Console</h2>
+      <div class="console-head">
+        <h2>Console</h2>
+        <button
+          type="button"
+          class="console-clear"
+          onclick={() => consoleLines.set([])}
+          disabled={!$consoleLines.length}
+          title="Clear the on-screen log (the log file on disk is untouched)"
+        >Clear</button>
+      </div>
       <pre bind:this={consoleEl} aria-label="Launcher console" use:scrollbar>{#each $consoleLines as ln, i (i)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>
     </aside>
   {/if}
