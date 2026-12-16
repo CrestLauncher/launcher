@@ -17,6 +17,7 @@ mod servers;
 mod settings;
 mod skins;
 mod state;
+mod updater;
 mod versions;
 
 /// Where the launcher keeps everything: <home>/.crest
@@ -257,6 +258,9 @@ pub fn run() {
             accounts::select_account,
             accounts::skin_face,
             accounts::skin_texture,
+            // updater
+            updater::check_for_update,
+            updater::apply_update,
             // servers
             servers::recent_servers,
             servers::add_recent_server,

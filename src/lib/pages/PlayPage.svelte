@@ -59,6 +59,7 @@
 
   onMount(() => {
     fetchVersions();
+    maybeCheckForUpdate();
     window.addEventListener("crest:open-picker", openPicker);
     return () => window.removeEventListener("crest:open-picker", openPicker);
   });
@@ -269,6 +270,36 @@
   );
 
   let launching = $state(false);
+
+  // ---------- launcher self-update ----------
+  let updateInfo = $state(null);
+  const updateLines = (info) => {
+    const ls = (info?.notes || "").split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 6);
+    return ls.length ? ls : ["A new version is ready to download."];
+  };
+  async function maybeCheckForUpdate() {
+    // Brief delay so restored settings (autoUpdateLauncher) land first.
+    await new Promise((r) => setTimeout(r, 600));
+    if ($settings?.autoUpdateLauncher === false) return;
+    try {
+      const info = await api.checkForUpdate();
+      if (info?.available) updateInfo = info;
+    } catch {
+      /* offline or GitHub unreachable: stay silent */
+    }
+  }
+  async function applyUpdateNow() {
+    const info = updateInfo;
+    updateInfo = null;
+    if (!info) return;
+    toast(`Downloading Crest Launcher ${info.latest}…`, "info");
+    try {
+      const msg = await api.applyUpdate();
+      toast(msg, "ok");
+    } catch (e) {
+      toast(e?.message || String(e), "error");
+    }
+  }
   // Reusable preflight dialog (updates / missing deps / conflicts).
   let modDialog = $state(null);
   let modDialogResolve = null;
@@ -525,6 +556,20 @@
     lines={modDialog.lines}
     buttons={modDialog.buttons}
     onchoose={onModDialogChoice}
+  />
+{/if}
+{#if updateInfo}
+  <ModIssuesDialog
+    title={`Crest Launcher ${(updateInfo.latest || "").replace(/^v/, "")} is available`}
+    lines={updateLines(updateInfo)}
+    buttons={[
+      { label: "Update now", value: "update", primary: true },
+      { label: "Later", value: "cancel" },
+    ]}
+    onchoose={(v) => {
+      if (v === "update") applyUpdateNow();
+      else updateInfo = null;
+    }}
   />
 {/if}
 <section class="hero" class:picking={open} class:detail-open={open && view === "detail"} aria-label="Launch">

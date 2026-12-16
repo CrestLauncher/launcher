@@ -34,6 +34,7 @@
     consoleOpen,
     toggleConsole,
     restoreConsoleOpen,
+    progress,
   } from "./lib/stores.js";
 
   const reduceMotion =
@@ -187,8 +188,10 @@
       await listen("console://line", (e) => {
         pushLine(e.payload.kind, e.payload.message, e.payload.ts);
       }),
-      await listen("console://progress", () => {
-        /* progress renders as console lines */
+      await listen("console://progress", (e) => {
+        /* progress renders as console lines; also kept in the store
+           for components that want the numeric value/note */
+        progress.set(e.payload);
       }),
       await listen("console://state", (e) => launchState.set(e.payload)),
       await listen("console://toast", (e) => {

@@ -58,6 +58,40 @@
 
   const s = $derived($settings);
 
+  // ---------- launcher update check ----------
+  let checkingUpdate = $state(false);
+  let applyingUpdate = $state(false);
+  let updateMsg = $state("");
+  let availUpdate = $state(null);
+  async function checkUpdatesNow() {
+    checkingUpdate = true;
+    updateMsg = "";
+    try {
+      const info = await api.checkForUpdate();
+      availUpdate = info?.available ? info : null;
+      updateMsg = info?.available
+        ? `Crest Launcher ${info.latest} is available (you have ${info.current}).`
+        : `You're up to date (${info.current}).`;
+    } catch (e) {
+      availUpdate = null;
+      updateMsg = `Couldn't check for updates (${e?.message || e}).`;
+    } finally {
+      checkingUpdate = false;
+    }
+  }
+  async function applyFromSettings() {
+    applyingUpdate = true;
+    updateMsg = "Downloading update…";
+    try {
+      updateMsg = await api.applyUpdate();
+      availUpdate = null;
+    } catch (e) {
+      updateMsg = `Update failed: ${e?.message || e}`;
+    } finally {
+      applyingUpdate = false;
+    }
+  }
+
   function set(patch) {
     // Sliders keep min<=max consistent like the mockup.
     if (patch.minRam && s && patch.minRam > s.maxRam) patch.maxRam = patch.minRam;
@@ -250,6 +284,18 @@
                 <i><Icon name="Check" /></i>
               </span>
             </label>
+
+            <div class="s-row" data-q="check for updates now manual launcher update check" hidden={!rowVisible("check for updates now manual launcher update")}>
+              <span>
+                <span class="s-lbl">Launcher updates</span>
+                <span class="s-sub">Check GitHub for the newest Crest Launcher release</span>
+              </span>
+              <span class="upd-btns">
+                {#if availUpdate}<button type="button" class="upd-go" onclick={applyFromSettings} disabled={applyingUpdate}>{applyingUpdate ? "Updating…" : "Update now"}</button>{/if}
+                <button type="button" onclick={checkUpdatesNow} disabled={checkingUpdate}>{checkingUpdate ? "Checking…" : "Check now"}</button>
+              </span>
+            </div>
+            {#if updateMsg}<div class="upd-msg" role="status">{updateMsg}</div>{/if}
 
             <label class="s-row" data-q="check for game updates notify when a new minecraft version is out" hidden={!rowVisible("check for game updates notify when a new minecraft version is out")}>
               <span>
@@ -446,6 +492,13 @@
   .m-foot { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 8px; color: #797979; font: 500 20px var(--font-ui); }
   .m-foot a { color: var(--text); display: block; }
   .m-foot :global(svg) { width: 36px; height: 36px; }
+  .upd-btns { display: flex; gap: 8px; flex: none; }
+  .upd-btns button { height: 30px; padding: 0 12px; border-radius: 6px; border: 0; background: var(--btn); color: var(--text); font: 600 13px var(--font-ui); cursor: pointer; }
+  .upd-btns button:hover { background: #2a2a2a; }
+  .upd-btns button:disabled { opacity: .55; cursor: default; }
+  .upd-btns .upd-go { background: var(--accent); color: #fff; }
+  .upd-btns .upd-go:hover { background: var(--accent); filter: brightness(1.1); }
+  .upd-msg { font: 500 12px var(--font-ui); color: var(--text-dim); padding: 0 2px 6px; }
   .m-foot .version-btn { padding: 2px 6px; border-radius: 6px; color: inherit; font: inherit; transition: color .15s, background .15s; }
   .m-foot .version-btn:hover { color: var(--text); background: var(--track); }
 

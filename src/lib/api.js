@@ -165,6 +165,12 @@ export async function clearCache() {
 export async function getNews() {
   return invoke("get_news");
 }
+export async function checkForUpdate() {
+  return invoke("check_for_update");
+}
+export async function applyUpdate() {
+  return invoke("apply_update");
+}
 export async function toggleDevtools() {
   return invoke("toggle_devtools");
 }
