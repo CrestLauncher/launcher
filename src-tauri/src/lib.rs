@@ -262,6 +262,7 @@ pub fn run() {
             updater::check_for_update,
             updater::apply_update,
             mods::ensure_performance_preset,
+            mods::ensure_essentials_preset,
             // servers
             servers::recent_servers,
             servers::add_recent_server,

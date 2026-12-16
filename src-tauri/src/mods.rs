@@ -2035,33 +2035,42 @@ const PERFORMANCE_PRESETS: &[(&str, &[&str])] = &[
     ("forge", &["embeddium", "oculus", "ferrite-core"]),
 ];
 
-/// Lunar-style auto-install: make sure the performance preset is
+/// Essentials bundle per loader: the popular QoL mods Lunar
+/// doesn't ship (AppleSkin saturation HUD, Jade block info,
+/// Xaero's Minimap + World Map). Same slug list for every loader;
+/// availability per version is handled by skipping failures.
+const ESSENTIALS_PRESETS: &[(&str, &[&str])] = &[
+    (
+        "fabric",
+        &["appleskin", "jade", "xaeros-minimap", "xaeros-world-map"],
+    ),
+    (
+        "neoforge",
+        &["appleskin", "jade", "xaeros-minimap", "xaeros-world-map"],
+    ),
+    (
+        "forge",
+        &["appleskin", "jade", "xaeros-minimap", "xaeros-world-map"],
+    ),
+];
+
+/// Shared preset installer: make sure every item in `preset` is
 /// present for this version+loader, installing whatever is missing
 /// (plus required deps via the planner). Already-installed projects
 /// are skipped by the planner's installed set, so repeat launches
 /// are near-free. Failures per item are collected, never fatal —
-/// a missing preset must never block a launch.
-#[tauri::command]
-pub async fn ensure_performance_preset(
-    app: AppHandle,
-    version: String,
-    loader: Option<String>,
-    addon: Option<String>,
+/// a missing preset item must never block a launch.
+async fn ensure_preset_list(
+    app: &AppHandle,
+    version: &str,
+    slug: &str,
+    preset: &[&str],
+    label: &str,
 ) -> Result<serde_json::Value, String> {
-    let (kind, _) = resolve_selection(&app, loader, addon).await?;
-    let slug = loader_slug(kind);
-    if slug.is_empty() {
-        return Ok(serde_json::json!({ "installed": [], "unmet": [] }));
-    }
-    let preset: &[&str] = PERFORMANCE_PRESETS
-        .iter()
-        .find(|(l, _)| *l == slug)
-        .map(|(_, items)| *items)
-        .unwrap_or(&[]);
     if preset.is_empty() {
         return Ok(serde_json::json!({ "installed": [], "unmet": [] }));
     }
-    let installed = identify_installed(&app, &version).await?;
+    let installed = identify_installed(app, version).await?;
     let installed_projects = installed_project_set(&installed);
     // Slugs -> project ids (the planner's installed-set is keyed by
     // project id, and dep resolution is happiest with real ids).
@@ -2087,10 +2096,10 @@ pub async fn ensure_performance_preset(
         return Ok(serde_json::json!({ "installed": [], "unmet": unmet }));
     }
     let (planned, unmet_ids) =
-        resolve_dependencies(roots, &installed_projects, &version, slug).await;
+        resolve_dependencies(roots, &installed_projects, version, slug).await;
     let mut done: Vec<String> = Vec::new();
     for info in &planned {
-        match download_mod_file(&app, &version, info).await {
+        match download_mod_file(app, version, info).await {
             Ok(f) => done.push(f),
             Err(e) => unmet.push(format!("{}: {e}", info.file_name)),
         }
@@ -2100,12 +2109,75 @@ pub async fn ensure_performance_preset(
     }
     if !done.is_empty() {
         events::log(
-            &app,
+            app,
             ConsoleLineKind::Ok,
-            &format!("[Mods] Performance preset installed: {}", done.join(", ")),
+            &format!("[Mods] {label} installed: {}", done.join(", ")),
         );
     }
     Ok(serde_json::json!({ "installed": done, "unmet": unmet }))
+}
+
+async fn ensure_preset_for(
+    app: &AppHandle,
+    version: &str,
+    loader: Option<String>,
+    addon: Option<String>,
+    presets: &[(&str, &[&str])],
+    label: &str,
+) -> Result<serde_json::Value, String> {
+    let (kind, _) = resolve_selection(app, loader, addon).await?;
+    let slug = loader_slug(kind);
+    if slug.is_empty() {
+        return Ok(serde_json::json!({ "installed": [], "unmet": [] }));
+    }
+    let preset: &[&str] = presets
+        .iter()
+        .find(|(l, _)| *l == slug)
+        .map(|(_, items)| *items)
+        .unwrap_or(&[]);
+    ensure_preset_list(app, version, slug, preset, label).await
+}
+
+/// Lunar-style auto-install of the performance preset (see
+/// ensure_preset_list). Called from the launch flow when enabled.
+#[tauri::command]
+pub async fn ensure_performance_preset(
+    app: AppHandle,
+    version: String,
+    loader: Option<String>,
+    addon: Option<String>,
+) -> Result<serde_json::Value, String> {
+    ensure_preset_for(
+        &app,
+        &version,
+        loader,
+        addon,
+        PERFORMANCE_PRESETS,
+        "Performance preset",
+    )
+    .await
+}
+
+/// Auto-install of the essentials preset: because the user already
+/// picked a Crest version + loader in the picker, there's no
+/// separate consent step — missing essentials just land on launch
+/// (and stay skipped silently on versions without builds).
+#[tauri::command]
+pub async fn ensure_essentials_preset(
+    app: AppHandle,
+    version: String,
+    loader: Option<String>,
+    addon: Option<String>,
+) -> Result<serde_json::Value, String> {
+    ensure_preset_for(
+        &app,
+        &version,
+        loader,
+        addon,
+        ESSENTIALS_PRESETS,
+        "Essentials preset",
+    )
+    .await
 }
 
 /// Apply all available compatible mod updates: download to a temp

@@ -131,6 +131,9 @@ fn apply_one(s: &mut Settings, k: &str, v: Value) {
         "performancePreset" => {
             if let Some(x) = as_b() { s.performance_preset = x; }
         }
+        "essentialsPreset" => {
+            if let Some(x) = as_b() { s.essentials_preset = x; }
+        }
         _ => {}
     }
 }

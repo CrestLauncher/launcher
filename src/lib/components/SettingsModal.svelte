@@ -374,6 +374,7 @@
               { k: "blockConflict", lbl: "Block launch on conflict", sub: "Prevent launch when a hard conflict is found", q: "block launch on conflict prevent when a hard conflict is found" },
               { k: "autoUpdateMods", lbl: "Auto-update all mods", sub: "Automatically download and apply mod updates on launch", q: "auto-update all mods automatically download and apply mod updates on launch" },
               { k: "performancePreset", lbl: "Auto-install performance preset", sub: "Install Sodium and performance mods automatically on first launch of a version", q: "performance preset auto install performance mods sodium bundle first launch" },
+              { k: "essentialsPreset", lbl: "Auto-install essentials preset", sub: "Install AppleSkin, Jade and Xaero mods automatically on launch (Crest profiles)", q: "essentials preset auto install appleskin jade xaero mods" },
             ] as row (row.k)}
               <label class="s-row" data-q={row.q} hidden={!rowVisible(row.q)}>
                 <span>

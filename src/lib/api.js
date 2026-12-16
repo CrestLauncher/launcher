@@ -174,6 +174,9 @@ export async function applyUpdate() {
 export async function ensurePerformancePreset(version, loader, addon) {
   return invoke("ensure_performance_preset", { version, loader: loader ?? null, addon: addon ?? null });
 }
+export async function ensureEssentialsPreset(version, loader, addon) {
+  return invoke("ensure_essentials_preset", { version, loader: loader ?? null, addon: addon ?? null });
+}
 export async function toggleDevtools() {
   return invoke("toggle_devtools");
 }

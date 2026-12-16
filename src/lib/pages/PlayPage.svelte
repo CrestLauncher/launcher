@@ -456,6 +456,23 @@
             /* preset is best-effort; never block a launch on it */
           }
         }
+        // Essentials auto-install (Crest profiles only): the user
+        // already picked Crest + a loader in the picker, so there's
+        // no separate consent step — missing mods just land.
+        if ($selectedLoader === "Crest" && $settings?.essentialsPreset !== false) {
+          try {
+            const essRes = await api.ensureEssentialsPreset(
+              $selectedVersion,
+              $selectedLoader,
+              $selectedAddon,
+            );
+            if (essRes?.installed?.length) {
+              toast(`Essentials preset installed: ${essRes.installed.join(", ")}`, "ok");
+            }
+          } catch {
+            /* essentials are best-effort too */
+          }
+        }
         let pre = await safePreflight();
 
         // 1) Mod updates first (never applied without a choice).
