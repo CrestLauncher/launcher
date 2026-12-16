@@ -164,8 +164,8 @@ input, textarea { -webkit-user-select: text; user-select: text; }
     "content console";
   width: 100vw;
   height: 100vh;
-  min-width: 1180px;
-  min-height: 700px;
+  min-width: 1440px;
+  min-height: 900px;
   background: var(--bg);
   border-radius: var(--r-window);
   padding: 0 var(--pad) var(--pad);
