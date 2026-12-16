@@ -239,6 +239,37 @@ fn parse_sums(text: &str, asset_name: &str) -> Option<String> {
     None
 }
 
+fn find_on_path(prog: &str) -> Option<std::path::PathBuf> {
+    let path_var = std::env::var_os("PATH")?;
+    std::env::split_paths(&path_var).find_map(|d| {
+        let p = d.join(prog);
+        p.is_file().then_some(p)
+    })
+}
+
+fn relaunch_self() {
+    if let Ok(exe) = std::env::current_exe() {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        let _ = std::process::Command::new(&exe).args(&args).spawn();
+    }
+}
+
+/// Try a Polkit GUI-elevated install (`pkexec <argv...>`). This is
+/// what makes Arch/.deb updates truly one-click: the desktop shows
+/// its normal password prompt instead of us begging the user to
+/// open a terminal. Any failure (no pkexec, no auth agent, wrong
+/// password, pacman lock) returns false and the caller falls back
+/// to telling the user the manual command.
+async fn try_pkexec_install(argv: &[String]) -> bool {
+    let Some(pkexec) = find_on_path("pkexec") else {
+        return false;
+    };
+    matches!(
+        tokio::process::Command::new(pkexec).args(argv).status().await,
+        Ok(s) if s.success()
+    )
+}
+
 /// Download the latest release asset, verify its SHA-256 against the
 /// release's SHA256SUMS.txt (when present), install it as far as the
 /// platform allows, and return a human-readable outcome.
@@ -371,6 +402,23 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
         ));
     }
     if lower.ends_with(".pkg.tar.zst") {
+        // Arch: try the Polkit GUI prompt first (one-click truly
+        // automatic); fall back to the manual command if pkexec or
+        // an auth agent isn't available.
+        let dest_str = dest.to_string_lossy().to_string();
+        let argv: Vec<String> = ["pacman", "-U", "--noconfirm", dest_str.as_str()]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        if try_pkexec_install(&argv).await {
+            events::log(
+                &app,
+                ConsoleLineKind::Ok,
+                "[Updater] Updated via pacman — restarting…",
+            );
+            relaunch_self();
+            app.exit(0);
+        }
         return Ok(format!(
             "Downloaded to {}. Install it with: sudo pacman -U {}",
             dest.display(),
@@ -378,6 +426,20 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
         ));
     }
     if lower.ends_with(".deb") {
+        let dest_str = dest.to_string_lossy().to_string();
+        let argv: Vec<String> = ["apt-get", "install", "-y", dest_str.as_str()]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        if try_pkexec_install(&argv).await {
+            events::log(
+                &app,
+                ConsoleLineKind::Ok,
+                "[Updater] Updated via apt — restarting…",
+            );
+            relaunch_self();
+            app.exit(0);
+        }
         return Ok(format!(
             "Downloaded to {}. Install it with: sudo apt install {}",
             dest.display(),
