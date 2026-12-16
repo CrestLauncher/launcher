@@ -104,6 +104,9 @@ export async function pollMicrosoft(handle) {
 export async function cancelMicrosoft(handle) {
   return invoke("cancel_microsoft", { handle });
 }
+export async function renameAccount(id, name) {
+  return invoke("rename_account", { id, name });
+}
 export async function deleteAccount(id) {
   return invoke("delete_account", { id });
 }

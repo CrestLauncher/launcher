@@ -249,6 +249,7 @@ pub fn run() {
             // accounts
             accounts::list_accounts,
             accounts::add_offline,
+            accounts::rename_account,
             accounts::begin_microsoft,
             accounts::poll_microsoft,
             accounts::cancel_microsoft,

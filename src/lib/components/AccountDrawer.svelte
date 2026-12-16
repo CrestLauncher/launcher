@@ -17,6 +17,8 @@
   let msgInfo = $state(false);
   let sureTimers = {}; // account id -> timeout
   let sureId = $state(null); // account currently asking "Sure?"
+  let editingId = $state(null); // account id being renamed (offline only)
+  let editName = $state("");
 
   // Microsoft device-code login state
   let ms = $state({ handle: null, userCode: "", uri: "", status: "idle", error: "" });
@@ -97,6 +99,25 @@
       ta.remove();
     }
     toast("Code copied", "ok");
+  }
+
+  function startEdit(a) {
+    editingId = a.id;
+    editName = a.name;
+  }
+  async function saveEdit(e, a) {
+    e.preventDefault();
+    const n = editName.trim();
+    if (!/^[A-Za-z0-9_]{3,16}$/.test(n)) return say("Use 3 to 16 letters, numbers or underscores.");
+    try {
+      await api.renameAccount(a.id, n);
+      editingId = null;
+      say("");
+      await refreshAccounts();
+      toast(`Renamed to ${n}`, "ok");
+    } catch (err) {
+      say(err?.message || String(err));
+    }
   }
 
   async function select(id) {
@@ -226,7 +247,15 @@
             {#key bodySrc(a)}<img src={bodySrc(a)} alt={a.name} loading="lazy" onerror={(e) => bodyFallback(e, a)} />{/key}
           </div>
           <div class="info">
-            <div class="nm" title={a.name}>{a.name}</div>
+            {#if editingId === a.id}
+              <form class="offline-form edit-form" onsubmit={(e) => saveEdit(e, a)}>
+                <input aria-label="Username" maxlength="16" spellcheck="false" bind:value={editName} />
+                <button type="submit" class="go">Save</button>
+                <button type="button" onclick={() => (editingId = null)}>Cancel</button>
+              </form>
+            {:else}
+              <div class="nm" title={a.name}>{a.name}</div>
+            {/if}
             <div class="kind">{a.kind}</div>
             <div class="when">Created: {@html fmt(a.created)}</div>
             <div class="when">Last Used: {@html fmt(a.used)}</div>
@@ -236,6 +265,9 @@
                 aria-pressed={a.id === $activeAccountId}
                 onclick={() => select(a.id)}
                 >{a.id === $activeAccountId ? "Selected" : "Select"}</button>
+              {#if a.kind === "Offline"}
+                <button class="edit" onclick={() => startEdit(a)} title="Edit username">Edit</button>
+              {/if}
               <button class="del" class:sure={sureId === a.id} onclick={() => del(a.id)}>
                 {sureId === a.id ? "Sure?" : "Delete"}
               </button>
@@ -374,6 +406,9 @@
   .offline-form input { flex: 1; min-width: 0; height: 36px; padding: 0 12px; background: var(--btn); border: 0; border-radius: 6px; outline: 0; font: 500 16px var(--font-ui); color: var(--text); }
   .offline-form button { height: 36px; padding: 0 14px; border-radius: 6px; font: 600 15px var(--font-ui); background: var(--btn); }
   .offline-form button.go { background: var(--accent); color: #fff; }
+  .edit-form { margin: 2px 0 4px; padding: 4px; }
+  .edit-form input { height: 30px; font-size: 14px; }
+  .edit-form button { height: 30px; padding: 0 10px; font-size: 13px; }
 
   .form-msg { min-height: 16px; padding: 0 6px; font: 500 12px var(--font-ui); color: var(--danger); }
   .form-msg.info { color: var(--text-dim); }

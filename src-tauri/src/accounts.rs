@@ -90,6 +90,43 @@ pub async fn add_offline(app: AppHandle, name: String) -> Result<AccountView, St
     Ok(view_of(&acct))
 }
 
+/// Rename an offline account. The offline UUID is derived from the
+/// exact username string, so renaming also recomputes it — the new
+/// name (including its casing) is the identity the game joins with.
+/// Microsoft accounts cannot be renamed: their name must stay the
+/// canonical Minecraft profile name or premium servers reject the
+/// login (exact-case check on their side).
+#[tauri::command]
+pub async fn rename_account(app: AppHandle, id: u32, name: String) -> Result<AccountView, String> {
+    let n = name.trim();
+    if !regex::Regex::new(r"^[A-Za-z0-9_]{3,16}$").unwrap().is_match(n) {
+        return Err("Use 3 to 16 letters, numbers or underscores.".into());
+    }
+    let state = state::State::global();
+    let mut list = state.accounts.write().await;
+    if list.iter().any(|a| a.id != id && a.name.eq_ignore_ascii_case(n)) {
+        return Err("That username is already in the list.".into());
+    }
+    let acct = list
+        .iter_mut()
+        .find(|a| a.id == id)
+        .ok_or("Account not found")?;
+    if acct.kind != "Offline" {
+        return Err("Microsoft account names come from your Minecraft profile and can't be edited.".into());
+    }
+    let old = acct.name.clone();
+    acct.name = n.to_string();
+    acct.uuid = offline_uuid(n);
+    let view = view_of(acct);
+    state::save_accounts(&app, &list).await?;
+    events::log(
+        &app,
+        ConsoleLineKind::Ok,
+        &format!("[Accounts] Renamed offline account {old} -> {n}"),
+    );
+    Ok(view)
+}
+
 /// Delete an account (two-step confirm happens in the UI).
 #[tauri::command]
 pub async fn delete_account(app: AppHandle, id: u32) -> Result<bool, String> {
