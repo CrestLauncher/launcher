@@ -2,6 +2,24 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.14] - 2026-12-16
+
+- Launcher version bumped to `1.0.0-alpha.14` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- Presets now install themselves: first launch of a modded
+  version automatically installs the performance bundle (Sodium
+  and friends, now including Sodium Extra, Entity Culling and
+  ModernFix where builds exist), and Crest profiles also get
+  the essentials bundle (AppleSkin, Jade, Xaero's Minimap +
+  World Map). Both are toggleable in Settings > Mods & Loaders,
+  and the Mods page buttons remain for manual reinstalls.
+- The Crest version picker is curated to supported lines:
+  26.x (except 26.4 for now), 1.21.x, 1.20.x, 1.19.x, 1.18.x,
+  1.17.x, 1.16.x, 1.12.x, 1.8.x and 1.7.x. The Vanilla profile
+  still lists every release.
+- Version-picker notes rewritten short and plain — no mod
+  name-dropping, no other-launcher references.
+
 ## [1.0.0-alpha.13] - 2026-12-16
 
 - Launcher version bumped to `1.0.0-alpha.13` (npm/Tauri/Rust/Arch

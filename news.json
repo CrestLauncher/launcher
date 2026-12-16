@@ -1,6 +1,14 @@
 [
   {
     "date": "2026-12-16",
+    "title": "Alpha.14 is out",
+    "body": [
+      "Presets now install themselves: first launch of a modded version automatically downloads the performance bundle (Sodium and friends) — and on Crest profiles, essentials too (AppleSkin, Jade, Xaero's Minimap + World Map). Miss a build for your version? It's skipped and quietly fills in later once the mod ships it.",
+      "The Crest version picker is trimmed to supported lines (26.x except 26.4 for now, 1.21.x down through 1.7.x), and its notes now say a lot less — on purpose. Vanilla still lists everything."
+    ]
+  },
+  {
+    "date": "2026-12-16",
     "title": "Alpha.13 is out",
     "body": [
       "This one brings the performance preset: one click in the Mods page installs the FPS bundle for your loader (Sodium and friends), fresh instances start with fast graphics defaults, and Settings gains a JVM performance preset plus a Force discrete GPU toggle for hybrid laptops.",
