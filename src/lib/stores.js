@@ -36,6 +36,8 @@ export const launchState = writable("ready"); // ready | working | running | err
 // Granular stage text shown on the launch button while "working"
 // (e.g. "Installing performance mods…", "Downloading Java 25…").
 export const launchStatus = writable("");
+// Self-updater dialog: { active, phase, value(0..100) }.
+export const updateState = writable({ active: false, phase: "", value: 0 });
 
 export function pushLine(kind, message, ts) {
   consoleLines.update((l) => {

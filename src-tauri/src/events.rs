@@ -98,6 +98,24 @@ pub fn status(app: &AppHandle, s: &str) {
     let _ = app.emit("console://status", s);
 }
 
+/// Self-updater progress: phase text + a 0..100 bar value, for the
+/// launcher's own update dialog (download -> verify -> install).
+pub fn update_progress(app: &AppHandle, phase: &str, value: u8) {
+    let _ = app.emit(
+        "update://progress",
+        UpdateProgressEvent {
+            phase: phase.to_string(),
+            value,
+        },
+    );
+}
+
+#[derive(Serialize, Clone)]
+struct UpdateProgressEvent {
+    phase: String,
+    value: u8,
+}
+
 /// Small user-facing notification. The frontend listens for "console://toast"
 /// (App.svelte); currently unused server-side but part of the event API.
 #[allow(dead_code)]

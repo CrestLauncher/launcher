@@ -15,6 +15,7 @@
     addonDisplay,
     launchState,
     launchStatus,
+    updateState,
     consoleOpen,
     patchSettings,
     settings,
@@ -275,11 +276,13 @@
   const statusText = $derived(
     $launchState === "working"
       ? "LAUNCHING..."
-      : $launchState === "running"
-        ? "GAME RUNNING"
-        : $launchState === "error"
-          ? "ERROR — SEE CONSOLE"
-          : "READY TO LAUNCH"
+      : $launchState === "loading"
+        ? "LOADING MINECRAFT"
+        : $launchState === "running"
+          ? "GAME RUNNING"
+          : $launchState === "error"
+            ? "ERROR — SEE CONSOLE"
+            : "READY TO LAUNCH"
   );
 
   let launching = $state(false);
@@ -291,7 +294,7 @@
   let updateInfo = $state(null); // deferred update waiting for idle
   let applyingUpdate = $state(false);
   let lastDeferAt = 0;
-  const launchBusy = () => $launchState === "running" || $launchState === "working";
+  const launchBusy = () => $launchState === "running" || $launchState === "working" || $launchState === "loading";
   async function maybeCheckForUpdate(initial = false) {
     // Brief delay on the first check so restored settings
     // (autoUpdateLauncher) land first.
@@ -337,6 +340,7 @@
       }
     } finally {
       applyingUpdate = false;
+      updateState.set({ active: false, phase: "", value: 0 });
     }
   }
   // The moment the launcher goes idle (game closed / launch failed
@@ -436,7 +440,7 @@
     // Launching always shows the console (reopens it if hidden) so
     // download/launch progress and errors are visible.
     if (!$consoleOpen) consoleOpen.set(true);
-    if (launching || $launchState === "working") return;
+    if (launching || $launchState === "working" || $launchState === "loading") return;
     launching = true;
     // Optimistic: show activity immediately, before the backend starts,
     // so the button never sits silent while presets/preflight run.
@@ -748,13 +752,13 @@
   />
 {/if}
 <section class="hero" class:picking={open} class:detail-open={open && view === "detail"} aria-label="Launch">
-  <div class="launch" class:busy={launching || $launchState === "working"} id="launch" aria-label="Launch">
+  <div class="launch" class:busy={launching || $launchState === "working" || $launchState === "loading"} id="launch" aria-label="Launch">
     <button type="button" class="launch-go" id="launch-go" onclick={launch} title={$profileSummary}>
       <span class="launch-main">
         <strong>LAUNCH {$selectedVersion}</strong>
         <span>
           <Icon name="Play" />
-          <em style="font-style:normal" id="launch-status">{$launchState === "ready" ? $profileSummary : $launchState === "working" ? ($launchStatus || `LAUNCHING ${($selectedLoader + " " + (addonDisplay($selectedAddon) ?? "")).trim().toUpperCase()}`) : statusText}</em>
+          <em style="font-style:normal" id="launch-status">{$launchState === "ready" ? $profileSummary : ($launchState === "working" || $launchState === "loading") ? ($launchStatus || statusText) : statusText}</em>
         </span>
       </span>
     </button>
@@ -775,7 +779,7 @@ aria-expanded={open}
       {cancelling ? "Cancelling…" : "Cancel download"}
     </button>
   {/if}
-  {#if $launchState === "running"}
+  {#if $launchState === "running" || $launchState === "loading"}
     <button type="button" class="cancel-download kill-mc" onclick={killGame} disabled={killing}>
       {killing ? "Stopping…" : "Kill Minecraft"}
     </button>

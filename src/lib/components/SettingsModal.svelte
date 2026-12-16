@@ -2,7 +2,7 @@
   import Icon from "./Icon.svelte";
   import * as api from "../api.js";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { settings, refreshSettings, patchSettings, toast, launchState } from "../stores.js";
+  import { settings, refreshSettings, patchSettings, toast, launchState, updateState } from "../stores.js";
 
   let { open = $bindable(false) } = $props();
 
@@ -100,6 +100,7 @@
           : `Update failed: ${m}`;
     } finally {
       applyingUpdate = false;
+      updateState.set({ active: false, phase: "", value: 0 });
     }
   }
 
@@ -224,7 +225,7 @@
         </div>
         <div class="m-foot">
           <a href="https://github.com/corecommit" aria-label="GitHub" onclick={(e) => { e.preventDefault(); openUrl("https://github.com/corecommit").catch(() => window.open("https://github.com/corecommit", "_blank")); }}><Icon name="GitHub" /></a>
-          <button type="button" class="version-btn">v1.0.0-alpha.17</button>
+          <button type="button" class="version-btn">v1.0.0-alpha.18</button>
         </div>
       </aside>
 
@@ -303,7 +304,7 @@
                 <span class="s-sub">Check GitHub for the newest Crest Launcher release</span>
               </span>
               <span class="upd-btns">
-                {#if availUpdate}<button type="button" class="upd-go" onclick={applyFromSettings} disabled={applyingUpdate || $launchState === "running" || $launchState === "working"}>{applyingUpdate ? "Updating…" : $launchState === "running" || $launchState === "working" ? "Close the game to update" : "Update now"}</button>{/if}
+                {#if availUpdate}<button type="button" class="upd-go" onclick={applyFromSettings} disabled={applyingUpdate || $launchState === "running" || $launchState === "loading" || $launchState === "working"}>{applyingUpdate ? "Updating…" : $launchState === "running" || $launchState === "loading" || $launchState === "working" ? "Close the game to update" : "Update now"}</button>{/if}
                 <button type="button" onclick={checkUpdatesNow} disabled={checkingUpdate}>{checkingUpdate ? "Checking…" : "Check now"}</button>
               </span>
             </div>

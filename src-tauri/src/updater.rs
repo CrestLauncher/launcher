@@ -372,10 +372,12 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
         ConsoleLineKind::Info,
         &format!("[Updater] Downloading Crest Launcher {} ({safe_name})...", info.latest),
     );
+    events::update_progress(&app, "Downloading update…", 0);
     let h = app.clone();
     http::download_file(&asset_url, &dest, None, asset_size, &move |done, total| {
         let p = done.saturating_mul(90) / total.max(1);
         events::progress(&h, p as u8, "");
+        events::update_progress(&h, "Downloading update…", p as u8);
     })
     .await
     .map_err(|e| format!("Update download failed: {e}"))?;
@@ -392,6 +394,7 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
     if let Some(sums_url) = sums_url {
         if let Ok(text) = http::get_text(&sums_url).await {
             if let Some(expected) = parse_sums(&text, &safe_name) {
+                events::update_progress(&app, "Verifying update…", 92);
                 let actual = sha256_file(&dest).await?;
                 if actual != expected {
                     let _ = tokio::fs::remove_file(&dest).await;
@@ -417,6 +420,7 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
 
     let lower = safe_name.to_lowercase();
     if lower.ends_with("-setup.exe") {
+        events::update_progress(&app, "Running installer…", 96);
         std::process::Command::new(&dest)
             .spawn()
             .map_err(|e| format!("Failed to launch installer: {e}"))?;
@@ -428,6 +432,7 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
         app.exit(0);
     }
     if lower.ends_with(".appimage") {
+        events::update_progress(&app, "Installing update…", 96);
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         let mut tmp_os = exe.as_os_str().to_owned();
         tmp_os.push(".tmp");

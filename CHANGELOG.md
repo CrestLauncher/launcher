@@ -2,6 +2,17 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.18] - 2026-12-16
+
+- Launcher version bumped to `1.0.0-alpha.18` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- The self-updater now shows a dialog with a real progress bar —
+  "Downloading update…", "Verifying update…", "Installing update…" — instead
+  of working silently in the background.
+- Launching now has a proper **Loading Minecraft…** stage: the button only
+  switches to "GAME RUNNING" once the game window/renderer is actually up
+  (with a timeout fallback), instead of the instant the JVM starts.
+
 ## [1.0.0-alpha.17] - 2026-12-16
 
 - Launcher version bumped to `1.0.0-alpha.17` (npm/Tauri/Rust/Arch

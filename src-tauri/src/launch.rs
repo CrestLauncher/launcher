@@ -969,6 +969,15 @@ async fn ensure_offline_skin_pack(
     Ok(())
 }
 
+/// Log substrings that mean the client has created its window / GL context.
+/// Vanilla prints "Backend library: LWJGL" for every loader; the others are
+/// belt-and-braces for different render paths.
+fn client_ready_marker(line: &str) -> bool {
+    line.contains("Backend library: LWJGL")
+        || line.contains("OpenGL Renderer:")
+        || line.contains("Sound engine started")
+}
+
 pub(crate) async fn launch_game_inner(
     handle: AppHandle,
     version_id: String,
@@ -1310,7 +1319,13 @@ pub(crate) async fn launch_game_inner(
     let stderr = child.stderr.take().expect("stderr piped");
     let child = Arc::new(tokio::sync::Mutex::new(child));
 
+    // The process is up, but the client takes many seconds to create its
+    // window and reach the menu. Stay in "loading" until the log shows the
+    // renderer/window is up, then flip to "running". A timeout is the safety
+    // net so the button can never stick on "loading".
+    let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let h2 = handle.clone();
+    let ready2 = ready.clone();
     tauri::async_runtime::spawn(async move {
         let mut out = BufReader::new(stdout).lines();
         while let Ok(Some(line)) = out.next_line().await {
@@ -1322,6 +1337,20 @@ pub(crate) async fn launch_game_inner(
             if let Some(p) = l.strip_prefix("[PROGRESS] ").and_then(|s| s.trim().parse::<u8>().ok()) {
                 events::progress(&h2, p, "");
             }
+            if !ready2.load(std::sync::atomic::Ordering::SeqCst) && client_ready_marker(l) {
+                ready2.store(true, std::sync::atomic::Ordering::SeqCst);
+                events::status(&h2, "");
+                events::state(&h2, "running");
+            }
+        }
+    });
+    let h_ready = handle.clone();
+    let ready3 = ready.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(150)).await;
+        if !ready3.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            events::status(&h_ready, "");
+            events::state(&h_ready, "running");
         }
     });
     let h3 = handle.clone();
@@ -1399,7 +1428,8 @@ pub(crate) async fn launch_game_inner(
         .await;
     }
     events::progress(&handle, 100, "");
-    events::state(&handle, "running");
+    events::state(&handle, "loading");
+    events::status(&handle, "Loading Minecraft…");
     events::log(&handle, ConsoleLineKind::Ok, &format!("[Crest Launcher] Game launched successfully (pid {pid:?})"));
     Ok(serde_json::json!({ "launched": version_id, "pid": pid }))
 }

@@ -21,6 +21,7 @@
     consoleLines,
     launchState,
     launchStatus,
+    updateState,
     toasts,
     pushLine,
     refreshSettings,
@@ -198,9 +199,16 @@
         launchState.set(e.payload);
         // Stage text only applies while launching; clear it on any
         // terminal/transitional state so a stale line can't linger.
-        if (e.payload !== "working") launchStatus.set("");
+        if (e.payload !== "working" && e.payload !== "loading") launchStatus.set("");
       }),
       await listen("console://status", (e) => launchStatus.set(e.payload || "")),
+      await listen("update://progress", (e) =>
+        updateState.set({
+          active: true,
+          phase: e.payload?.phase || "",
+          value: e.payload?.value || 0,
+        }),
+      ),
       await listen("console://toast", (e) => {
         toasts.update((t) => [...t, { ...e.payload, id: Math.random() }]);
       }),
@@ -363,6 +371,20 @@
   </div>
 {/if}
 
+<!-- ================= Self-update dialog ================= -->
+{#if $updateState.active}
+  <div class="update-layer" role="dialog" aria-modal="true" aria-label="Updating Crest Launcher">
+    <div class="update-card">
+      <h3>Updating Crest Launcher</h3>
+      <p class="update-phase">{$updateState.phase || "Downloading update…"}</p>
+      <div class="update-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={$updateState.value}>
+        <span style={`width:${Math.max(2, Math.min(100, $updateState.value))}%`}></span>
+      </div>
+      <p class="update-hint">The launcher restarts automatically when it's done.</p>
+    </div>
+  </div>
+{/if}
+
 <!-- ================= Toasts ================= -->
 <div class="toasts" aria-live="polite">
   {#each $toasts as t (t.id)}
@@ -382,4 +404,38 @@
 
 <style>
   .drawer-layer { position: fixed; inset: 0; z-index: 60; }
+  .update-layer {
+    position: fixed; inset: 0; z-index: 70;
+    display: grid; place-items: center;
+    background: rgba(0, 0, 0, .55);
+  }
+  .update-card {
+    width: min(420px, 86vw);
+    padding: 22px 24px 18px;
+    border-radius: 14px;
+    background: var(--panel);
+    border: 1px solid #2a2a2a;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .5);
+  }
+  .update-card h3 {
+    margin: 0 0 6px;
+    font: 600 18px var(--font-display);
+    color: var(--text);
+  }
+  .update-phase {
+    margin: 0 0 12px;
+    font: 500 13px var(--font-ui);
+    color: var(--text-dim);
+  }
+  .update-bar { height: 8px; border-radius: 5px; overflow: hidden; background: #1a1a1a; }
+  .update-bar span {
+    display: block; height: 100%;
+    background: var(--accent);
+    transition: width .25s ease-out;
+  }
+  .update-hint {
+    margin: 12px 0 0;
+    font: 500 11px var(--font-ui);
+    color: var(--text-dim);
+  }
 </style>
