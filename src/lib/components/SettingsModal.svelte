@@ -86,7 +86,10 @@
         : `You're up to date (${info.current}).`;
     } catch (e) {
       availUpdate = null;
-      updateMsg = `Couldn't check for updates (${e?.message || e}).`;
+      const m = e?.message || String(e);
+      // Backend rate-limit errors already read like a sentence;
+      // don't wrap them in the generic technical prefix.
+      updateMsg = /rate limit/i.test(m) ? `${m}.` : `Couldn't check for updates (${m}).`;
     } finally {
       checkingUpdate = false;
     }

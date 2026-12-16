@@ -196,7 +196,29 @@ fn latest_cache() -> &'static tokio::sync::Mutex<Option<(String, Value)>> {
     CACHE.get_or_init(|| tokio::sync::Mutex::new(None))
 }
 
-async fn fetch_latest() -> Result<Value, String> {
+fn latest_cache_file(app: &AppHandle) -> std::path::PathBuf {
+    crate::paths::cache_dir(app)
+        .join("updates")
+        .join("latest-release-cache.json")
+}
+
+async fn load_persisted_latest(app: &AppHandle) -> Option<(String, Value)> {
+    let text = tokio::fs::read_to_string(latest_cache_file(app)).await.ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    Some((v["etag"].as_str()?.to_string(), v["release"].clone()))
+}
+
+async fn fetch_latest(app: &AppHandle) -> Result<Value, String> {
+    // Seed the in-memory cache from disk once per process: with the
+    // persisted ETag, even the first poll after a restart is a free
+    // 304 instead of burning API quota on every launch. (On shared
+    // carrier NAT IPs the unauthenticated 60/hr budget is mostly
+    // spent by strangers, so free polls are the whole game.)
+    if latest_cache().lock().await.is_none() {
+        if let Some(pair) = load_persisted_latest(app).await {
+            *latest_cache().lock().await = Some(pair);
+        }
+    }
     let cached_etag = {
         let guard = latest_cache().lock().await;
         guard.as_ref().map(|(e, _)| e.clone())
@@ -206,6 +228,15 @@ async fn fetch_latest() -> Result<Value, String> {
     match fresh {
         Some(v) => {
             if let Some(e) = etag {
+                let file = latest_cache_file(app);
+                if let Some(dir) = file.parent() {
+                    let _ = tokio::fs::create_dir_all(dir).await;
+                }
+                let _ = tokio::fs::write(
+                    &file,
+                    serde_json::json!({ "etag": e, "release": v }).to_string(),
+                )
+                .await;
                 *latest_cache().lock().await = Some((e, v.clone()));
             }
             Ok(v)
@@ -222,8 +253,8 @@ async fn fetch_latest() -> Result<Value, String> {
 
 /// Check GitHub for a newer Crest Launcher release.
 #[tauri::command]
-pub async fn check_for_update() -> Result<UpdateInfo, String> {
-    let release = fetch_latest().await?;
+pub async fn check_for_update(app: AppHandle) -> Result<UpdateInfo, String> {
+    let release = fetch_latest(&app).await?;
     update_info_from_release(&release)
 }
 
@@ -287,7 +318,7 @@ async fn try_pkexec_install(app: &AppHandle, argv: &[String]) -> bool {
 /// platform allows, and return a human-readable outcome.
 #[tauri::command]
 pub async fn apply_update(app: AppHandle) -> Result<String, String> {
-    let release = fetch_latest().await?;
+    let release = fetch_latest(&app).await?;
     let info = update_info_from_release(&release)?;
     if !info.available {
         return Ok(format!("You're up to date (Crest Launcher {}).", info.current));

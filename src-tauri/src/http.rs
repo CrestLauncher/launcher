@@ -168,6 +168,25 @@ pub async fn get_json_conditional(
     if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
         return Ok((None, resp_etag));
     }
+    if resp.status() == reqwest::StatusCode::FORBIDDEN
+        || resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS
+    {
+        // GitHub API quota for this IP is exhausted (60/hr
+        // unauthenticated, shared on carrier NATs). Say so like a
+        // human, with the reset window when the headers give one.
+        let reset = resp
+            .headers()
+            .get("x-ratelimit-reset")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<i64>().ok());
+        return Err(match reset {
+            Some(t) => {
+                let mins = ((t - chrono::Utc::now().timestamp()).max(0) / 60) + 1;
+                format!("GitHub rate limit reached — try again in ~{mins} min")
+            }
+            None => "GitHub rate limit reached — try again later".to_string(),
+        });
+    }
     if !resp.status().is_success() {
         return Err(format!("HTTP {} for {url}", resp.status()));
     }
