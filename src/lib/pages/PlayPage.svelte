@@ -1248,14 +1248,16 @@ aria-expanded={menu}
   /* align-self:stretch + safe centering: plain centering overflows
      both ends when the text is tall (top clipped under the header
      pill, bottom clipped at the panel edge, scroll can't reach it). */
-  .d-info { display: flex; align-self: stretch; justify-content: safe center; flex-direction: column; min-width: 0; padding: 8px 20px 8px 4px; overflow-y: auto; animation: detail-in .16s ease-out backwards; }
+  .d-info { display: flex; align-self: stretch; justify-content: safe center; flex-direction: column; gap: 12px; min-width: 0; padding: 8px 24px 8px 12px; overflow-y: auto; animation: detail-in .16s ease-out backwards; }
   @keyframes detail-in {
     from { opacity: 0; }
     to   { opacity: 1; }
   }
+  .d-info > * { flex: none; }
   .d-info p { color: var(--text); }
+  .d-info .d-desc { font: 400 14px/1.6 var(--font-ui); }
   .d-info .d-date { font-weight: 700; color: #fff; }
-  .d-addons { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; }
+  .d-addons { display: flex; align-items: center; gap: 10px; }
   .d-addons h3 { font: 600 20px var(--font-display); margin-right: 4px; }
   .tile { position: relative; width: 32px; height: 32px; border-radius: 7px; background: var(--tile); display: grid; place-items: center; transition: background .15s, transform .15s; }
   .tile:hover { background: #34373c; }
@@ -1273,9 +1275,10 @@ aria-expanded={menu}
     font: 700 10px/1 var(--font-ui);
     animation: pop-in .18s ease-out both;
   }
-  .pick { align-self: flex-start; height: 32px; padding: 0 12px; background: var(--accent); color: #fff; border-radius: 6px; font: 700 14px var(--font-display); letter-spacing: .2px; transition: background .18s, filter .15s, transform .15s; }
+  .pick { align-self: flex-start; height: 36px; padding: 0 18px; background: var(--accent); color: #fff; border-radius: 6px; font: 700 14px var(--font-display); letter-spacing: .2px; transition: background .18s, filter .15s, transform .15s; }
   .pick:hover { filter: brightness(1.1); }
   .pick.done { background: #1f9d55; animation: pop-in .2s ease-out backwards; }
-  .d-info .d-note { margin-top: 6px; min-height: 14px; font: 500 12.5px/1.5 var(--font-display); color: #9a9a9a; }
+  .d-info .d-note:empty { display: none; }
+  .d-info .d-note { font: 500 12.5px/1.5 var(--font-display); color: #9a9a9a; }
   @media (prefers-reduced-motion: reduce) { .vcard, .loader-btn .chev { transition: none; } }
 </style>

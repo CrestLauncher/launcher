@@ -296,7 +296,7 @@
       {#each [1, 2, 3, 4, 5, 6] as n (n)}
         <div class="sk sk-skin" aria-hidden="true">
           <span class="sk-line sk-skin-bar"></span>
-          <span class="sk sk-skin-face"></span>
+          <img class="sk-model sk-skin-model" src="/assets/skin-skeleton.svg" alt="" />
           <span class="sk-line sk-skin-foot"></span>
         </div>
       {/each}
@@ -312,7 +312,7 @@
           {#if posed[s.uuid]}
             <img class="face" src={posed[s.uuid]} alt={s.name} onerror={(e) => imgFallback(e, s)} />
           {:else}
-            <span class="sk sk-face"></span>
+            <img class="sk-model" src="/assets/skin-skeleton.svg" alt="" aria-hidden="true" />
           {/if}
         </div>
         <div class="foot">
@@ -410,7 +410,9 @@
   .grid.loading { opacity: .55; pointer-events: none; transition: opacity .18s; }
   .sk-skin { display: flex; flex-direction: column; padding: 10px; gap: 10px; aspect-ratio: 31 / 60; height: calc(((100cqw - 110px) / 6) * 60 / 31); }
   .sk-skin-bar { width: 72%; }
-  .sk-skin-face { width: 96px; height: 96px; margin: auto; flex: none; }
+  .sk-skin-model { flex: 1; }
+  .sk-model { height: 100%; width: 100%; min-height: 0; object-fit: contain; animation: sk-pulse 1.3s ease-in-out infinite; }
+  @keyframes sk-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
   .sk-skin-foot { width: 48%; margin-top: auto; }
   .skin {
     position: relative; display: flex; flex-direction: column; text-align: center;
@@ -426,7 +428,6 @@
   .skin .rank { text-align: left; font: 400 11px var(--font-ui); color: var(--muted); padding: 3px 5px 0; }
   .skin .art { flex: 1; min-height: 0; display: grid; place-items: center; font: 500 15px var(--font-ui); color: var(--text); padding: 0 4px; }
   .skin .art img.face { height: 100%; width: auto; max-width: 100%; object-fit: contain; }
-  .skin .art .sk-face { width: 64px; height: 64px; border-radius: 10px; }
   .skin .foot { display: flex; justify-content: space-between; padding: 0 5px 4px; font: 400 9px var(--font-ui); color: var(--muted); }
   .skin .foot span { display: inline-flex; align-items: center; gap: 2px; }
   .skin .foot :global(svg) { width: 9px; height: 9px; }

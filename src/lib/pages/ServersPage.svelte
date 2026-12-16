@@ -306,7 +306,7 @@
   .mode:hover { background: #1a1a1a; }
   .mode :global(svg) { width: 14px; height: 14px; transition: transform .18s ease-out; }
   .mode[aria-expanded="true"] :global(svg) { transform: rotate(180deg); }
-  .tagrow { display: flex; gap: 6px; overflow-x: auto; padding: 12px 40px 0 44px; scrollbar-width: none; }
+  .tagrow { display: flex; flex-wrap: wrap; flex: none; gap: 8px; padding: 12px 40px 0 44px; }
   .tagrow button { flex: none; padding: 5px 12px; border-radius: 999px; background: var(--card); font: 500 13px var(--font-ui); color: var(--text-mute); transition: background .15s, color .15s; }
   .tagrow button:hover { background: #1a1a1a; color: var(--text); }
   .tagrow button[aria-pressed="true"] { background: #2a2a2a; color: var(--text); }
