@@ -30,6 +30,10 @@ All notable changes to Crest Launcher are documented here.
   scrolling sideways, so no tag is hidden off-screen.
 - The Skins page shows a pulsing skeleton model while skins
   load.
+- Offline applied skins now target the Steve texture on versions
+  before 1.8, where the Alex default skin did not exist. Fresh
+  instances also start with Fast graphics, entity shadows off and
+  an 8-chunk render distance.
 
 ## [1.0.0-alpha.14] - 2026-12-16
 

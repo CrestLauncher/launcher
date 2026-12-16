@@ -667,6 +667,36 @@ fn java_uuid_hash(uuid: &str) -> i32 {
     ((most ^ (most >> 32) ^ least ^ (least >> 32)) as u32) as i32
 }
 
+fn offline_skin_asset_path(version_id: &str, uuid: &str) -> String {
+    let (major, minor, patch) = version_tuple(version_id);
+    let hash = java_uuid_hash(uuid);
+    if (major, minor, patch) >= (1, 19, 3) {
+        const NAMES: [&str; 9] = [
+            "alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri",
+        ];
+        let idx = hash.rem_euclid(18) as usize;
+        let (model, name) = if idx < 9 {
+            ("slim", NAMES[idx])
+        } else {
+            ("wide", NAMES[idx - 9])
+        };
+        format!("assets/minecraft/textures/entity/player/{model}/{name}.png")
+    } else {
+        // Alex was introduced in 1.8. Before that, every default player
+        // used the Steve texture regardless of UUID hash.
+        let slim = (major, minor) >= (1, 8) && hash & 1 != 0;
+        let path = match (major, minor, slim) {
+            (_, _, true) if (major, minor) < (1, 6) => {
+                "assets/minecraft/textures/mob/alex.png"
+            }
+            (_, _, true) => "assets/minecraft/textures/entity/alex.png",
+            _ if (major, minor) < (1, 6) => "assets/minecraft/textures/mob/steve.png",
+            _ => "assets/minecraft/textures/entity/steve.png",
+        };
+        path.to_string()
+    }
+}
+
 fn crc32(data: &[u8]) -> u32 {
     let mut table = [0u32; 256];
     for (i, slot) in table.iter_mut().enumerate() {
@@ -748,7 +778,7 @@ async fn seed_fast_options(game_dir: &std::path::Path, handle: &AppHandle) {
         return;
     }
     const BODY: &str =
-        "enableVsync:false\nmaxFramerate:260\nparticles:2\nentityDistanceScaling:0.75\nfullscreen:false\n";
+        "enableVsync:false\nmaxFramerate:260\ngraphicsMode:0\nentityShadows:false\nrenderDistance:8\nparticles:2\nentityDistanceScaling:0.75\nfullscreen:false\n";
     match tokio::fs::write(&options, BODY).await {
         Ok(()) => events::log(
             handle,
@@ -902,45 +932,10 @@ async fn ensure_offline_skin_pack(
                 .await
                 .map_err(|e| e.to_string())?;
             let meta = pack_meta(version_id);
-            // Target only the default-skin variant this account's
-            // UUID is assigned, so other profile-less players keep
-            // their own looks. ≥1.19.3: floorMod(hash, 18) indexes
-            // slim[alex..zuri] then wide[alex..zuri] (verified
-            // against the 1.21.5 client jar's static initializer).
-            // Older: odd hash -> Alex (slim), even -> Steve.
             let mut entries = vec![("pack.mcmeta".to_string(), meta.into_bytes())];
-            let (major, minor, patch) = version_tuple(version_id);
-            let hash = java_uuid_hash(&account.uuid);
-            if (major, minor, patch) >= (1, 19, 3) {
-                const NAMES: [&str; 9] = [
-                    "alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri",
-                ];
-                let idx = hash.rem_euclid(18) as usize;
-                let (model, name) = if idx < 9 {
-                    ("slim", NAMES[idx])
-                } else {
-                    ("wide", NAMES[idx - 9])
-                };
-                entries.push((
-                    format!("assets/minecraft/textures/entity/player/{model}/{name}.png"),
-                    bytes,
-                ));
-            } else {
-                let slim = hash & 1 != 0;
-                // entity/ paths since the 1.6 assets rework (verified
-                // in the 1.8.9 jar); mob/ is the pre-1.6 layout.
-                let path = match (major, minor, slim) {
-                    (_, _, true) if (major, minor) < (1, 6) => {
-                        "assets/minecraft/textures/mob/alex.png"
-                    }
-                    (_, _, true) => "assets/minecraft/textures/entity/alex.png",
-                    _ if (major, minor) < (1, 6) => {
-                        "assets/minecraft/textures/mob/steve.png"
-                    }
-                    _ => "assets/minecraft/textures/entity/steve.png",
-                };
-                entries.push((path.to_string(), bytes));
-            }
+            // Replace only this account's default texture so unrelated
+            // profile-less players keep their own looks.
+            entries.push((offline_skin_asset_path(version_id, &account.uuid), bytes));
             tokio::fs::write(&pack_path, zip_stored(&entries))
                 .await
                 .map_err(|e| e.to_string())?;
@@ -1474,6 +1469,32 @@ mod tests {
         assert_eq!(offline_uuid("Steve"), offline_uuid("Steve"));
         assert_ne!(offline_uuid("Steve"), offline_uuid("Alex"));
         assert_eq!(offline_uuid("Steve").len(), 36); // dashed 8-4-4-4-12
+    }
+
+    #[test]
+    fn offline_skin_paths_match_the_versions_default_skin_assets() {
+        let steve_uuid = offline_uuid("Steve");
+        let alex_uuid = offline_uuid("Alex");
+        assert_eq!(
+            offline_skin_asset_path("1.7.10", &steve_uuid),
+            "assets/minecraft/textures/entity/steve.png"
+        );
+        assert_eq!(
+            offline_skin_asset_path("1.8.9", &steve_uuid),
+            "assets/minecraft/textures/entity/alex.png"
+        );
+        assert_eq!(
+            offline_skin_asset_path("1.8.9", &alex_uuid),
+            "assets/minecraft/textures/entity/steve.png"
+        );
+        assert_eq!(
+            offline_skin_asset_path("1.5.2", &steve_uuid),
+            "assets/minecraft/textures/mob/steve.png"
+        );
+        assert_eq!(
+            offline_skin_asset_path("1.19.3", &steve_uuid),
+            "assets/minecraft/textures/entity/player/wide/efe.png"
+        );
     }
 
     #[test]
