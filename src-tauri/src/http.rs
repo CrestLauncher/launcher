@@ -677,7 +677,7 @@ async fn download_ranged(
         .map_err(|e| e.to_string())?;
     let mut hasher = sha1::Sha1::new();
     let mut assembled: u64 = 0;
-    let mut buf = [0u8; 262144];
+    let mut buf = vec![0u8; 262144];
     for part in &parts {
         use tokio::io::AsyncReadExt;
         let mut f = tokio::fs::File::open(part)
