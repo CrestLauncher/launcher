@@ -2,6 +2,21 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.11] - 2026-12-16
+
+- Launcher version bumped to `1.0.0-alpha.11` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- The Mods pager now sits at the end of the scrollable results
+  (scroll down to reach it; paging still returns to the top).
+- Microsoft sign-in now opens a launcher-styled modal with the
+  device code, Copy button and live waiting state (the actual
+  sign-in still opens in your browser, as Microsoft requires).
+- Recent Servers show each server's icon (older entries are
+  backfilled by a one-time ping, which also refreshes player
+  counts), row text truncates cleanly when the window narrows,
+  and mod installs auto-select your profile's modloader instead
+  of asking every time.
+
 ## [1.0.0-alpha.10] - 2026-12-15
 
 - Launcher version bumped to `1.0.0-alpha.10` (npm/Tauri/Rust/Arch

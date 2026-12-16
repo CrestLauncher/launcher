@@ -156,7 +156,7 @@ jobs:
       - name: Build
         run: |
           # WiX/MSI only accepts numeric prerelease identifiers, so beta
-          # versions (1.0.0-alpha.10) ship the NSIS installer only.
+          # versions (1.0.0-alpha.11) ship the NSIS installer only.
           version=$(node -p "require('./package.json').version")
           if [[ "$version" == *-* ]]; then
             bundles=nsis
