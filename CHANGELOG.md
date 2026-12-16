@@ -2,6 +2,25 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.13] - 2026-12-16
+
+- Launcher version bumped to `1.0.0-alpha.13` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- The "What's new" dialog now speaks human: entries are written
+  in plain language and developer-only details stay in the
+  Changelog panel where they belong.
+- The Crest version picker is curated to supported versions
+  (26.x, the newest 1.21.x, 1.20.1, 1.16.5); the Vanilla profile
+  keeps the full version list.
+- New Performance preset in the Mods page installs the FPS mod
+  bundle for your loader (Sodium and friends) in one click —
+  mods without a build for your version are skipped. Fresh
+  instances also get fast graphics defaults, and the RAM slider
+  now shows the recommended amount for your machine.
+- Settings gains a one-click JVM performance preset and a
+  "Force discrete GPU" toggle for hybrid laptops, so the game
+  stops silently running on the weak integrated GPU.
+
 ## [1.0.0-alpha.12] - 2026-12-16
 
 - Launcher version bumped to `1.0.0-alpha.12` (npm/Tauri/Rust/Arch

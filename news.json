@@ -1,6 +1,22 @@
 [
   {
     "date": "2026-12-16",
+    "title": "Alpha.13 is out",
+    "body": [
+      "This one brings the performance preset: one click in the Mods page installs the FPS bundle for your loader (Sodium and friends), fresh instances start with fast graphics defaults, and Settings gains a JVM performance preset plus a Force discrete GPU toggle for hybrid laptops.",
+      "The Crest version picker is also trimmed to supported versions (26.x, newest 1.21.x, 1.20.1, 1.16.5) — Vanilla still shows everything. And if alpha.12's updater is watching, it should have fetched this for you already. Meta."
+    ]
+  },
+  {
+    "date": "2026-12-16",
+    "title": "Alpha.12 is out",
+    "body": [
+      "The launcher now updates itself: it checks for new versions in the background, downloads them safely, and installs automatically — but never while you're playing. Updates wait until you close the game. You'll also get a What's new dialog the first time you launch a new version.",
+      "Also in this release: a Delete button for installed mods, a loader choice when downloading mods (no more wrong-loader downloads), a launcher-styled Microsoft sign-in window, and fixes so installed mods, resource packs and shaders actually load in-game."
+    ]
+  },
+  {
+    "date": "2026-12-16",
     "title": "Alpha.11 is out",
     "body": [
       "Recent Servers now show each server's icon, Microsoft sign-in got a proper in-launcher window, mod installs auto-select your profile's modloader instead of asking every time, and notifications were redesigned as status cards.",
