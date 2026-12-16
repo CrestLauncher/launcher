@@ -2030,16 +2030,29 @@ const PERFORMANCE_PRESETS: &[(&str, &[&str])] = &[
             "sodium",
             "iris",
             "sodium-extra",
+            "entity-culling",
             "ferrite-core",
             "lithium",
             "immediatelyfast",
+            "modernfix",
         ],
     ),
     (
         "neoforge",
-        &["sodium", "sodium-extra", "ferrite-core", "lithium", "immediatelyfast"],
+        &[
+            "sodium",
+            "sodium-extra",
+            "entity-culling",
+            "ferrite-core",
+            "lithium",
+            "immediatelyfast",
+            "modernfix",
+        ],
     ),
-    ("forge", &["embeddium", "oculus", "ferrite-core"]),
+    (
+        "forge",
+        &["embeddium", "oculus", "entity-culling", "ferrite-core", "modernfix"],
+    ),
 ];
 
 /// Essentials bundle per loader: popular QoL mods
