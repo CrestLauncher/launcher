@@ -2,6 +2,24 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.15] - 2026-12-16
+
+- Launcher version bumped to `1.0.0-alpha.15` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- The window now opens at 1440×900 and can't shrink below that,
+  so layouts no longer crush or overlap when you resize.
+- Fixed the version-picker detail view: long descriptions no
+  longer clip under the header or push the Select button off
+  the edge — everything is reachable by scrolling.
+- The Mods page preset buttons are gone — presets already
+  install themselves on launch, so the buttons were just noise.
+- Update checks now handle GitHub's rate limits gracefully
+  (a clear "try again in a few minutes" instead of a raw HTTP
+  error), and remember the last check across restarts so they
+  stay free via 304 responses.
+- Picker notes rewritten short and plain, with no other
+  launcher references.
+
 ## [1.0.0-alpha.14] - 2026-12-16
 
 - Launcher version bumped to `1.0.0-alpha.14` (npm/Tauri/Rust/Arch

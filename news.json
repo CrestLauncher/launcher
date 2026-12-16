@@ -1,6 +1,14 @@
 [
   {
     "date": "2026-12-16",
+    "title": "Alpha.15 is out",
+    "body": [
+      "The window now opens at 1440×900 and can't shrink below that, so layouts stop crushing when you resize — and the version picker's detail view no longer clips its text under the header.",
+      "The Mods page lost its preset buttons (presets install themselves on launch anyway), and update checks now survive GitHub rate limits politely instead of showing raw HTTP errors."
+    ]
+  },
+  {
+    "date": "2026-12-16",
     "title": "Alpha.14 is out",
     "body": [
       "Presets now install themselves: first launch of a modded version automatically downloads the performance bundle (Sodium and friends) — and on Crest profiles, essentials too (AppleSkin, Jade, Xaero's Minimap + World Map). Miss a build for your version? It's skipped and quietly fills in later once the mod ships it.",
