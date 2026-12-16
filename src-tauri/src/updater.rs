@@ -260,10 +260,22 @@ fn relaunch_self() {
 /// open a terminal. Any failure (no pkexec, no auth agent, wrong
 /// password, pacman lock) returns false and the caller falls back
 /// to telling the user the manual command.
-async fn try_pkexec_install(argv: &[String]) -> bool {
+async fn try_pkexec_install(app: &AppHandle, argv: &[String]) -> bool {
     let Some(pkexec) = find_on_path("pkexec") else {
         return false;
     };
+    // Warn BEFORE the prompt appears so it never feels like a
+    // phishing jump-scare: the dialog is the OS's own Polkit prompt
+    // naming the exact install command, and Crest never sees the
+    // password — cancelling it just falls back to manual install.
+    events::log(
+        app,
+        ConsoleLineKind::Warn,
+        &format!(
+            "[Updater] Installing via your system's admin prompt (pkexec {}). Approve only if that prompt shows this install — cancelling is safe and falls back to a manual command.",
+            argv.join(" ")
+        ),
+    );
     matches!(
         tokio::process::Command::new(pkexec).args(argv).status().await,
         Ok(s) if s.success()
@@ -410,7 +422,7 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
             .iter()
             .map(|s| s.to_string())
             .collect();
-        if try_pkexec_install(&argv).await {
+        if try_pkexec_install(&app, &argv).await {
             events::log(
                 &app,
                 ConsoleLineKind::Ok,
@@ -431,7 +443,7 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
             .iter()
             .map(|s| s.to_string())
             .collect();
-        if try_pkexec_install(&argv).await {
+        if try_pkexec_install(&app, &argv).await {
             events::log(
                 &app,
                 ConsoleLineKind::Ok,
