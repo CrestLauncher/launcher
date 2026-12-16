@@ -60,11 +60,18 @@
   onMount(() => {
     fetchVersions();
     maybeCheckForUpdate(true);
-    // Re-check every 5 minutes while the Play page is open.
-    const updateTimer = setInterval(() => maybeCheckForUpdate(), 5 * 60 * 1000);
+    // Re-check every 2 minutes while the Play page is open, and
+    // immediately whenever the window regains focus. Every SECOND
+    // would be nice right up until GitHub rate-limits us into the
+    // shadow realm (60 unauthenticated API calls/hr/IP) — 2 min
+    // polling + focus checks is keen without being banned.
+    const updateTimer = setInterval(() => maybeCheckForUpdate(), 2 * 60 * 1000);
+    const onFocus = () => maybeCheckForUpdate();
+    window.addEventListener("focus", onFocus);
     window.addEventListener("crest:open-picker", openPicker);
     return () => {
       window.removeEventListener("crest:open-picker", openPicker);
+      window.removeEventListener("focus", onFocus);
       clearInterval(updateTimer);
     };
   });
