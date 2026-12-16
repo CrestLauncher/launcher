@@ -19,6 +19,11 @@ All notable changes to Crest Launcher are documented here.
   stay free via 304 responses.
 - Picker notes rewritten short and plain, with no other
   launcher references.
+- Large downloads are steadier on slow connections: progress
+  no longer floods the console, files pull in parallel chunks,
+  and interrupted downloads resume instead of restarting from
+  zero.
+- The console gained a Clear button.
 
 ## [1.0.0-alpha.14] - 2026-12-16
 
