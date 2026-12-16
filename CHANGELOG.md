@@ -10,7 +10,9 @@ All notable changes to Crest Launcher are documented here.
   so layouts no longer crush or overlap when you resize.
 - Fixed the version-picker detail view: long descriptions no
   longer clip under the header or push the Select button off
-  the edge — everything is reachable by scrolling.
+  the edge — everything is reachable by scrolling. Spacing is
+  now even, the Select button is bigger and easier to hit, and
+  empty notes collapse instead of leaving a gap.
 - The Mods page preset buttons are gone — presets already
   install themselves on launch, so the buttons were just noise.
 - Update checks now handle GitHub's rate limits gracefully
@@ -24,6 +26,10 @@ All notable changes to Crest Launcher are documented here.
   and interrupted downloads resume instead of restarting from
   zero.
 - The console gained a Clear button.
+- Server tag filters now wrap onto multiple lines instead of
+  scrolling sideways, so no tag is hidden off-screen.
+- The Skins page shows a pulsing skeleton model while skins
+  load.
 
 ## [1.0.0-alpha.14] - 2026-12-16
 
