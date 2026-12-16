@@ -20,6 +20,11 @@ All notable changes to Crest Launcher are documented here.
 - Settings gains a one-click JVM performance preset and a
   "Force discrete GPU" toggle for hybrid laptops, so the game
   stops silently running on the weak integrated GPU.
+- Arch and .deb installs now truly auto-update: after
+  downloading, the launcher asks for your password through your
+  system's own prompt and installs + restarts itself. Cancel
+  that prompt anytime and you'll get the manual install command
+  instead.
 
 ## [1.0.0-alpha.12] - 2026-12-16
 
