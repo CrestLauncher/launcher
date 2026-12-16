@@ -793,8 +793,6 @@ async fn install_version_inner(
         .map_err(|e| e.to_string())
         .and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()))?;
     let objects = idx["objects"].as_object().cloned().unwrap_or_default();
-    let n_assets = objects.len().max(1) as u64;
-    let mut done_assets = 0u64;
     // Collect into owned pairs first: avoids higher-ranked closure
     // inference issues with borrowed iterator items across async blocks.
     let entries: Vec<(String, String, u64)> = objects
@@ -806,15 +804,49 @@ async fn install_version_inner(
         })
         .filter(|(_, hash, _)| hash.len() >= 2)
         .collect();
-    let n_assets = n_assets.max(entries.len() as u64);
-    let mut tasks = futures::stream::iter(entries)
+    // Progress is based on the assets that are actually missing, and on
+    // bytes rather than object count: on a re-install almost everything is
+    // already cached, so counting every object pinned the bar at 50% until
+    // the download finished (the old 50 -> 100 jump).
+    let mut total_bytes: u64 = 0;
+    let mut missing: Vec<(String, String, u64)> = Vec::new();
+    for (name, hash, size) in entries {
+        if !paths::asset_object_path(&handle, &hash).exists() {
+            total_bytes = total_bytes.saturating_add(size);
+            missing.push((name, hash, size));
+        }
+    }
+    let total_bytes = total_bytes.max(1);
+    let done_bytes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    if !missing.is_empty() {
+        events::status(&handle, "Downloading assets…");
+    }
+    let mut tasks = futures::stream::iter(missing)
         .map(|(name, hash, size)| {
             let handle = handle.clone();
+            let done_bytes = done_bytes.clone();
             async move {
                 let url = format!("https://resources.download.minecraft.net/{}/{}", &hash[..2], hash);
                 let dest = paths::asset_object_path(&handle, &hash);
-                if let Err(e) = http::download_file(&url, &dest, Some(&hash), Some(size), &|_d, _t| {}).await {
+                let asset_done = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+                let cb = {
+                    let asset_done = asset_done.clone();
+                    let done_bytes = done_bytes.clone();
+                    move |d: u64, _t: u64| {
+                        let prev = asset_done.swap(d, std::sync::atomic::Ordering::Relaxed);
+                        if d > prev {
+                            done_bytes.fetch_add(d - prev, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    }
+                };
+                if let Err(e) = http::download_file(&url, &dest, Some(&hash), Some(size), &cb).await {
                     events::log(&handle, ConsoleLineKind::Warn, &format!("[Crest Launcher] Asset {name} failed: {e}"));
+                }
+                // Fast-path completions do not call the callback; count the
+                // remainder so the bar finishes full.
+                let done = asset_done.load(std::sync::atomic::Ordering::Relaxed);
+                if size > done {
+                    done_bytes.fetch_add(size - done, std::sync::atomic::Ordering::Relaxed);
                 }
             }
         })
@@ -822,11 +854,12 @@ async fn install_version_inner(
     use futures::StreamExt;
     while tasks.next().await.is_some() {
         check_install_cancel()?;
-        done_assets += 1;
-        if done_assets % 25 == 0 || done_assets == n_assets {
-            events::progress(&handle, (50 + done_assets * 30 / n_assets) as u8, "");
-        }
+        let done = done_bytes.load(std::sync::atomic::Ordering::Relaxed);
+        let p = (50 + done.saturating_mul(40) / total_bytes) as u8;
+        events::progress(&handle, p.min(90), "");
     }
+    // The install step emits 100 once the marker is written.
+    events::progress(&handle, 90, "");
     events::log(&handle, ConsoleLineKind::Ok, "[Crest Launcher] Assets download complete");
     check_install_cancel()?;
 

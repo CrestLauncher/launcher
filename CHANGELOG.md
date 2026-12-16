@@ -2,6 +2,21 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.17] - 2026-12-16
+
+- Launcher version bumped to `1.0.0-alpha.17` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- The launch button now shows what it's doing — "Installing performance
+  mods…", "Checking Java…", "Downloading Java 25…", "Downloading assets…",
+  "Setting up Fabric…", "Starting Minecraft…" — instead of sitting silent,
+  and it reacts the instant you click Launch.
+- Added a **Kill Minecraft** button while the game is running.
+- Auto-updates on Arch and .deb now reopen the launcher after installing;
+  the relaunch used to fail silently and leave it closed.
+- Version installs no longer stall the progress bar at 50% and then jump to
+  100%: asset progress is now measured in bytes over the assets that are
+  actually missing.
+
 ## [1.0.0-alpha.16] - 2026-12-16
 
 - Launcher version bumped to `1.0.0-alpha.16` (npm/Tauri/Rust/Arch

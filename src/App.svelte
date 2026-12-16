@@ -20,6 +20,7 @@
     page,
     consoleLines,
     launchState,
+    launchStatus,
     toasts,
     pushLine,
     refreshSettings,
@@ -193,7 +194,13 @@
            for components that want the numeric value/note */
         progress.set(e.payload);
       }),
-      await listen("console://state", (e) => launchState.set(e.payload)),
+      await listen("console://state", (e) => {
+        launchState.set(e.payload);
+        // Stage text only applies while launching; clear it on any
+        // terminal/transitional state so a stale line can't linger.
+        if (e.payload !== "working") launchStatus.set("");
+      }),
+      await listen("console://status", (e) => launchStatus.set(e.payload || "")),
       await listen("console://toast", (e) => {
         toasts.update((t) => [...t, { ...e.payload, id: Math.random() }]);
       }),

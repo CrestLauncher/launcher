@@ -14,6 +14,7 @@
     profileSummary,
     addonDisplay,
     launchState,
+    launchStatus,
     consoleOpen,
     patchSettings,
     settings,
@@ -437,12 +438,18 @@
     if (!$consoleOpen) consoleOpen.set(true);
     if (launching || $launchState === "working") return;
     launching = true;
+    // Optimistic: show activity immediately, before the backend starts,
+    // so the button never sits silent while presets/preflight run.
+    launchState.set("working");
+    launchStatus.set("Preparing launch…");
+    let started = false;
     try {
       const isVanilla = $selectedAddon === "vanilla" || $selectedAddon === "base";
       if (!isVanilla) {
         // Silently ensure the performance preset is
         // installed (already-present mods are skipped by the planner).
         if ($settings?.performancePreset !== false) {
+          launchStatus.set("Installing performance mods…");
           try {
             const presetRes = await api.ensurePerformancePreset(
               $selectedVersion,
@@ -460,6 +467,7 @@
         // already picked Crest + a loader in the picker, so there's
         // no separate consent step — missing mods just land.
         if ($selectedLoader === "Crest" && $settings?.essentialsPreset !== false) {
+          launchStatus.set("Installing essentials…");
           try {
             const essRes = await api.ensureEssentialsPreset(
               $selectedVersion,
@@ -473,6 +481,7 @@
             /* essentials are best-effort too */
           }
         }
+        launchStatus.set("Checking mods…");
         let pre = await safePreflight();
 
         // 1) Mod updates first (never applied without a choice).
@@ -488,6 +497,7 @@
           });
           if (choice === "cancel") return;
           if (choice === "update") {
+            launchStatus.set("Updating mods…");
             const res = await api.applyModUpdates($selectedVersion, $selectedLoader, $selectedAddon);
             if (res?.failed?.length) {
               toast(`Some updates failed, old versions kept: ${res.failed.join("; ")}`, "error");
@@ -519,6 +529,7 @@
           });
           if (choice === "cancel") return;
           if (choice === "install") {
+            launchStatus.set("Installing dependencies…");
             const res = await api.installMissingDeps($selectedVersion, $selectedLoader, $selectedAddon);
             if (res?.installed?.length) {
               toast(`Installed: ${res.installed.join(", ")}`, "ok");
@@ -556,13 +567,27 @@
           }
         }
       }
+      launchStatus.set("Starting Minecraft…");
+      started = true;
       await api.launchGame($selectedVersion, $selectedLoader, $selectedAddon);
     } catch (e) {
       const msg = e?.message || String(e);
       if (msg.includes("cancel")) toast("Download cancelled", "info");
       else toast(msg, "error");
+      // Backend normally resets the state; guard against an invoke-level
+      // rejection leaving the button stuck on "working".
+      if ($launchState === "working") {
+        launchState.set("ready");
+        launchStatus.set("");
+      }
     } finally {
       launching = false;
+      // Cancelled out of a dialog before the backend took over: undo the
+      // optimistic "working" so the button returns to its ready state.
+      if (!started && $launchState === "working") {
+        launchState.set("ready");
+        launchStatus.set("");
+      }
     }
   }
 
@@ -630,6 +655,23 @@
       toast(e?.message || String(e), "error");
     } finally {
       cancelling = false;
+    }
+  }
+
+  // Stop a running Minecraft process (backend kill_game).
+  let killing = $state(false);
+  async function killGame() {
+    if (killing) return;
+    killing = true;
+    try {
+      const ok = await api.killGame();
+      if (ok) toast("Minecraft stopped", "info");
+      else toast("Minecraft is not running", "info");
+      launchStatus.set("");
+    } catch (e) {
+      toast(e?.message || String(e), "error");
+    } finally {
+      killing = false;
     }
   }
 
@@ -712,7 +754,7 @@
         <strong>LAUNCH {$selectedVersion}</strong>
         <span>
           <Icon name="Play" />
-          <em style="font-style:normal" id="launch-status">{$launchState === "ready" ? $profileSummary : $launchState === "working" ? `LAUNCHING ${($selectedLoader + " " + (addonDisplay($selectedAddon) ?? "")).trim().toUpperCase()}` : statusText}</em>
+          <em style="font-style:normal" id="launch-status">{$launchState === "ready" ? $profileSummary : $launchState === "working" ? ($launchStatus || `LAUNCHING ${($selectedLoader + " " + (addonDisplay($selectedAddon) ?? "")).trim().toUpperCase()}`) : statusText}</em>
         </span>
       </span>
     </button>
@@ -731,6 +773,11 @@ aria-expanded={open}
   {#if $launchState === "working"}
     <button type="button" class="cancel-download" onclick={cancelDownload} disabled={cancelling}>
       {cancelling ? "Cancelling…" : "Cancel download"}
+    </button>
+  {/if}
+  {#if $launchState === "running"}
+    <button type="button" class="cancel-download kill-mc" onclick={killGame} disabled={killing}>
+      {killing ? "Stopping…" : "Kill Minecraft"}
     </button>
   {/if}
 
@@ -1108,6 +1155,7 @@ aria-expanded={menu}
     transition: background .15s;
   }
   .cancel-download:hover { background: rgba(30, 30, 30, .9); }
+  .cancel-download.kill-mc:hover { background: rgba(60, 16, 16, .92); border-color: rgba(255, 90, 90, .45); color: #ffb4b4; }
   .cancel-download:disabled { opacity: .6; cursor: default; }
 
   .picker:focus { outline: 0; }

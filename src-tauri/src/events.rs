@@ -91,6 +91,13 @@ pub fn state(app: &AppHandle, s: &str) {
     let _ = app.emit("console://state", s);
 }
 
+/// Human-readable stage for the launch button's second line, e.g.
+/// "Installing Minecraft 26.3…" or "Downloading Java 25…". Cleared by
+/// the frontend whenever the launch state leaves "working".
+pub fn status(app: &AppHandle, s: &str) {
+    let _ = app.emit("console://status", s);
+}
+
 /// Small user-facing notification. The frontend listens for "console://toast"
 /// (App.svelte); currently unused server-side but part of the event API.
 #[allow(dead_code)]

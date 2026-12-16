@@ -1,6 +1,22 @@
 [
   {
     "date": "2026-12-16",
+    "title": "Alpha.17 is out",
+    "body": [
+      "The launch button now tells you what's actually happening — installing performance mods, checking Java, downloading assets, setting up Fabric, starting the game — and it reacts the instant you click, instead of sitting silent for a second.",
+      "New: a Kill Minecraft button while the game is running. Also fixed: auto-updates on Arch and .deb packagings reopen the launcher instead of closing and staying closed, and version installs no longer sit at 50% before jumping to 100%."
+    ]
+  },
+  {
+    "date": "2026-12-16",
+    "title": "Alpha.16 is out",
+    "body": [
+      "Offline skins now apply in single-player on Minecraft 26.3 — the generated skin pack declared a format range the game rejects, so it was silently ignored. 26.3 now uses its real format, and future versions won't fall into the same trap.",
+      "The performance preset is a proper Lunar-style bundle now: real Entity Culling (the old entry was an unrelated Forge-only project, so Fabric and NeoForge installed nothing), plus More Culling, BadOptimizations, Noisium, Krypton and ThreadTweak. Fresh instances also start with lower render/simulation distance and faster graphics defaults."
+    ]
+  },
+  {
+    "date": "2026-12-16",
     "title": "Alpha.15 is out",
     "body": [
       "The window now opens at 1440×900 and can't shrink below that, so layouts stop crushing when you resize — and the version picker's detail view no longer clips its text under the header.",

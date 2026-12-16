@@ -278,10 +278,27 @@ fn find_on_path(prog: &str) -> Option<std::path::PathBuf> {
     })
 }
 
-fn relaunch_self() {
+fn relaunch_self(app: &AppHandle) {
     if let Ok(exe) = std::env::current_exe() {
+        // A package upgrade (pacman/apt) replaces the binary on disk, so
+        // /proc/self/exe now resolves to "<path> (deleted)". Strip that
+        // suffix so we re-exec the freshly installed file — spawning the
+        // "(deleted)" path fails, which left the launcher closed with
+        // nothing reopening after an Arch/.deb auto-update.
+        let raw = exe.to_string_lossy();
+        let cleaned = raw.strip_suffix(" (deleted)").unwrap_or(&raw);
+        let path = std::path::PathBuf::from(cleaned);
         let args: Vec<String> = std::env::args().skip(1).collect();
-        let _ = std::process::Command::new(&exe).args(&args).spawn();
+        match std::process::Command::new(&path).args(&args).spawn() {
+            Ok(_) => {}
+            Err(e) => events::log(
+                app,
+                ConsoleLineKind::Warn,
+                &format!(
+                    "[Updater] Updated, but could not restart automatically ({e}). Please reopen Crest Launcher."
+                ),
+            ),
+        }
     }
 }
 
@@ -459,7 +476,7 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
                 ConsoleLineKind::Ok,
                 "[Updater] Updated via pacman — restarting…",
             );
-            relaunch_self();
+            relaunch_self(&app);
             app.exit(0);
         }
         return Ok(format!(
@@ -480,7 +497,7 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
                 ConsoleLineKind::Ok,
                 "[Updater] Updated via apt — restarting…",
             );
-            relaunch_self();
+            relaunch_self(&app);
             app.exit(0);
         }
         return Ok(format!(

@@ -499,6 +499,7 @@ async fn ensure_java(
         );
         return Ok(p);
     }
+    events::status(app, &format!("Downloading Java {need} runtime…"));
     download_java_runtime(app, need).await
 }
 
@@ -546,9 +547,9 @@ pub async fn kill_game() -> Result<bool, String> {
         let inner = g.child.clone();
         drop(guard);
         let _ = inner.lock().await.start_kill();
-        let lock = GAME.get_or_init(|| Mutex::new(None));
-        *lock.lock().await = None;
-        crate::discord::restore_idle_presence().await;
+        // Do NOT clear GAME here: the exit watcher below is what clears
+        // it and emits "ready". Nulling it first makes the watcher return
+        // early, leaving the UI stuck on "running" after a manual kill.
         Ok(true)
     } else {
         Ok(false)
@@ -978,6 +979,7 @@ pub(crate) async fn launch_game_inner(
     let inst_dir = paths::instance_dir(&handle, &version_id);
     let marker = inst_dir.join(".installed");
     if !marker.exists() {
+        events::status(&handle, &format!("Installing Minecraft {version_id}…"));
         events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher] {version_id} is not installed yet — installing first. This can take a while."));
         crate::versions::install_version(handle.clone(), version_id.clone()).await?;
     }
@@ -1007,6 +1009,7 @@ pub(crate) async fn launch_game_inner(
     let required_major = vanilla_detail["javaVersion"]["majorVersion"]
         .as_u64()
         .and_then(|v| u32::try_from(v).ok());
+    events::status(&handle, "Checking Java…");
     let java = ensure_java(&handle, &settings, required_major, &version_id).await?;
     let major = java_major(&java);
     if let Some(m) = major {
@@ -1058,6 +1061,7 @@ pub(crate) async fn launch_game_inner(
             ),
         }
     }
+    events::status(&handle, &format!("Setting up {loader_label}…"));
     let detail = crate::loaders::apply_loader(&handle, &java, &version_id, &vanilla_detail, selection)
         .await?;
 
@@ -1294,6 +1298,7 @@ pub(crate) async fn launch_game_inner(
             .env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
             .env("__VK_LAYER_NV_optimus", "NVIDIA_only");
     }
+    events::status(&handle, &format!("Starting Minecraft {version_id}…"));
     events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher] Launching Minecraft {version_id}..."));
     let mut child = cmd
         .spawn()

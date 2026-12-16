@@ -33,6 +33,9 @@ export function restoreConsoleOpen(v) {
 export const consoleLines = writable([]);
 export const progress = writable({ value: 0, note: "" });
 export const launchState = writable("ready"); // ready | working | running | error
+// Granular stage text shown on the launch button while "working"
+// (e.g. "Installing performance mods…", "Downloading Java 25…").
+export const launchStatus = writable("");
 
 export function pushLine(kind, message, ts) {
   consoleLines.update((l) => {
