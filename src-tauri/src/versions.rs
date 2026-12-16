@@ -306,10 +306,42 @@ pub fn loaders_from_manifest(manifest: &Manifest) -> Vec<Loader> {
     // Newest first: "26.1" > "1.21" > ... > "1.8".
     majors.sort_by(|a, b| version_sort_key(&b.id).cmp(&version_sort_key(&a.id)));
 
+    let crest_majors = {
+        let filtered = crest_supported_majors(&majors);
+        if filtered.is_empty() { majors.clone() } else { filtered }
+    };
     vec![
-        Loader { id: "crest".into(), name: "Crest".into(), majors: majors.clone() },
+        Loader { id: "crest".into(), name: "Crest".into(), majors: crest_majors },
         Loader { id: "vanilla".into(), name: "Vanilla".into(), majors },
     ]
+}
+
+/// The curated Crest-profile picker list: only version lines the
+/// performance preset (and our testing) actually supports.
+/// Gold: the whole 26.x line + the newest 1.21.x patch.
+/// Silver: 1.20.1 and 1.16.5 (preset best-effort).
+/// Everything else stays available under the Vanilla profile.
+fn crest_supported_majors(majors: &[Major]) -> Vec<Major> {
+    majors
+        .iter()
+        .filter_map(|m| {
+            let subs: Vec<Sub> = match m.id.as_str() {
+                "26" => m.subs.clone(),
+                "1.21" => m.subs.first().cloned().into_iter().collect(),
+                "1.20" => m.subs.iter().filter(|s| s.v == "1.20.1").cloned().collect(),
+                "1.16" => m.subs.iter().filter(|s| s.v == "1.16.5").cloned().collect(),
+                _ => return None,
+            };
+            if subs.is_empty() {
+                None
+            } else {
+                Some(Major {
+                    id: m.id.clone(),
+                    subs,
+                })
+            }
+        })
+        .collect()
 }
 
 /// Fetch the manifest if the cache is older than 6 hours. Offline: serve the
@@ -880,6 +912,44 @@ mod tests {
             vec!["26.4", "26.3", "26.2", "26.1.2", "26.1.1", "26.1"]
         );
         assert!(majors.iter().any(|m| m.id == "1.21"));
+    }
+
+    #[test]
+    fn crest_picker_is_curated_to_supported_tiers() {
+        let manifest = state::Manifest {
+            latest: state::ManifestLatest::default(),
+            versions: vec![
+                release("26.4"),
+                release("1.21.11"),
+                release("1.21.5"),
+                release("1.20.4"),
+                release("1.20.1"),
+                release("1.16.5"),
+                release("1.16.4"),
+                release("1.8.9"),
+            ],
+        };
+        let loaders = loaders_from_manifest(&manifest);
+        let crest = &loaders[0];
+        let ids: Vec<&str> = crest.majors.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, vec!["26", "1.21", "1.20", "1.16"]);
+        let subs_of = |id: &str| -> Vec<&str> {
+            crest
+                .majors
+                .iter()
+                .find(|m| m.id == id)
+                .unwrap()
+                .subs
+                .iter()
+                .map(|s| s.v.as_str())
+                .collect()
+        };
+        assert_eq!(subs_of("26"), vec!["26.4"]);
+        assert_eq!(subs_of("1.21"), vec!["1.21.11"]); // newest patch only
+        assert_eq!(subs_of("1.20"), vec!["1.20.1"]);
+        assert_eq!(subs_of("1.16"), vec!["1.16.5"]);
+        // Vanilla profile keeps the full manifest list.
+        assert!(loaders[1].majors.iter().any(|m| m.id == "1.8"));
     }
 
     #[test]
