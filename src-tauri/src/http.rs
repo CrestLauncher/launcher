@@ -147,6 +147,45 @@ pub async fn get_json(url: &str) -> Result<Value, String> {
     Err(last_err)
 }
 
+/// Conditional GET for polling endpoints: sends `If-None-Match` when
+/// an ETag is supplied. Returns (None, etag) on 304 Not Modified
+/// (GitHub does not count 304s against the rate limit), or
+/// (Some(json), etag) on 200. Single attempt — callers poll again.
+pub async fn get_json_conditional(
+    url: &str,
+    etag: Option<&str>,
+) -> Result<(Option<Value>, Option<String>), String> {
+    let mut req = client().get(url);
+    if let Some(e) = etag {
+        req = req.header(reqwest::header::IF_NONE_MATCH, e);
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    let resp_etag = resp
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+        return Ok((None, resp_etag));
+    }
+    if !resp.status().is_success() {
+        return Err(format!("HTTP {} for {url}", resp.status()));
+    }
+    let encoding = resp
+        .headers()
+        .get(reqwest::header::CONTENT_ENCODING)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let bytes = resp
+        .bytes()
+        .await
+        .map_err(|e| format!("Failed to read response body from {url}: {e}"))?;
+    Ok((
+        Some(decode_json_bytes(&bytes, encoding.as_deref(), url)?),
+        resp_etag,
+    ))
+}
+
 /// GET a URL as text, decompressing gzip bodies (same caveat as
 /// get_json; used for the SkinMC catalog HTML, which can be ~750 KB
 /// gzipped). Retries transient failures like get_json.

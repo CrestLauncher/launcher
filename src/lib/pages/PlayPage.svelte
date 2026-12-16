@@ -60,12 +60,12 @@
   onMount(() => {
     fetchVersions();
     maybeCheckForUpdate(true);
-    // Re-check every 2 minutes while the Play page is open, and
-    // immediately whenever the window regains focus. Every SECOND
-    // would be nice right up until GitHub rate-limits us into the
-    // shadow realm (60 unauthenticated API calls/hr/IP) — 2 min
-    // polling + focus checks is keen without being banned.
-    const updateTimer = setInterval(() => maybeCheckForUpdate(), 2 * 60 * 1000);
+    // Poll every 30s with ETag conditionals (see updater.rs): a 304
+    // costs nothing against GitHub's rate limit, so this is the
+    // closest thing to a ChildAdded signal a desktop app can have —
+    // the millisecond a new release lands, the next tick sees a 200
+    // and the forced update fires. Also checks on focus regain.
+    const updateTimer = setInterval(() => maybeCheckForUpdate(), 30 * 1000);
     const onFocus = () => maybeCheckForUpdate();
     window.addEventListener("focus", onFocus);
     window.addEventListener("crest:open-picker", openPicker);

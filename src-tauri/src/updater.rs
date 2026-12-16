@@ -182,8 +182,42 @@ fn update_info_from_release(release: &Value) -> Result<UpdateInfo, String> {
     })
 }
 
+/// Last successful /releases/latest response + its ETag. Polling
+/// with If-None-Match gets 304s back for unchanged releases, and
+/// GitHub doesn't count 304s against the rate limit — that's what
+/// makes frequent polling (see PlayPage's 30s timer) legal-ish and
+/// cheap. When a release changes we get a 200 and react at once,
+/// which is the closest thing to a ChildAdded signal a desktop app
+/// gets from GitHub: no engine is watching for us, so we watch
+/// politely and pounce the millisecond the ETag moves.
+fn latest_cache() -> &'static tokio::sync::Mutex<Option<(String, Value)>> {
+    static CACHE: std::sync::OnceLock<tokio::sync::Mutex<Option<(String, Value)>>> =
+        std::sync::OnceLock::new();
+    CACHE.get_or_init(|| tokio::sync::Mutex::new(None))
+}
+
 async fn fetch_latest() -> Result<Value, String> {
-    http::get_json(RELEASES_LATEST_URL).await
+    let cached_etag = {
+        let guard = latest_cache().lock().await;
+        guard.as_ref().map(|(e, _)| e.clone())
+    };
+    let (fresh, etag) =
+        http::get_json_conditional(RELEASES_LATEST_URL, cached_etag.as_deref()).await?;
+    match fresh {
+        Some(v) => {
+            if let Some(e) = etag {
+                *latest_cache().lock().await = Some((e, v.clone()));
+            }
+            Ok(v)
+        }
+        None => {
+            let guard = latest_cache().lock().await;
+            guard
+                .as_ref()
+                .map(|(_, v)| v.clone())
+                .ok_or_else(|| "304 without a cached release".to_string())
+        }
+    }
 }
 
 /// Check GitHub for a newer Crest Launcher release.
