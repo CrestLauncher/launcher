@@ -1231,7 +1231,7 @@ aria-expanded={menu}
   .car .arrow.l { left: calc((100% - 2 * clamp(40px, 7%, 76px)) * .82 / 2.64 + clamp(40px, 7%, 76px) / 2); }
   .car .arrow.r { right: auto; left: calc(100% - ((100% - 2 * clamp(40px, 7%, 76px)) * .82 / 2.64) - clamp(40px, 7%, 76px) / 2); }
 
-  .detail { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr); gap: 8px 8px; align-items: stretch; padding: 0 0 0 10px; container-type: size; }
+  .detail { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.04fr); gap: 8px 8px; align-items: stretch; padding: 14px 0 16px 10px; container-type: size; }
   .detail .vcard {
     cursor: default;
     /* Keep the detail artwork at the source 700x394 size; it used to keep
@@ -1245,7 +1245,10 @@ aria-expanded={menu}
   }
   .detail .vcard:hover { box-shadow: none; }
   .detail .vcard:active { transform: none; }
-  .d-info { display: flex; align-self: center; flex-direction: column; min-width: 0; padding: 0 12px 0 0; overflow-y: auto; animation: detail-in .16s ease-out backwards; }
+  /* align-self:stretch + safe centering: plain centering overflows
+     both ends when the text is tall (top clipped under the header
+     pill, bottom clipped at the panel edge, scroll can't reach it). */
+  .d-info { display: flex; align-self: stretch; justify-content: safe center; flex-direction: column; min-width: 0; padding: 8px 20px 8px 4px; overflow-y: auto; animation: detail-in .16s ease-out backwards; }
   @keyframes detail-in {
     from { opacity: 0; }
     to   { opacity: 1; }
@@ -1273,6 +1276,6 @@ aria-expanded={menu}
   .pick { align-self: flex-start; height: 32px; padding: 0 12px; background: var(--accent); color: #fff; border-radius: 6px; font: 700 14px var(--font-display); letter-spacing: .2px; transition: background .18s, filter .15s, transform .15s; }
   .pick:hover { filter: brightness(1.1); }
   .pick.done { background: #1f9d55; animation: pop-in .2s ease-out backwards; }
-  .d-note { margin-top: 6px; min-height: 14px; font: 500 11px var(--font-display); color: #9a9a9a; }
+  .d-note { margin-top: 6px; min-height: 14px; font: 500 12.5px/1.5 var(--font-display); color: #9a9a9a; }
   @media (prefers-reduced-motion: reduce) { .vcard, .loader-btn .chev { transition: none; } }
 </style>
