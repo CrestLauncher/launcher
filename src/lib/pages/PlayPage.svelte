@@ -917,9 +917,9 @@ aria-expanded={menu}
                 {/each}
               </div>
               {#if addon === "base"}
-                <p class="d-note">Pure vanilla — no modloader, so no mods, HUD or FPS boosts here. Pick Fabric above for Sodium, presets and the full Crest experience. Resource packs and datapacks still work.</p>
+                <p class="d-note">Note: pure vanilla — no modloader, so no mods, HUD or FPS boosts here. Pick Fabric above for Sodium, presets and the full Crest experience. Resource packs and datapacks still work.</p>
               {:else if addon === "vanilla"}
-                <p class="d-note">No modloader selected — mods can't be installed. Pick Fabric, Forge or NeoForge above for Sodium and presets. Resource packs and datapacks still work.</p>
+                <p class="d-note">Note: no modloader selected — mods can't be installed. Pick Fabric, Forge or NeoForge above for Sodium and presets. Resource packs and datapacks still work.</p>
               {:else if addon === "fabric" && loader?.name === "Crest"}
                 <p class="d-note">Note: just launch — your performance and essential mods install themselves the first time you play this version.</p>
               {:else if addon === "fabric" || addon === "forge" || addon === "neoforge"}
