@@ -325,8 +325,18 @@ fn crest_supported_majors(majors: &[Major]) -> Vec<Major> {
         .iter()
         .filter_map(|m| {
             let subs: Vec<Sub> = match m.id.as_str() {
-                "26" | "1.21" | "1.20" | "1.19" | "1.18" | "1.17" | "1.16"
-                | "1.12" | "1.8" | "1.7" => m.subs.clone(),
+                // 26.4 excluded for now: the performance-mod
+                // ecosystem (AppleSkin, Entity Culling, …) has no
+                // 26.4 builds yet, so Crest doesn't claim it.
+                // 26.1–26.3 stay, and Vanilla keeps 26.4 regardless.
+                "26" => m
+                    .subs
+                    .iter()
+                    .filter(|s| s.v != "26.4")
+                    .cloned()
+                    .collect(),
+                "1.21" | "1.20" | "1.19" | "1.18" | "1.17" | "1.16" | "1.12" | "1.8"
+                | "1.7" => m.subs.clone(),
                 _ => return None,
             };
             if subs.is_empty() {
@@ -901,7 +911,7 @@ mod tests {
             ],
         };
         let loaders = loaders_from_manifest(&manifest);
-        let majors = &loaders[0].majors;
+        let majors = &loaders[1].majors; // Vanilla: full unfiltered list
         assert_eq!(majors[0].id, "26");
         let subs: Vec<&str> = majors[0].subs.iter().map(|s| s.v.as_str()).collect();
         assert_eq!(
@@ -927,6 +937,7 @@ mod tests {
             latest: state::ManifestLatest::default(),
             versions: vec![
                 release("26.4"),
+                release("26.3"),
                 release("1.21.11"),
                 release("1.21.5"),
                 release("1.20.4"),
@@ -959,7 +970,7 @@ mod tests {
                 .map(|s| s.v.as_str())
                 .collect()
         };
-        assert_eq!(subs_of("26"), vec!["26.4"]);
+        assert_eq!(subs_of("26"), vec!["26.3"]); // 26.4 excluded (no preset builds yet)
         assert_eq!(subs_of("1.21"), vec!["1.21.11", "1.21.5"]); // all patches
         assert_eq!(subs_of("1.20"), vec!["1.20.4", "1.20.1"]);
         assert_eq!(subs_of("1.19"), vec!["1.19.4"]);
