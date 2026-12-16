@@ -62,6 +62,14 @@
   // ramMaxLimit tracks total system RAM (see detection effect above).
   const ramRecommended = $derived(ramMaxLimit >= 24 ? 6 : ramMaxLimit >= 12 ? 4 : 3);
 
+  // ---------- JVM performance preset (community-standard G1GC tuning) ----------
+  const JVM_PERFORMANCE_PRESET =
+    "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M";
+  function applyJvmPreset() {
+    set({ jvmArgs: JVM_PERFORMANCE_PRESET });
+    toast("Performance JVM args applied — they take effect on next launch", "ok");
+  }
+
   // ---------- launcher update check ----------
   let checkingUpdate = $state(false);
   let applyingUpdate = $state(false);
@@ -344,7 +352,19 @@
                 <span class="s-sub">Extra flags passed to the JVM</span>
               </span>
               <input class="txt" placeholder="-XX:+UseG1GC -Xss1M" spellcheck="false" aria-label="JVM arguments" value={s.jvmArgs} onchange={(e) => set({ jvmArgs: e.target.value })} />
+              <button type="button" class="jvm-preset" onclick={applyJvmPreset} title="Fill in the recommended performance JVM flags">Performance preset</button>
             </div>
+
+            <label class="s-row" data-q="discrete gpu dedicated graphics hybrid laptop" hidden={!rowVisible("discrete gpu dedicated graphics")}>
+              <span>
+                <span class="s-lbl">Force discrete GPU</span>
+                <span class="s-sub">Hybrid laptops: launch the game on the dedicated GPU (Linux PRIME offload)</span>
+              </span>
+              <span class="chk">
+                <input type="checkbox" checked={s.discreteGpu} onchange={(e) => set({ discreteGpu: e.target.checked })} />
+                <i><Icon name="Check" /></i>
+              </span>
+            </label>
           </div>
 
           <div class="panel-body" class:on={tab === "mods"} data-panel="mods">
@@ -507,6 +527,8 @@
   .upd-btns button:disabled { opacity: .55; cursor: default; }
   .upd-btns .upd-go { background: var(--accent); color: #fff; }
   .upd-btns .upd-go:hover { background: var(--accent); filter: brightness(1.1); }
+  .jvm-preset { height: 36px; padding: 0 12px; border-radius: 6px; border: 0; background: var(--btn); color: var(--accent); font: 600 13px var(--font-ui); cursor: pointer; flex: none; }
+  .jvm-preset:hover { background: #2a2a2a; }
   .upd-msg { font: 500 12px var(--font-ui); color: var(--text-dim); padding: 0 2px 6px; }
   .ram-hint { font: 500 11px var(--font-ui); color: var(--text-dim); margin-top: 4px; max-width: 299px; }
   .m-foot .version-btn { padding: 2px 6px; border-radius: 6px; color: inherit; font: inherit; transition: color .15s, background .15s; }

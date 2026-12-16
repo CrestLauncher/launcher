@@ -125,6 +125,9 @@ fn apply_one(s: &mut Settings, k: &str, v: Value) {
         "lastSeenLauncherVersion" => {
             if let Some(x) = as_str() { s.last_seen_launcher_version = x; }
         }
+        "discreteGpu" => {
+            if let Some(x) = as_b() { s.discrete_gpu = x; }
+        }
         _ => {}
     }
 }

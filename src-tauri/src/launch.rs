@@ -1275,6 +1275,16 @@ pub(crate) async fn launch_game_inner(
         .stderr(std::process::Stdio::piped())
         .current_dir(&game_dir);
 
+    if settings.discrete_gpu {
+        // Hybrid laptops: without this the game often silently runs
+        // on the integrated GPU at a fraction of the FPS (the #1
+        // cause of "why is my FPS 30" that Lunar's support docs
+        // lead with). Harmless on single-GPU machines.
+        cmd.env("DRI_PRIME", "1")
+            .env("__NV_PRIME_RENDER_OFFLOAD", "1")
+            .env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
+            .env("__VK_LAYER_NV_optimus", "NVIDIA_only");
+    }
     events::log(&handle, ConsoleLineKind::Info, &format!("[Crest Launcher] Launching Minecraft {version_id}..."));
     let mut child = cmd
         .spawn()
