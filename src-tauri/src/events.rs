@@ -4,6 +4,7 @@
 //! "console://state" and "console://toast".
 
 use serde::Serialize;
+use std::sync::atomic::{AtomicU8, Ordering};
 use tauri::{AppHandle, Emitter};
 
 #[derive(Serialize, Clone, Debug)]
@@ -55,7 +56,14 @@ struct LineEvent {
 }
 
 /// Emit a 0..100 progress for the current operation. Also mirrors a
-/// "[PROGRESS] n" line into the console like the mockups show.
+/// "[PROGRESS] n" line into the console like the mockups show — but
+/// throttled: download callbacks fire per 256 KiB chunk, and logging
+/// every one floods the console with hundreds of repeated lines for
+/// a 1% change. The event itself always fires (UI store stays live);
+/// only the console mirror is rate-limited to >=5-point steps (and
+/// the terminal 100). 255 = nothing logged yet this operation.
+static LAST_PROGRESS_LOGGED: AtomicU8 = AtomicU8::new(255);
+
 pub fn progress(app: &AppHandle, value: u8, note: &str) {
     let _ = app.emit(
         "console://progress",
@@ -64,7 +72,12 @@ pub fn progress(app: &AppHandle, value: u8, note: &str) {
             note: note.to_string(),
         },
     );
-    log(app, ConsoleLineKind::Info, &format!("[PROGRESS] {value}"));
+    let last = LAST_PROGRESS_LOGGED.load(Ordering::SeqCst);
+    if value == 100 || last == 255 || value.abs_diff(last) >= 5 {
+        log(app, ConsoleLineKind::Info, &format!("[PROGRESS] {value}"));
+    }
+    // 0 resets the tracker so the next operation starts clean.
+    LAST_PROGRESS_LOGGED.store(if value == 0 { 255 } else { value }, Ordering::SeqCst);
 }
 
 #[derive(Serialize, Clone)]

@@ -465,11 +465,15 @@ async fn download_file_once(
         }
     }
 
-    // Per-download timeout (the client-wide 30s is meant for API calls;
-    // large jars/assets on slow links need longer).
+    // Per-download ceiling (the client-wide 30s is meant for API
+    // calls; large jars/assets on slow links need far longer). This
+    // is a total-request cap, so it stays generous (1h) — the real
+    // dead-connection guard is the 60s stall timeout on the stream
+    // loop below. At ~100 KB/s a 190 MB JRE needs ~30 min: a 180s
+    // total cap made such downloads retry from byte zero forever.
     let resp = client()
         .get(url)
-        .timeout(Duration::from_secs(180))
+        .timeout(Duration::from_secs(3600))
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -488,7 +492,11 @@ async fn download_file_once(
     let mut hasher = sha1::Sha1::new();
     let mut last_report = 0u64;
     use tokio::io::AsyncWriteExt;
-    while let Some(chunk) = stream.try_next().await.map_err(|e| e.to_string())? {
+    while let Some(chunk) = tokio::time::timeout(Duration::from_secs(60), stream.try_next())
+        .await
+        .map_err(|_| format!("Download stalled (no data for 60s): {url}"))?
+        .map_err(|e| e.to_string())?
+    {
         if sha1.is_some() {
             hasher.update(&chunk);
         }
