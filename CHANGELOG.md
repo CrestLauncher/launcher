@@ -2,6 +2,28 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.12] - 2026-12-16
+
+- Launcher version bumped to `1.0.0-alpha.12` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
+- Launcher auto-update is here: the launcher checks GitHub for a
+  newer release on startup, when the window regains focus, and
+  every 30 seconds via ETag conditional requests (unchanged
+  releases answer 304, which GitHub doesn't count against the
+  rate limit). Found updates download and install automatically
+  — SHA-256 verified — but never while you're playing: they wait
+  and apply themselves as soon as the game closes. Settings also
+  gains a manual "Check now" button.
+- First launch after an update shows a "What's new" dialog with
+  that version's changelog highlights (once per version).
+- Offline accounts can now be renamed from the account drawer
+  (Edit button): the offline UUID is recomputed from the new
+  exact spelling. Microsoft account names stay locked to the
+  canonical profile name, as premium servers require it.
+- Fixed the Rust warnings from CI builds (deprecated atomic
+  fetch_update, a never-read planner field, and a macOS-only
+  dead terminal helper).
+
 ## [1.0.0-alpha.11] - 2026-12-16
 
 - Launcher version bumped to `1.0.0-alpha.11` (npm/Tauri/Rust/Arch
