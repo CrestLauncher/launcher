@@ -494,16 +494,18 @@
         </div>
       </article>
     {/each}
-  </div>
 
-  <div class="pager">
-    <button disabled={pageNum === 1 || loading} onclick={() => load(pageNum - 1)} aria-label="Previous page">
-      <Icon name="Previouspage" />
-    </button>
-    <span>Page {pageNum}</span>
-    <button disabled={loading || mods.length < viewCount} onclick={() => load(pageNum + 1)} aria-label="Next page">
-      <Icon name="Nextpage" />
-    </button>
+    <!-- Pager lives at the end of the scrollable list: you reach it
+         by scrolling down; paging scrolls back to the top. -->
+    <div class="pager">
+      <button disabled={pageNum === 1 || loading} onclick={() => load(pageNum - 1)} aria-label="Previous page">
+        <Icon name="Previouspage" />
+      </button>
+      <span>Page {pageNum}</span>
+      <button disabled={loading || mods.length < viewCount} onclick={() => load(pageNum + 1)} aria-label="Next page">
+        <Icon name="Nextpage" />
+      </button>
+    </div>
   </div>
 </section>
 
@@ -749,7 +751,7 @@
     font: 500 13px/1.5 var(--font-ui); color: var(--text-soft);
   }
   .vanilla-hint strong { color: var(--text); }
-  .pager { align-self: center; display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: var(--card); border-radius: var(--r-row); }
+  .pager { align-self: center; display: flex; align-items: center; gap: 8px; margin-bottom: 10px; padding: 6px 12px; background: var(--card); border-radius: var(--r-row); }
   .pager span { font: 600 15px var(--font-ui); min-width: 62px; text-align: center; }
   .pager button { width: 18px; height: 18px; color: #909090; display: grid; place-items: center; background: none; border: 0; cursor: pointer; }
   .pager button:hover { color: var(--text); }
