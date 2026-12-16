@@ -4,7 +4,7 @@
   import * as api from "../api.js";
   import { scrollbar } from "../scrollbar.js";
   import ModIssuesDialog from "../components/ModIssuesDialog.svelte";
-  import { toast, selectedVersion, selectedLoader, selectedAddon, addonDisplay } from "../stores.js";
+  import { toast, selectedVersion, selectedLoader, selectedAddon } from "../stores.js";
 
   const SORTS = ["Relevance", "Downloads", "Follows", "Recently updated", "Newest"];
   const PTYPES = [
@@ -276,25 +276,6 @@
     ["fabric", "forge", "neoforge"].includes($selectedAddon) ? $selectedAddon : null,
   );
   let deletePick = $state(null); // mod awaiting delete confirmation
-  // One-click performance bundle per loader (Modrinth slugs).
-  // Items without a build for the selected version are skipped —
-  // the preset quietly fills itself in as mod authors ship builds.
-  const PRESETS = {
-    fabric: ["fabric-api", "sodium", "iris", "sodium-extra", "entity-culling", "ferrite-core", "lithium", "immediatelyfast", "modernfix"],
-    neoforge: ["sodium", "sodium-extra", "entity-culling", "ferrite-core", "lithium", "immediatelyfast", "modernfix"],
-    forge: ["embeddium", "oculus", "entity-culling", "ferrite-core", "modernfix"],
-  };
-  let presetConfirm = $state(false);
-  let presetApplying = $state(false);
-  // Essentials bundle: the popular QoL mods players keep asking for.
-  // Availability varies by version (AppleSkin has no 26.4 build
-  // yet; Jade/Xaero do) — missing items are skipped, not fatal.
-  const ESSENTIALS = {
-    fabric: ["appleskin", "jade", "xaeros-minimap", "xaeros-world-map"],
-    neoforge: ["appleskin", "jade", "xaeros-minimap", "xaeros-world-map"],
-    forge: ["appleskin", "jade", "xaeros-minimap", "xaeros-world-map"],
-  };
-  let essentialsConfirm = $state(false);
   $effect(() => {
     $selectedVersion;
     refreshInstalled();
@@ -398,65 +379,6 @@
     }
   }
 
-  // Performance preset: install the whole bundle for the selected
-  // profile's loader in one go, tolerating per-mod failures (a mod
-  // with no build for this exact version shouldn't sink the batch).
-  function openPreset() {
-    if (!$selectedVersion) {
-      toast("Pick a version first (Play page).", "error");
-      return;
-    }
-    if (vanillaOff) {
-      vanillaDialog = true;
-      return;
-    }
-    if (!profileLoader) return;
-    presetConfirm = true;
-  }
-  async function runBundle(slugs, label) {
-    const loader = profileLoader;
-    if (!loader || !$selectedVersion || presetApplying) return;
-    presetApplying = true;
-    const done = [];
-    const skipped = [];
-    for (const slug of slugs) {
-      try {
-        await api.installMod(slug, $selectedVersion, [loader]);
-        done.push(slug);
-      } catch {
-        skipped.push(slug);
-      }
-    }
-    presetApplying = false;
-    await refreshInstalled();
-    toast(
-      `${label}: installed ${done.length ? done.join(", ") : "nothing"}` +
-        (skipped.length
-          ? ` — skipped (no ${loader} build for Minecraft ${$selectedVersion}): ${skipped.join(", ")}`
-          : ""),
-      skipped.length && done.length ? "info" : skipped.length ? "error" : "ok",
-    );
-  }
-  async function runPreset() {
-    presetConfirm = false;
-    await runBundle(PRESETS[profileLoader] || [], "Performance preset");
-  }
-  function openEssentials() {
-    if (!$selectedVersion) {
-      toast("Pick a version first (Play page).", "error");
-      return;
-    }
-    if (vanillaOff) {
-      vanillaDialog = true;
-      return;
-    }
-    if (!profileLoader) return;
-    essentialsConfirm = true;
-  }
-  async function runEssentials() {
-    essentialsConfirm = false;
-    await runBundle(ESSENTIALS[profileLoader] || [], "Essentials preset");
-  }
 </script>
 
 <section class="browser" aria-label="Discover mods">
@@ -494,18 +416,6 @@
         </div>
       {/if}
     </div>
-    {#if projType === "mod"}
-    <div class="ddwrap">
-      <button type="button" class="select preset-btn" onclick={openPreset} aria-disabled={vanillaOff || presetApplying} title="Install the performance mod preset for your profile's modloader">
-        {presetApplying ? "Installing preset…" : "Performance preset"}
-      </button>
-    </div>
-    <div class="ddwrap">
-      <button type="button" class="select preset-btn" onclick={openEssentials} aria-disabled={vanillaOff || presetApplying} title="Install the essentials mod preset (AppleSkin, Jade, Xaero's Minimap + World Map)">
-        Essentials preset
-      </button>
-    </div>
-    {/if}
   </div>
 
   {#if vanillaOff}
@@ -593,36 +503,6 @@
     lines={["You're using a vanilla profile with no modloader, so mods can't be installed for this version. Pick Fabric, Forge or NeoForge (or a Crest/Fabric profile) in the Play page version picker, then install."]}
     buttons={[{ label: "Got it", value: "cancel", primary: true }]}
     onchoose={() => (vanillaDialog = false)}
-  />
-{/if}
-
-{#if essentialsConfirm}
-  <ModIssuesDialog
-    title="Install essentials preset"
-    lines={[`Installs the essential QoL mods for ${addonDisplay(profileLoader)} on Minecraft ${$selectedVersion}: ${(ESSENTIALS[profileLoader] || []).join(", ")}. Mods without a build for this version are skipped.`]}
-    buttons={[
-      { label: "Install preset", value: "install", primary: true },
-      { label: "Cancel", value: "cancel" },
-    ]}
-    onchoose={(v) => {
-      if (v === "install") runEssentials();
-      else essentialsConfirm = false;
-    }}
-  />
-{/if}
-
-{#if presetConfirm}
-  <ModIssuesDialog
-    title="Install performance preset"
-    lines={[`Installs the performance mods for ${addonDisplay(profileLoader)} on Minecraft ${$selectedVersion}: ${(PRESETS[profileLoader] || []).join(", ")}. Mods without a build for this version are skipped.`]}
-    buttons={[
-      { label: "Install preset", value: "install", primary: true },
-      { label: "Cancel", value: "cancel" },
-    ]}
-    onchoose={(v) => {
-      if (v === "install") runPreset();
-      else presetConfirm = false;
-    }}
   />
 {/if}
 
@@ -757,8 +637,6 @@
   .select b { color: var(--text-soft); font-weight: 600; }
   .select :global(svg) { width: 14px; height: 14px; color: var(--text-soft); transition: transform .18s ease-out; }
   .select[aria-expanded="true"] :global(svg) { transform: rotate(180deg); }
-  .preset-btn { color: var(--accent); font-weight: 600; }
-  .preset-btn[aria-disabled="true"] { color: #777; cursor: default; }
 
   /* dropdown wrappers for Sort/View */
   .ddwrap { position: relative; }
