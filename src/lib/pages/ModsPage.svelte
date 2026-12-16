@@ -286,6 +286,15 @@
   };
   let presetConfirm = $state(false);
   let presetApplying = $state(false);
+  // Essentials bundle: the popular QoL mods Lunar doesn't ship.
+  // Availability varies by version (AppleSkin has no 26.4 build
+  // yet; Jade/Xaero do) — missing items are skipped, not fatal.
+  const ESSENTIALS = {
+    fabric: ["appleskin", "jade", "xaeros-minimap", "xaeros-world-map"],
+    neoforge: ["appleskin", "jade", "xaeros-minimap", "xaeros-world-map"],
+    forge: ["appleskin", "jade", "xaeros-minimap", "xaeros-world-map"],
+  };
+  let essentialsConfirm = $state(false);
   $effect(() => {
     $selectedVersion;
     refreshInstalled();
@@ -404,11 +413,9 @@
     if (!profileLoader) return;
     presetConfirm = true;
   }
-  async function runPreset() {
-    presetConfirm = false;
+  async function runBundle(slugs, label) {
     const loader = profileLoader;
     if (!loader || !$selectedVersion || presetApplying) return;
-    const slugs = PRESETS[loader] || [];
     presetApplying = true;
     const done = [];
     const skipped = [];
@@ -423,12 +430,32 @@
     presetApplying = false;
     await refreshInstalled();
     toast(
-      `Performance preset: installed ${done.length ? done.join(", ") : "nothing"}` +
+      `${label}: installed ${done.length ? done.join(", ") : "nothing"}` +
         (skipped.length
           ? ` — skipped (no ${loader} build for Minecraft ${$selectedVersion}): ${skipped.join(", ")}`
           : ""),
       skipped.length && done.length ? "info" : skipped.length ? "error" : "ok",
     );
+  }
+  async function runPreset() {
+    presetConfirm = false;
+    await runBundle(PRESETS[profileLoader] || [], "Performance preset");
+  }
+  function openEssentials() {
+    if (!$selectedVersion) {
+      toast("Pick a version first (Play page).", "error");
+      return;
+    }
+    if (vanillaOff) {
+      vanillaDialog = true;
+      return;
+    }
+    if (!profileLoader) return;
+    essentialsConfirm = true;
+  }
+  async function runEssentials() {
+    essentialsConfirm = false;
+    await runBundle(ESSENTIALS[profileLoader] || [], "Essentials preset");
   }
 </script>
 
@@ -471,6 +498,11 @@
     <div class="ddwrap">
       <button type="button" class="select preset-btn" onclick={openPreset} aria-disabled={vanillaOff || presetApplying} title="Install the performance mod preset for your profile's modloader">
         {presetApplying ? "Installing preset…" : "Performance preset"}
+      </button>
+    </div>
+    <div class="ddwrap">
+      <button type="button" class="select preset-btn" onclick={openEssentials} aria-disabled={vanillaOff || presetApplying} title="Install the essentials mod preset (AppleSkin, Jade, Xaero's Minimap + World Map)">
+        Essentials preset
       </button>
     </div>
     {/if}
@@ -561,6 +593,21 @@
     lines={["You're using a vanilla profile with no modloader, so mods can't be installed for this version. Pick Fabric, Forge or NeoForge (or a Crest/Fabric profile) in the Play page version picker, then install."]}
     buttons={[{ label: "Got it", value: "cancel", primary: true }]}
     onchoose={() => (vanillaDialog = false)}
+  />
+{/if}
+
+{#if essentialsConfirm}
+  <ModIssuesDialog
+    title="Install essentials preset"
+    lines={[`Installs the essential QoL mods for ${addonDisplay(profileLoader)} on Minecraft ${$selectedVersion}: ${(ESSENTIALS[profileLoader] || []).join(", ")}. Mods without a build for this version are skipped.`]}
+    buttons={[
+      { label: "Install preset", value: "install", primary: true },
+      { label: "Cancel", value: "cancel" },
+    ]}
+    onchoose={(v) => {
+      if (v === "install") runEssentials();
+      else essentialsConfirm = false;
+    }}
   />
 {/if}
 
