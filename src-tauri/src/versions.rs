@@ -33,9 +33,13 @@ pub(crate) fn begin_cancellable_op() {
 }
 
 pub(crate) fn end_cancellable_op() {
-    let _ = INSTALL_ACTIVE.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
-        Some(v.saturating_sub(1))
-    });
+    let mut v = INSTALL_ACTIVE.load(Ordering::SeqCst);
+    while v > 0 {
+        match INSTALL_ACTIVE.compare_exchange_weak(v, v - 1, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => break,
+            Err(cur) => v = cur,
+        }
+    }
 }
 
 pub(crate) fn check_install_cancel() -> Result<(), String> {

@@ -354,6 +354,8 @@ pub async fn open_folder(app: AppHandle, path: String) -> Result<bool, String> {
 /// Terminal programs to try for a folder, best first. The working
 /// directory is set on the child process, so terminals that accept
 /// it (all of these) open right in the target folder.
+/// (macOS opens Terminal.app directly and never calls this.)
+#[cfg(not(target_os = "macos"))]
 fn terminal_candidates() -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     if let Ok(t) = std::env::var("TERMINAL") {

@@ -985,7 +985,6 @@ pub struct ModPreflight {
 struct DepRequest {
     project_id: String,
     version_id: Option<String>,
-    required_by: String,
 }
 
 #[derive(Clone, Debug)]
@@ -1112,7 +1111,6 @@ fn plan_dependencies(
                         queue.push_back(DepRequest {
                             project_id: d.project_id.clone(),
                             version_id: d.version_id.clone(),
-                            required_by: info.file_name.clone(),
                         });
                     }
                 }
@@ -1758,7 +1756,6 @@ async fn install_missing_for(
         .map(|r| DepRequest {
             project_id: r.project_id.clone(),
             version_id: r.version_id.clone(),
-            required_by: r.required_by.join(", "),
         })
         .collect();
     let (planned, unmet_ids) =
@@ -1836,7 +1833,6 @@ pub async fn mod_preflight(
             .map(|r| DepRequest {
                 project_id: r.project_id.clone(),
                 version_id: r.version_id.clone(),
-                required_by: r.required_by.join(", "),
             })
             .collect();
         let (planned, _unmet) = resolve_dependencies(
@@ -2072,7 +2068,6 @@ pub async fn install_mod(
             .map(|d| DepRequest {
                 project_id: d.project_id.clone(),
                 version_id: d.version_id.clone(),
-                required_by: info.file_name.clone(),
             })
             .collect();
         let (planned, unmet_ids) =
@@ -2174,7 +2169,6 @@ mod preflight_tests {
         let roots = vec![DepRequest {
             project_id: "feat".into(),
             version_id: None,
-            required_by: "main.jar".into(),
         }];
         // lib already installed -> only feat is planned; optional skipped.
         let installed: std::collections::HashSet<String> =
@@ -2211,8 +2205,8 @@ mod preflight_tests {
             .map(|v| (v.version_id.clone(), v.clone()))
             .collect();
         let roots = vec![
-            DepRequest { project_id: "a".into(), version_id: None, required_by: "x".into() },
-            DepRequest { project_id: "ghost".into(), version_id: None, required_by: "x".into() },
+            DepRequest { project_id: "a".into(), version_id: None },
+            DepRequest { project_id: "ghost".into(), version_id: None },
         ];
         let (planned, unmet) = plan_dependencies(
             roots,
