@@ -16,6 +16,8 @@ All notable changes to Crest Launcher are documented here.
   counts), row text truncates cleanly when the window narrows,
   and mod installs auto-select your profile's modloader instead
   of asking every time.
+- Notifications redesigned as status cards with a kind-colored
+  accent edge, status icon, and dismiss button.
 
 ## [1.0.0-alpha.10] - 2026-12-15
 
