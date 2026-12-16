@@ -916,6 +916,16 @@ mod tests {
 
     #[test]
     fn crest_picker_is_curated_to_supported_tiers() {
+        // Local copy of the release() builder above (that one is
+        // scoped to its own test fn).
+        let release = |id: &str| state::ManifestVersion {
+            id: id.into(),
+            kind: "release".into(),
+            url: String::new(),
+            time: String::new(),
+            release_time: String::new(),
+            compliance_level: 0,
+        };
         let manifest = state::Manifest {
             latest: state::ManifestLatest::default(),
             versions: vec![
