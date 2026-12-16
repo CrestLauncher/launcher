@@ -42,6 +42,10 @@
 
   const appWindow = getCurrentWindow();
 
+  function dismissToast(id) {
+    toasts.update((ts) => ts.filter((x) => x.id !== id));
+  }
+
   // ---------------- navigation ----------------
   // One fixed nav everywhere: Play / Mods / Skins / Servers.
   // (The old build showed "Versions" in the second slot on some pages and
@@ -345,9 +349,15 @@
   {#each $toasts as t (t.id)}
     <div
       class="toast {t.kind}"
-      in:fly={{ y: reduceMotion ? 0 : 8, duration: reduceMotion ? 0 : 180 }}
+      in:fly={{ x: reduceMotion ? 0 : 24, duration: reduceMotion ? 0 : 180 }}
       out:fade={{ duration: reduceMotion ? 0 : 140 }}
-    >{t.message}</div>
+    >
+      <span class="t-ico" aria-hidden="true">{t.kind === "ok" ? "✓" : t.kind === "error" ? "!" : "i"}</span>
+      <span class="t-msg">{t.message}</span>
+      <button type="button" class="t-x" aria-label="Dismiss notification" onclick={() => dismissToast(t.id)}>
+        <Icon name="X" />
+      </button>
+    </div>
   {/each}
 </div>
 
