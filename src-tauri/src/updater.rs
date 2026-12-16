@@ -120,7 +120,7 @@ fn asset_name_url(a: &Value) -> Option<(String, String, Option<u64>)> {
 /// Pick the release asset for this platform/install type.
 fn pick_asset(assets: &[Value]) -> Option<(String, String, Option<u64>)> {
     let find = |pred: &dyn Fn(&str) -> bool| {
-        assets.iter().filter_map(asset_name_url).find(|(n, _)| pred(n))
+        assets.iter().filter_map(asset_name_url).find(|(n, _, _)| pred(n))
     };
     if cfg!(target_os = "windows") {
         return find(&|n: &str| n.ends_with("-setup.exe"));
