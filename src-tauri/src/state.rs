@@ -49,6 +49,9 @@ pub struct Settings {
     pub selected_addon: String,  // "fabric" | "forge" | "neoforge" | "vanilla" | "base"
     pub last_page: String,
     pub keep_console_open: bool,
+    /// Launcher version the "What's new" dialog last showed for
+    /// ("" = never; distinguishes post-update launches).
+    pub last_seen_launcher_version: String,
 }
 
 impl Default for Settings {
@@ -80,6 +83,7 @@ impl Default for Settings {
             last_page: "play".into(),
             // Ship with the console visible (main.html default).
             keep_console_open: true,
+            last_seen_launcher_version: String::new(),
         }
     }
 }

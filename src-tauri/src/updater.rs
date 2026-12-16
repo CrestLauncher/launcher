@@ -26,7 +26,13 @@ pub struct UpdateInfo {
     pub url: String,
     pub asset_name: Option<String>,
     pub asset_url: Option<String>,
+    pub asset_size: Option<u64>,
 }
+
+/// Returned by apply_update when a game session is live: the update
+/// must never install (or exit the launcher) under a running game.
+/// The frontend treats this as "defer until the game closes".
+pub const GAME_RUNNING_DEFERRED: &str = "GAME_RUNNING_DEFERRED";
 
 fn current_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
@@ -103,15 +109,16 @@ fn is_newer(latest: &str, current: &str) -> bool {
     compare_versions(latest, current) == Ordering::Greater
 }
 
-fn asset_name_url(a: &Value) -> Option<(String, String)> {
+fn asset_name_url(a: &Value) -> Option<(String, String, Option<u64>)> {
     Some((
         a["name"].as_str()?.to_string(),
         a["browser_download_url"].as_str()?.to_string(),
+        a["size"].as_u64(),
     ))
 }
 
 /// Pick the release asset for this platform/install type.
-fn pick_asset(assets: &[Value]) -> Option<(String, String)> {
+fn pick_asset(assets: &[Value]) -> Option<(String, String, Option<u64>)> {
     let find = |pred: &dyn Fn(&str) -> bool| {
         assets.iter().filter_map(asset_name_url).find(|(n, _)| pred(n))
     };
@@ -150,13 +157,15 @@ fn update_info_from_release(release: &Value) -> Result<UpdateInfo, String> {
         .unwrap_or_else(|| raw_tag.trim())
         .to_string();
     let current = current_version();
-    let (asset_name, asset_url) = pick_asset(
+    let (asset_name, asset_url, asset_size) = match pick_asset(
         release["assets"]
             .as_array()
             .map(|a| a.as_slice())
             .unwrap_or(&[]),
-    )
-    .unzip();
+    ) {
+        Some((n, u, s)) => (Some(n), Some(u), s),
+        None => (None, None, None),
+    };
     Ok(UpdateInfo {
         available: is_newer(&tag, &current),
         current,
@@ -169,6 +178,7 @@ fn update_info_from_release(release: &Value) -> Result<UpdateInfo, String> {
         url: release["html_url"].as_str().unwrap_or_default().to_string(),
         asset_name,
         asset_url,
+        asset_size,
     })
 }
 
@@ -205,8 +215,16 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
     if !info.available {
         return Ok(format!("You're up to date (Crest Launcher {}).", info.current));
     }
-    let (asset_name, asset_url) = match (info.asset_name, info.asset_url) {
-        (Some(n), Some(u)) => (n, u),
+    // Forced updates still NEVER stomp on a live game session: the
+    // launcher exiting mid-game to self-replace would orphan the
+    // process and kill its stdout/stderr plumbing. The frontend
+    // re-arms this as soon as the game closes.
+    if crate::launch::is_game_running().await {
+        return Err(GAME_RUNNING_DEFERRED.to_string());
+    }
+    let (asset_name, asset_url, asset_size) =
+        match (info.asset_name, info.asset_url, info.asset_size) {
+            (Some(n), Some(u), s) => (n, u, s),
         _ => {
             return Ok(format!(
                 "Version {} is available, but no installer for this system. Details: {}",
@@ -230,7 +248,7 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
         &format!("[Updater] Downloading Crest Launcher {} ({safe_name})...", info.latest),
     );
     let h = app.clone();
-    http::download_file(&asset_url, &dest, None, None, &move |done, total| {
+    http::download_file(&asset_url, &dest, None, asset_size, &move |done, total| {
         let p = done.saturating_mul(90) / total.max(1);
         events::progress(&h, p as u8, "");
     })
@@ -263,6 +281,13 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
                 );
             }
         }
+    }
+
+    // Second guard at the point of no return: the user may have hit
+    // Launch while the download was crawling. The completed download
+    // stays cached (size-verified fast path on the next attempt).
+    if crate::launch::is_game_running().await {
+        return Err(GAME_RUNNING_DEFERRED.to_string());
     }
 
     let lower = safe_name.to_lowercase();

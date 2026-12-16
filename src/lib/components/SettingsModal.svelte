@@ -2,7 +2,7 @@
   import Icon from "./Icon.svelte";
   import * as api from "../api.js";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { settings, refreshSettings, patchSettings, toast } from "../stores.js";
+  import { settings, refreshSettings, patchSettings, toast, launchState } from "../stores.js";
 
   let { open = $bindable(false) } = $props();
 
@@ -86,7 +86,11 @@
       updateMsg = await api.applyUpdate();
       availUpdate = null;
     } catch (e) {
-      updateMsg = `Update failed: ${e?.message || e}`;
+      const m = e?.message || String(e);
+      updateMsg =
+        m === "GAME_RUNNING_DEFERRED"
+          ? "Game is running — the update will install automatically after you close it."
+          : `Update failed: ${m}`;
     } finally {
       applyingUpdate = false;
     }
@@ -277,7 +281,7 @@
             <label class="s-row" data-q="auto-update launcher download launcher updates automatically" hidden={!rowVisible("auto-update launcher download launcher updates automatically")}>
               <span>
                 <span class="s-lbl">Auto-update launcher</span>
-                <span class="s-sub">Download launcher updates automatically</span>
+                <span class="s-sub">Install updates automatically when you're not playing</span>
               </span>
               <span class="chk">
                 <input type="checkbox" checked={s.autoUpdateLauncher} onchange={(e) => set({ autoUpdateLauncher: e.target.checked })} />
@@ -291,7 +295,7 @@
                 <span class="s-sub">Check GitHub for the newest Crest Launcher release</span>
               </span>
               <span class="upd-btns">
-                {#if availUpdate}<button type="button" class="upd-go" onclick={applyFromSettings} disabled={applyingUpdate}>{applyingUpdate ? "Updating…" : "Update now"}</button>{/if}
+                {#if availUpdate}<button type="button" class="upd-go" onclick={applyFromSettings} disabled={applyingUpdate || $launchState === "running" || $launchState === "working"}>{applyingUpdate ? "Updating…" : $launchState === "running" || $launchState === "working" ? "Close the game to update" : "Update now"}</button>{/if}
                 <button type="button" onclick={checkUpdatesNow} disabled={checkingUpdate}>{checkingUpdate ? "Checking…" : "Check now"}</button>
               </span>
             </div>

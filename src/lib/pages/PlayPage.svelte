@@ -276,36 +276,109 @@
 
   let launching = $state(false);
 
-  // ---------- launcher self-update ----------
-  let updateInfo = $state(null);
-  const updateLines = (info) => {
-    const ls = (info?.notes || "").split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 6);
-    return ls.length ? ls : ["A new version is ready to download."];
-  };
-  let dismissedUpdateLatest = "";
+  // ---------- launcher self-update (forced, but never mid-game) ----------
+  // FORCED means forced: no prompt, no "Later" button to hide behind.
+  // The one sacred rule: a live game session is untouchable — updates
+  // queue up as `updateInfo` and only land once the launcher is idle.
+  let updateInfo = $state(null); // deferred update waiting for idle
+  let applyingUpdate = $state(false);
+  let lastDeferAt = 0;
+  const launchBusy = () => $launchState === "running" || $launchState === "working";
   async function maybeCheckForUpdate(initial = false) {
     // Brief delay on the first check so restored settings
     // (autoUpdateLauncher) land first.
     if (initial) await new Promise((r) => setTimeout(r, 600));
     if ($settings?.autoUpdateLauncher === false) return;
-    if (updateInfo) return; // prompt already on screen
+    if (applyingUpdate) return;
     try {
       const info = await api.checkForUpdate();
-      if (info?.available && info.latest !== dismissedUpdateLatest) updateInfo = info;
+      if (!info?.available) return;
+      if (launchBusy()) {
+        if (!updateInfo) {
+          updateInfo = info;
+          toast(
+            `Crest Launcher ${info.latest.replace(/^v/, "")} will update automatically after you close the game.`,
+            "info",
+          );
+        }
+        return;
+      }
+      applyUpdateNow(info);
     } catch {
       /* offline or GitHub unreachable: stay silent */
     }
   }
-  async function applyUpdateNow() {
-    const info = updateInfo;
-    updateInfo = null;
-    if (!info) return;
+  async function applyUpdateNow(info) {
+    if (!info || applyingUpdate) return;
+    applyingUpdate = true;
     toast(`Downloading Crest Launcher ${info.latest}…`, "info");
     try {
       const msg = await api.applyUpdate();
       toast(msg, "ok");
     } catch (e) {
-      toast(e?.message || String(e), "error");
+      const m = e?.message || String(e);
+      if (m === "GAME_RUNNING_DEFERRED") {
+        // Backend saw a live game the frontend state hadn't caught
+        // up with (or vice versa). Park it and retry on the next
+        // idle transition — with a cooldown so a stale state can't
+        // spin this into a download loop of eternal re-download.
+        lastDeferAt = Date.now();
+        updateInfo = info;
+      } else {
+        toast(m, "error");
+      }
+    } finally {
+      applyingUpdate = false;
+    }
+  }
+  // The moment the launcher goes idle (game closed / launch failed
+  // back to earth), a queued forced update fires immediately.
+  $effect(() => {
+    if (launchBusy() || !updateInfo || applyingUpdate) return;
+    if (Date.now() - lastDeferAt < 30000) return;
+    const info = updateInfo;
+    updateInfo = null;
+    applyUpdateNow(info);
+  });
+
+  // ---------- "What's new" (first launch after an update) ----------
+  let whatsNew = $state(null); // {version, lines}
+  let whatsNewChecked = false;
+  const stripTags = (h) =>
+    h
+      .replace(/<[^>]*>/g, "")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, "&");
+  $effect(() => {
+    if (whatsNewChecked) return;
+    const changelogs = $news?.changelogs;
+    if (!changelogs?.length) return;
+    // Offline fallback list (single built-in entry): not real data,
+    // don't burn the one-shot check on it — wait for the real fetch.
+    if (changelogs.length === 1 && (changelogs[0].title || "").startsWith("Fork v1.0.0")) return;
+    whatsNewChecked = true;
+    showWhatsNew(changelogs);
+  });
+  async function showWhatsNew(changelogs) {
+    try {
+      const info = await api.checkForUpdate();
+      const current = info?.current || "";
+      if (!current) return;
+      const seen = ($settings?.lastSeenLauncherVersion || "").toString();
+      if (seen === current) return;
+      // Stamp the marker either way: patch notes are a one-time
+      // screening, not a recurring jumpscare on every launch.
+      patchSettings({ lastSeenLauncherVersion: current }).catch(() => {});
+      const entry = changelogs.find((c) => (c.title || "").trim() === `Crest Launcher ${current}`);
+      if (!entry) return;
+      const lines = (entry.body || []).map(stripTags).filter(Boolean).slice(0, 10);
+      if (lines.length) whatsNew = { version: current, lines };
+    } catch {
+      /* offline: no dialog, marker unstamped, try again next launch */
     }
   }
   // Reusable preflight dialog (updates / missing deps / conflicts).
@@ -566,21 +639,12 @@
     onchoose={onModDialogChoice}
   />
 {/if}
-{#if updateInfo}
+{#if whatsNew}
   <ModIssuesDialog
-    title={`Crest Launcher ${(updateInfo.latest || "").replace(/^v/, "")} is available`}
-    lines={updateLines(updateInfo)}
-    buttons={[
-      { label: "Update now", value: "update", primary: true },
-      { label: "Later", value: "cancel" },
-    ]}
-    onchoose={(v) => {
-      if (v === "update") applyUpdateNow();
-      else {
-        dismissedUpdateLatest = updateInfo.latest;
-        updateInfo = null;
-      }
-    }}
+    title={`What's new in Crest Launcher ${whatsNew.version}`}
+    lines={whatsNew.lines}
+    buttons={[{ label: "Got it", value: "cancel", primary: true }]}
+    onchoose={() => (whatsNew = null)}
   />
 {/if}
 <section class="hero" class:picking={open} class:detail-open={open && view === "detail"} aria-label="Launch">

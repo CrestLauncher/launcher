@@ -122,6 +122,9 @@ fn apply_one(s: &mut Settings, k: &str, v: Value) {
         "keepConsoleOpen" => {
             if let Some(x) = as_b() { s.keep_console_open = x; }
         }
+        "lastSeenLauncherVersion" => {
+            if let Some(x) = as_str() { s.last_seen_launcher_version = x; }
+        }
         _ => {}
     }
 }
