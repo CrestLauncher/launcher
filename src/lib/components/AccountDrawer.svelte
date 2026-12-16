@@ -85,6 +85,20 @@
     say("");
   }
 
+  async function copyMsCode() {
+    try {
+      await navigator.clipboard.writeText(ms.userCode);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = ms.userCode;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); } catch {}
+      ta.remove();
+    }
+    toast("Code copied", "ok");
+  }
+
   async function select(id) {
     try {
       await api.selectAccount(id);
@@ -165,11 +179,19 @@
     }
   }
 
-  // Escape closes the drawer (not keyboard navigation).
+  // Escape closes the drawer (not keyboard navigation); while a
+  // Microsoft sign-in is pending it cancels the sign-in instead.
   onMount(() => {
-    const off = (e) => e.key === "Escape" && close();
+    const off = (e) => {
+      if (e.key !== "Escape") return;
+      if (ms.status === "pending") cancelMs();
+      else close();
+    };
     window.addEventListener("keydown", off);
-    return () => window.removeEventListener("keydown", off);
+    return () => {
+      window.removeEventListener("keydown", off);
+      if (pollTimer) clearInterval(pollTimer);
+    };
   });
 
   // account.html fmt(): d/m/yyyy h:mm<AM|PM> with the meridiem in <small>.
@@ -243,11 +265,7 @@
       {/if}
 
       {#if ms.status === "pending"}
-        <div class="ms-box">
-          <div class="ms-code">{ms.userCode}</div>
-          <a class="ms-uri" href={ms.uri} target="_blank" rel="noreferrer">{ms.uri}</a>
-          <button onclick={cancelMs}>Cancel sign-in</button>
-        </div>
+        <button id="add-ms" disabled>Waiting for Microsoft sign-in…</button>
       {:else}
         <button id="add-ms" onclick={startMicrosoft}><Icon name="Plus" />Add Microsoft Account</button>
       {/if}
@@ -257,6 +275,35 @@
     </div>
   </div>
 </div>
+
+{#if ms.status === "pending"}
+  <div class="ms-root" role="dialog" aria-modal="true" aria-label="Sign in with Microsoft">
+    <button type="button" class="ms-backdrop" aria-label="Cancel sign-in" onclick={cancelMs}></button>
+    <div class="ms-panel">
+      <div class="ms-head">
+        <h3>Sign in with Microsoft</h3>
+        <button type="button" class="ms-x" aria-label="Cancel sign-in" onclick={cancelMs}>
+          <Icon name="X" />
+        </button>
+      </div>
+      <ol class="ms-steps">
+        <li>Open the Microsoft sign-in page.</li>
+        <li>Enter this code when asked.</li>
+        <li>Finish signing in — this window closes on its own.</li>
+      </ol>
+      <div class="ms-bigcode">{ms.userCode}</div>
+      <div class="ms-actions">
+        <button type="button" class="ms-copy" onclick={copyMsCode}>Copy code</button>
+        <a class="ms-open" href={ms.uri} target="_blank" rel="noreferrer">Open Microsoft sign-in</a>
+      </div>
+      <p class="ms-note">Microsoft requires the sign-in itself to happen in your browser — your password never touches the launcher.</p>
+      <div class="ms-wait"><span class="ms-spin" aria-hidden="true"></span>Waiting for sign-in…</div>
+      <div class="ms-btns">
+        <button type="button" class="ms-cancel" onclick={cancelMs}>Cancel sign-in</button>
+      </div>
+    </div>
+  </div>
+{/if}
 
 <style>
   :global(:root) { --card2: #111111; --btn: #202020; --ok-dim: #1c1c1c; }
@@ -331,14 +378,50 @@
   .form-msg { min-height: 16px; padding: 0 6px; font: 500 12px var(--font-ui); color: var(--danger); }
   .form-msg.info { color: var(--text-dim); }
 
-  .ms-box { background: var(--card2); border-radius: 10px; padding: 14px; text-align: center; display: grid; gap: 8px; animation: form-in .14s ease-out backwards; }
-  .ms-code { font: 700 24px var(--font-mono); letter-spacing: 4px; color: var(--accent); animation: ms-pulse 1.6s ease-in-out infinite; }
+  /* Microsoft sign-in modal (Option A): launcher-styled shell around
+     the device-code flow; the actual credential entry happens in the
+     system browser (Microsoft forbids embedded webviews for auth). */
+  .ms-root { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; }
+  .ms-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, .55); border: 0; cursor: default; }
+  .ms-panel {
+    position: relative; width: min(460px, 92vw); max-height: 82vh;
+    display: flex; flex-direction: column; gap: 12px;
+    background: #0a0a0a; border: 1px solid #262626; border-radius: 12px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .6); padding: 18px 20px 16px;
+  }
+  .ms-head { display: flex; align-items: center; justify-content: space-between; }
+  .ms-head h3 { font: 600 20px var(--font-ui); color: var(--text); margin: 0; }
+  .ms-x { width: 30px; height: 30px; display: grid; place-items: center; color: var(--text-dim); background: none; border: 0; cursor: pointer; }
+  .ms-x :global(svg) { width: 16px; height: 16px; }
+  .ms-steps { margin: 0; padding-left: 20px; font: 500 13px/1.6 var(--font-ui); color: var(--text-dim); }
+  .ms-bigcode {
+    background: var(--card2); border: 1px solid #262626; border-radius: 10px; padding: 16px 10px;
+    text-align: center; font: 700 34px var(--font-mono); letter-spacing: 6px; color: var(--accent);
+    animation: ms-pulse 1.6s ease-in-out infinite;
+  }
   @keyframes ms-pulse {
     0%, 100% { opacity: 1; }
     50% { opacity: .62; }
   }
-  .ms-uri { font: 500 13px var(--font-ui); color: rgb(71, 140, 229); text-decoration: none; word-break: break-all; }
-  .ms-uri:hover { color: rgb(71, 140, 229); text-decoration: underline; }
-  .ms-box button { height: 30px; border-radius: 6px; background: var(--btn); font: 600 13px var(--font-ui); }
-  .ms-box button:hover { background: #2a2a2a; }
+  .ms-actions { display: flex; gap: 10px; }
+  .ms-copy, .ms-open {
+    flex: 1; height: 40px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+    font: 600 14px var(--font-ui); cursor: pointer; text-decoration: none;
+  }
+  .ms-copy { background: #171717; border: 1px solid #2a2a2a; color: var(--text); }
+  .ms-copy:hover { background: #202020; }
+  .ms-open { background: var(--accent); border: 1px solid var(--accent); color: #fff; }
+  .ms-open:hover { filter: brightness(1.1); }
+  .ms-note { margin: 0; font: 500 12px/1.5 var(--font-ui); color: var(--text-dim); }
+  .ms-wait { display: flex; align-items: center; justify-content: center; gap: 8px; font: 600 13px var(--font-ui); color: var(--text); }
+  .ms-spin {
+    width: 14px; height: 14px; border-radius: 50%; flex: none;
+    border: 2px solid #2a2a2a; border-top-color: var(--accent);
+    animation: ms-rotate .8s linear infinite;
+  }
+  @keyframes ms-rotate { to { transform: rotate(360deg); } }
+  .ms-btns { display: flex; justify-content: flex-end; }
+  .ms-cancel { height: 34px; padding: 0 16px; border-radius: 8px; border: 1px solid #2a2a2a; background: #171717; color: var(--text); font: 600 13px var(--font-ui); cursor: pointer; }
+  .ms-cancel:hover { background: #202020; }
+  @media (prefers-reduced-motion: reduce) { .ms-bigcode, .ms-spin { animation: none; } }
 </style>
