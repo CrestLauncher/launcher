@@ -316,20 +316,15 @@ pub fn loaders_from_manifest(manifest: &Manifest) -> Vec<Loader> {
     ]
 }
 
-/// The curated Crest-profile picker list: only version lines the
-/// performance preset (and our testing) actually supports.
-/// Gold: the whole 26.x line + the newest 1.21.x patch.
-/// Silver: 1.20.1 and 1.16.5 (preset best-effort).
-/// Everything else stays available under the Vanilla profile.
+/// The curated Crest-profile picker list: only the version lines
+/// Crest supports — 26.x, 1.21.x, 1.20.x, 1.16.x and 1.8.x (all
+/// patches in each line). Everything else stays under Vanilla.
 fn crest_supported_majors(majors: &[Major]) -> Vec<Major> {
     majors
         .iter()
         .filter_map(|m| {
             let subs: Vec<Sub> = match m.id.as_str() {
-                "26" => m.subs.clone(),
-                "1.21" => m.subs.first().cloned().into_iter().collect(),
-                "1.20" => m.subs.iter().filter(|s| s.v == "1.20.1").cloned().collect(),
-                "1.16" => m.subs.iter().filter(|s| s.v == "1.16.5").cloned().collect(),
+                "26" | "1.21" | "1.20" | "1.16" | "1.8" => m.subs.clone(),
                 _ => return None,
             };
             if subs.is_empty() {
@@ -942,7 +937,7 @@ mod tests {
         let loaders = loaders_from_manifest(&manifest);
         let crest = &loaders[0];
         let ids: Vec<&str> = crest.majors.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, vec!["26", "1.21", "1.20", "1.16"]);
+        assert_eq!(ids, vec!["26", "1.21", "1.20", "1.16", "1.8"]);
         let subs_of = |id: &str| -> Vec<&str> {
             crest
                 .majors
@@ -955,10 +950,12 @@ mod tests {
                 .collect()
         };
         assert_eq!(subs_of("26"), vec!["26.4"]);
-        assert_eq!(subs_of("1.21"), vec!["1.21.11"]); // newest patch only
-        assert_eq!(subs_of("1.20"), vec!["1.20.1"]);
-        assert_eq!(subs_of("1.16"), vec!["1.16.5"]);
-        // Vanilla profile keeps the full manifest list.
+        assert_eq!(subs_of("1.21"), vec!["1.21.11", "1.21.5"]); // all patches
+        assert_eq!(subs_of("1.20"), vec!["1.20.4", "1.20.1"]);
+        assert_eq!(subs_of("1.16"), vec!["1.16.5", "1.16.4"]);
+        assert_eq!(subs_of("1.8"), vec!["1.8.9"]);
+        // Vanilla profile keeps the full manifest list (incl. 1.20).
+        assert!(loaders[1].majors.iter().any(|m| m.id == "1.20"));
         assert!(loaders[1].majors.iter().any(|m| m.id == "1.8"));
     }
 
