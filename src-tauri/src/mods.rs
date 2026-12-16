@@ -2026,11 +2026,18 @@ pub async fn install_missing_deps(
 const PERFORMANCE_PRESETS: &[(&str, &[&str])] = &[
     (
         "fabric",
-        &["sodium", "iris", "ferrite-core", "lithium", "immediatelyfast"],
+        &[
+            "sodium",
+            "iris",
+            "sodium-extra",
+            "ferrite-core",
+            "lithium",
+            "immediatelyfast",
+        ],
     ),
     (
         "neoforge",
-        &["sodium", "ferrite-core", "lithium", "immediatelyfast"],
+        &["sodium", "sodium-extra", "ferrite-core", "lithium", "immediatelyfast"],
     ),
     ("forge", &["embeddium", "oculus", "ferrite-core"]),
 ];

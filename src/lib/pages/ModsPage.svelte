@@ -280,8 +280,8 @@
   // Items without a build for the selected version are skipped —
   // the preset quietly fills itself in as mod authors ship builds.
   const PRESETS = {
-    fabric: ["fabric-api", "sodium", "iris", "ferrite-core", "lithium", "immediatelyfast"],
-    neoforge: ["sodium", "ferrite-core", "lithium", "immediatelyfast"],
+    fabric: ["fabric-api", "sodium", "iris", "sodium-extra", "ferrite-core", "lithium", "immediatelyfast"],
+    neoforge: ["sodium", "sodium-extra", "ferrite-core", "lithium", "immediatelyfast"],
     forge: ["embeddium", "oculus", "ferrite-core"],
   };
   let presetConfirm = $state(false);
