@@ -59,9 +59,14 @@
 
   onMount(() => {
     fetchVersions();
-    maybeCheckForUpdate();
+    maybeCheckForUpdate(true);
+    // Re-check every 5 minutes while the Play page is open.
+    const updateTimer = setInterval(() => maybeCheckForUpdate(), 5 * 60 * 1000);
     window.addEventListener("crest:open-picker", openPicker);
-    return () => window.removeEventListener("crest:open-picker", openPicker);
+    return () => {
+      window.removeEventListener("crest:open-picker", openPicker);
+      clearInterval(updateTimer);
+    };
   });
 
   const loader = $derived(loaders.find((l) => l.name === $selectedLoader) || loaders[0]);
@@ -277,13 +282,16 @@
     const ls = (info?.notes || "").split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 6);
     return ls.length ? ls : ["A new version is ready to download."];
   };
-  async function maybeCheckForUpdate() {
-    // Brief delay so restored settings (autoUpdateLauncher) land first.
-    await new Promise((r) => setTimeout(r, 600));
+  let dismissedUpdateLatest = "";
+  async function maybeCheckForUpdate(initial = false) {
+    // Brief delay on the first check so restored settings
+    // (autoUpdateLauncher) land first.
+    if (initial) await new Promise((r) => setTimeout(r, 600));
     if ($settings?.autoUpdateLauncher === false) return;
+    if (updateInfo) return; // prompt already on screen
     try {
       const info = await api.checkForUpdate();
-      if (info?.available) updateInfo = info;
+      if (info?.available && info.latest !== dismissedUpdateLatest) updateInfo = info;
     } catch {
       /* offline or GitHub unreachable: stay silent */
     }
@@ -568,7 +576,10 @@
     ]}
     onchoose={(v) => {
       if (v === "update") applyUpdateNow();
-      else updateInfo = null;
+      else {
+        dismissedUpdateLatest = updateInfo.latest;
+        updateInfo = null;
+      }
     }}
   />
 {/if}
