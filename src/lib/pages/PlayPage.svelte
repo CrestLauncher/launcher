@@ -411,9 +411,40 @@
     }
     toast(`Copied IP: ${s.address}`, "ok");
     try {
-      await api.addRecentServer(s.name, s.address, s.players || "", s.tags || "");
+      await api.addRecentServer(s.name, s.address, s.players || "", s.tags || "", iconOf(s));
       recent.set(await api.recentServers());
     } catch {}
+  }
+
+  // Recents recorded before icons were stored have no icon (and stale
+  // player counts): ping them once per distinct list to backfill both
+  // for display. Stored values win when present.
+  let recentInfo = $state({}); // address -> {icon, players}
+  const iconOf = (s) => s.icon || recentInfo[s.address]?.icon || "";
+  const playersOf = (s) => recentInfo[s.address]?.players || s.players || "";
+  let lastPingKey = "";
+  $effect(() => {
+    const list = $recent;
+    const key = list.map((s) => s.address).join("|");
+    if (key && key !== lastPingKey) {
+      lastPingKey = key;
+      refreshRecentInfo(list);
+    }
+  });
+  async function refreshRecentInfo(list) {
+    const missing = list.filter((s) => !s.icon && !recentInfo[s.address]);
+    if (!missing.length) return;
+    const results = await Promise.allSettled(missing.map((s) => api.pingServer(s.address)));
+    const next = { ...recentInfo };
+    results.forEach((r, i) => {
+      if (r.status === "fulfilled" && r.value) {
+        next[missing[i].address] = {
+          icon: r.value.favicon || r.value.iconUrl || "",
+          players: r.value.players || "",
+        };
+      }
+    });
+    recentInfo = next;
   }
 
   // Cancel an in-progress instance download (backend flag; the
@@ -808,12 +839,12 @@ aria-expanded={menu}
       <div class="servers">
         {#each $recent as s (s.address)}
           <button class="server" onclick={() => copyRecent(s)} title={s.address}>
-            <span class="icon"><Icon name="Image" /></span>
+            <span class="icon"><Icon name="Image" />{#if iconOf(s)}<img src={iconOf(s)} alt="" loading="lazy" onerror={(e) => (e.target.style.display = "none")} />{/if}</span>
             <span class="info">
               <span class="name">{s.name}</span>
               <span class="tags">{s.tags || s.address}</span>
             </span>
-            <span class="count">{s.players || "—"}</span>
+            <span class="count">{playersOf(s) || "—"}</span>
           </button>
         {:else}
           <div class="body"><p>No servers yet — join one from the Servers page.</p></div>

@@ -4,7 +4,7 @@
   import * as api from "../api.js";
   import { scrollbar } from "../scrollbar.js";
   import ModIssuesDialog from "../components/ModIssuesDialog.svelte";
-  import { toast, selectedVersion, selectedLoader, selectedAddon, addonDisplay } from "../stores.js";
+  import { toast, selectedVersion, selectedLoader, selectedAddon } from "../stores.js";
 
   const SORTS = ["Relevance", "Downloads", "Follows", "Recently updated", "Newest"];
   const PTYPES = [
@@ -275,9 +275,6 @@
   const profileLoader = $derived(
     ["fabric", "forge", "neoforge"].includes($selectedAddon) ? $selectedAddon : null,
   );
-  const loaderLabel = (l) =>
-    l === "neoforge" ? "NeoForge" : l.charAt(0).toUpperCase() + l.slice(1);
-  let loaderPick = $state(null); // {mod, options} awaiting a loader choice
   let deletePick = $state(null); // mod awaiting delete confirmation
   $effect(() => {
     $selectedVersion;
@@ -298,23 +295,13 @@
     }
     if (isInstalled(m)) return;
     if (projType === "mod") {
-      // Let the user choose the loader build instead of silently
-      // downloading whatever loader the mod prefers: ask whenever
-      // there is a real choice, or the only build is not for the
-      // selected profile's loader.
-      const opts = [...new Set((m.loaders || []).map((l) => String(l).toLowerCase()))].filter(Boolean);
-      const ordered =
-        profileLoader && opts.includes(profileLoader)
-          ? [profileLoader, ...opts.filter((l) => l !== profileLoader)]
-          : opts;
-      const needsPick =
-        ordered.length > 1 ||
-        (profileLoader && ordered.length === 1 && ordered[0] !== profileLoader);
-      if (needsPick && ordered.length) {
-        loaderPick = { mod: m, options: ordered };
-        return;
-      }
-      await doInstall(m, profileLoader ? [profileLoader] : ordered);
+      // Auto-select the selected profile's modloader (no prompt).
+      // If the mod has no build for it, the backend refuses and the
+      // error toast lists the loaders that do have a build.
+      const wanted = profileLoader
+        ? [profileLoader]
+        : [...new Set((m.loaders || []).map((l) => String(l).toLowerCase()))].filter(Boolean);
+      await doInstall(m, wanted);
       return;
     }
     await doInstall(m, []);
@@ -515,22 +502,6 @@
     lines={["You're using a vanilla profile with no modloader, so mods can't be installed for this version. Pick Fabric, Forge or NeoForge (or a Crest/Fabric profile) in the Play page version picker, then install."]}
     buttons={[{ label: "Got it", value: "cancel", primary: true }]}
     onchoose={() => (vanillaDialog = false)}
-  />
-{/if}
-
-{#if loaderPick}
-  <ModIssuesDialog
-    title="Choose loader"
-    lines={[`Which build of ${loaderPick.mod.name} should be downloaded for Minecraft ${$selectedVersion}? Your selected profile uses ${profileLoader ? addonDisplay(profileLoader) : "no modloader"} — mods are shared per game version, so pick the loader you launch with.`]}
-    buttons={[
-      ...loaderPick.options.map((l) => ({ label: loaderLabel(l), value: l, primary: l === profileLoader })),
-      { label: "Cancel", value: "cancel" },
-    ]}
-    onchoose={(v) => {
-      const p = loaderPick;
-      loaderPick = null;
-      if (p && v && v !== "cancel") doInstall(p.mod, [v]);
-    }}
   />
 {/if}
 

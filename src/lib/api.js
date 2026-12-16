@@ -121,8 +121,8 @@ export async function skinTexture(url) {
 export async function recentServers() {
   return invoke("recent_servers");
 }
-export async function addRecentServer(name, address, players = "", tags = "") {
-  return invoke("add_recent_server", { name, address, players, tags });
+export async function addRecentServer(name, address, players = "", tags = "", icon = "") {
+  return invoke("add_recent_server", { name, address, players, tags, icon: icon || null });
 }
 export async function pingServer(address) {
   return invoke("ping_server", { address });

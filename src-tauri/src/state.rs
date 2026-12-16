@@ -186,6 +186,9 @@ pub struct RecentServer {
     pub tags: String,
     #[serde(default)]
     pub players: String,
+    /// SLP favicon (data URI) or listing-site logo URL, when known.
+    #[serde(default)]
+    pub icon: Option<String>,
     pub last_used: String,
 }
 

@@ -371,20 +371,22 @@ input, textarea { -webkit-user-select: text; user-select: text; }
    page cards (server.html) keep their own layout. */
 .servers { display: flex; flex-direction: column; gap: 8px; }
 .servers .server {
-  display: grid; grid-template-columns: 38px 1fr auto; align-items: center; gap: 8px;
+  display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 8px;
   background: var(--card); border-radius: var(--r-row); padding: 6px 8px;
   text-align: left; width: 100%; transition: background .15s, transform .15s;
 }
 .servers .server:hover { background: #1a1a1a; }
 .servers .server .icon {
   width: 38px; height: 38px; border-radius: 6px; background: var(--text);
-  display: grid; place-items: center; color: #8d8a85;
+  display: grid; place-items: center; color: #8d8a85; overflow: hidden;
 }
 .servers .server .icon svg { width: 22px; height: 22px; }
+.servers .server .icon img { width: 100%; height: 100%; object-fit: cover; grid-area: 1 / 1; }
+.servers .server .icon svg { grid-area: 1 / 1; }
 .servers .server .info { text-align: center; min-width: 0; }
-.servers .server .name { display: block; font-family: var(--font-display); font-weight: 600; font-size: 21px; line-height: 1.05; }
+.servers .server .name { display: block; font-family: var(--font-display); font-weight: 600; font-size: 21px; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .servers .server .tags { display: block; font-family: var(--font-display); font-weight: 500; font-size: 12px; line-height: 1.1; color: #d6d3ce; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.servers .server .count { font-family: var(--font-display); font-weight: 500; font-size: 13px; color: #d6d3ce; }
+.servers .server .count { font-family: var(--font-display); font-weight: 500; font-size: 13px; color: #d6d3ce; white-space: nowrap; }
 
 /* ---------------- Console (right column) ---------------- */
 .console { grid-area: console; display: flex; flex-direction: column; min-height: 0; }

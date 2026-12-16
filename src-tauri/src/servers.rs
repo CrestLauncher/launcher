@@ -69,6 +69,7 @@ pub async fn add_recent_server(
     address: String,
     players: Option<String>,
     tags: Option<String>,
+    icon: Option<String>,
 ) -> Result<bool, String> {
     let state = state::State::global();
     let mut list = state.recent_servers.write().await;
@@ -80,6 +81,7 @@ pub async fn add_recent_server(
             address,
             tags: tags.unwrap_or_default(),
             players: players.unwrap_or_default(),
+            icon: icon.filter(|s| !s.trim().is_empty()),
             last_used: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
         },
     );

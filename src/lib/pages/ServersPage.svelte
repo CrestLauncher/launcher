@@ -119,7 +119,7 @@
     // Record as recently played so it shows in the Play page
     // recents panel (backend dedupes by address, newest first).
     try {
-      await api.addRecentServer(nameOf(r), r.address, r.players || "", (r.tags || []).join(", "));
+      await api.addRecentServer(nameOf(r), r.address, r.players || "", (r.tags || []).join(", "), faviconOf(r));
       recent.set(await api.recentServers());
     } catch {}
   }
