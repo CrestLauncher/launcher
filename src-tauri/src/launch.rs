@@ -626,8 +626,15 @@ fn pack_meta(version_id: &str) -> String {
             (1, 21, 11) => (75, 75),
             (26, 1, _) => (84, 84),
             (26, 2, _) => (88, 88),
+            (26, 3, _) => (97, 97), // 26.3 = resource format 97.1
             (26, 4, _) => (104, 104),
-            _ => (0, 9999),
+            // Unknown future release. The floor must stay >= 65: a range
+            // that reaches below the pre-1.21.9 resource format (65) also
+            // REQUIRES pack_format + supported_formats, and without them
+            // the game rejects the pack outright — which is exactly why
+            // 26.3 (previously falling through to a 0..9999 range) showed
+            // no skin while 26.4 worked.
+            _ => (69, 9999),
         };
         format!("{{\"pack\":{{\"min_format\":{lo},\"max_format\":{hi},{desc}}}}}")
     } else {
@@ -742,13 +749,16 @@ fn zip_stored(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
 /// Only when the file is completely absent — quietly rewriting a
 /// user's own options behind their back would be an excellent way
 /// to get yelled at. Missing keys keep vanilla defaults in-game.
+/// Values mirror the aggressive Lunar-style defaults: low render/
+/// simulation distance, fast graphics, no smooth lighting, no entity
+/// shadows, minimal particles, biome blend off, VSync off.
 async fn seed_fast_options(game_dir: &std::path::Path, handle: &AppHandle) {
     let options = game_dir.join("options.txt");
     if options.exists() {
         return;
     }
     const BODY: &str =
-        "enableVsync:false\nmaxFramerate:260\nparticles:2\nentityDistanceScaling:0.75\nfullscreen:false\n";
+        "enableVsync:false\nmaxFramerate:260\ngraphicsMode:0\nrenderDistance:8\nsimulationDistance:6\nparticles:2\nentityDistanceScaling:0.75\nentityShadows:false\nbiomeBlendRadius:0\nao:false\nfullscreen:false\n";
     match tokio::fs::write(&options, BODY).await {
         Ok(()) => events::log(
             handle,

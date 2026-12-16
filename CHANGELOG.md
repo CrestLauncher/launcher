@@ -2,6 +2,24 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [Unreleased]
+
+- Fixed offline skins not showing in single-player on Minecraft 26.3:
+  the generated skin pack declared a pre-1.21.9 format range, which
+  1.21.9+ rejects outright, so the pack was silently ignored. 26.3 now
+  declares its real resource format, and unknown future versions stay
+  at or above the 1.21.9 baseline.
+- The performance preset is now a full Lunar-style bundle: real Entity
+  Culling (the old entry was an unrelated Forge-only project, so
+  Fabric/NeoForge installed nothing), plus More Culling,
+  BadOptimizations, Noisium, Krypton and ThreadTweak on Fabric and the
+  closest equivalents on NeoForge/Forge.
+- Fresh instances start with stronger fast graphics defaults (lower
+  render/simulation distance, fast graphics, no smooth lighting or
+  entity shadows, minimal particles, biome blend off).
+- Removed the manual "Performance preset" JVM button from Settings;
+  JVM arguments are still editable by hand.
+
 ## [1.0.0-alpha.15] - 2026-12-16
 
 - Launcher version bumped to `1.0.0-alpha.15` (npm/Tauri/Rust/Arch

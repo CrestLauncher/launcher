@@ -2023,6 +2023,12 @@ pub async fn install_missing_deps(
 /// Performance-preset bundle per loader (Modrinth slugs). Items
 /// without a build for the exact game version are skipped by the
 /// resolver/planner — the preset fills itself in as authors ship.
+///
+/// Slug note: the real Entity Culling is `entityculling` (fabric/
+/// forge/neoforge); `entity-culling` is an unrelated Forge-only
+/// project, which is why the old Fabric/NeoForge presets silently
+/// installed nothing for it. `indium` is deliberately absent —
+/// Sodium 0.6+ ships FRAPI support itself and Indium conflicts with it.
 const PERFORMANCE_PRESETS: &[(&str, &[&str])] = &[
     (
         "fabric",
@@ -2030,11 +2036,16 @@ const PERFORMANCE_PRESETS: &[(&str, &[&str])] = &[
             "sodium",
             "iris",
             "sodium-extra",
-            "entity-culling",
+            "entityculling",
             "ferrite-core",
             "lithium",
             "immediatelyfast",
             "modernfix",
+            "moreculling",
+            "badoptimizations",
+            "noisium",
+            "krypton",
+            "threadtweak",
         ],
     ),
     (
@@ -2042,16 +2053,27 @@ const PERFORMANCE_PRESETS: &[(&str, &[&str])] = &[
         &[
             "sodium",
             "sodium-extra",
-            "entity-culling",
+            "entityculling",
             "ferrite-core",
             "lithium",
             "immediatelyfast",
             "modernfix",
+            "moreculling",
+            "badoptimizations",
+            "noisium",
         ],
     ),
     (
         "forge",
-        &["embeddium", "oculus", "entity-culling", "ferrite-core", "modernfix"],
+        &[
+            "embeddium",
+            "oculus",
+            "entityculling",
+            "ferrite-core",
+            "modernfix",
+            "badoptimizations",
+            "noisium",
+        ],
     ),
 ];
 
