@@ -2,8 +2,10 @@
 
 All notable changes to Crest Launcher are documented here.
 
-## [Unreleased]
+## [1.0.0-alpha.16] - 2026-12-16
 
+- Launcher version bumped to `1.0.0-alpha.16` (npm/Tauri/Rust/Arch
+  metadata and the Settings footer label).
 - Fixed offline skins not showing in single-player on Minecraft 26.3:
   the generated skin pack declared a pre-1.21.9 format range, which
   1.21.9+ rejects outright, so the pack was silently ignored. 26.3 now

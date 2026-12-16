@@ -224,7 +224,7 @@
         </div>
         <div class="m-foot">
           <a href="https://github.com/corecommit" aria-label="GitHub" onclick={(e) => { e.preventDefault(); openUrl("https://github.com/corecommit").catch(() => window.open("https://github.com/corecommit", "_blank")); }}><Icon name="GitHub" /></a>
-          <button type="button" class="version-btn">v1.0.0-alpha.15</button>
+          <button type="button" class="version-btn">v1.0.0-alpha.16</button>
         </div>
       </aside>
 
