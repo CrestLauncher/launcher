@@ -916,8 +916,14 @@ aria-expanded={menu}
                   </button>
                 {/each}
               </div>
-              {#if addon === "base" || addon === "vanilla"}
-                <p class="d-note">No modloader selected — mods can't be installed or checked for this version. Resource packs and datapacks still work.</p>
+              {#if addon === "base"}
+                <p class="d-note">Pure vanilla — no modloader, so no mods, HUD or FPS boosts here. Pick Fabric above for Sodium, presets and the full Crest experience. Resource packs and datapacks still work.</p>
+              {:else if addon === "vanilla"}
+                <p class="d-note">No modloader selected — mods can't be installed. Pick Fabric, Forge or NeoForge above for Sodium and presets. Resource packs and datapacks still work.</p>
+              {:else if addon === "fabric" && loader?.name === "Crest"}
+                <p class="d-note">Lunar-style setup: first launch auto-installs the performance preset (Sodium, Iris, FerriteCore, Lithium, ImmediatelyFast) and essentials (AppleSkin, Jade, Xaero's Minimap + World Map). Mods without a build for this version are skipped.</p>
+              {:else if addon === "fabric" || addon === "forge" || addon === "neoforge"}
+                <p class="d-note">First launch auto-installs the performance preset for this loader (the Sodium bundle where available). Mods without a build for this version are skipped.</p>
               {/if}
               <button class="pick" type="button" class:done={picked} onclick={confirmPick}>
                 {picked ? "SELECTED" : "SELECT VERSION"}
