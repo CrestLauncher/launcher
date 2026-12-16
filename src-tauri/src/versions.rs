@@ -317,14 +317,16 @@ pub fn loaders_from_manifest(manifest: &Manifest) -> Vec<Loader> {
 }
 
 /// The curated Crest-profile picker list: only the version lines
-/// Crest supports — 26.x, 1.21.x, 1.20.x, 1.16.x and 1.8.x (all
-/// patches in each line). Everything else stays under Vanilla.
+/// Crest supports — 26.x, 1.21.x, 1.20.x, 1.19.x, 1.18.x, 1.17.x,
+/// 1.16.x, 1.12.x, 1.8.x and 1.7.x (all patches in each line).
+/// Everything else stays under the Vanilla profile.
 fn crest_supported_majors(majors: &[Major]) -> Vec<Major> {
     majors
         .iter()
         .filter_map(|m| {
             let subs: Vec<Sub> = match m.id.as_str() {
-                "26" | "1.21" | "1.20" | "1.16" | "1.8" => m.subs.clone(),
+                "26" | "1.21" | "1.20" | "1.19" | "1.18" | "1.17" | "1.16"
+                | "1.12" | "1.8" | "1.7" => m.subs.clone(),
                 _ => return None,
             };
             if subs.is_empty() {
@@ -929,15 +931,23 @@ mod tests {
                 release("1.21.5"),
                 release("1.20.4"),
                 release("1.20.1"),
+                release("1.19.4"),
+                release("1.18.2"),
+                release("1.17.1"),
                 release("1.16.5"),
                 release("1.16.4"),
+                release("1.12.2"),
                 release("1.8.9"),
+                release("1.7.10"),
             ],
         };
         let loaders = loaders_from_manifest(&manifest);
         let crest = &loaders[0];
         let ids: Vec<&str> = crest.majors.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, vec!["26", "1.21", "1.20", "1.16", "1.8"]);
+        assert_eq!(
+            ids,
+            vec!["26", "1.21", "1.20", "1.19", "1.18", "1.17", "1.16", "1.12", "1.8", "1.7"]
+        );
         let subs_of = |id: &str| -> Vec<&str> {
             crest
                 .majors
@@ -952,8 +962,13 @@ mod tests {
         assert_eq!(subs_of("26"), vec!["26.4"]);
         assert_eq!(subs_of("1.21"), vec!["1.21.11", "1.21.5"]); // all patches
         assert_eq!(subs_of("1.20"), vec!["1.20.4", "1.20.1"]);
+        assert_eq!(subs_of("1.19"), vec!["1.19.4"]);
+        assert_eq!(subs_of("1.18"), vec!["1.18.2"]);
+        assert_eq!(subs_of("1.17"), vec!["1.17.1"]);
         assert_eq!(subs_of("1.16"), vec!["1.16.5", "1.16.4"]);
+        assert_eq!(subs_of("1.12"), vec!["1.12.2"]);
         assert_eq!(subs_of("1.8"), vec!["1.8.9"]);
+        assert_eq!(subs_of("1.7"), vec!["1.7.10"]);
         // Vanilla profile keeps the full manifest list (incl. 1.20).
         assert!(loaders[1].majors.iter().any(|m| m.id == "1.20"));
         assert!(loaders[1].majors.iter().any(|m| m.id == "1.8"));
