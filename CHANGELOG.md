@@ -18,6 +18,10 @@ All notable changes to Crest Launcher are documented here.
   of asking every time.
 - Notifications redesigned as status cards with a kind-colored
   accent edge, status icon, and dismiss button.
+- Latest News is no longer hardcoded: entries live in `news.json`
+  in the repo and are fetched at startup (editable on GitHub
+  without an app update), with the built-in announcement kept as
+  the offline fallback.
 
 ## [1.0.0-alpha.10] - 2026-12-15
 

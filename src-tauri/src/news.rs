@@ -1,11 +1,13 @@
 //! Launcher news + changelog.
 //!
-//! The Latest News panel ships the fork announcement from the mockups.
-//! The Changelog panel is populated from the repository's CHANGELOG.md
-//! (fetched in the background at startup, cached in memory, newest
-//! version first, and pushed to the UI via "news://updated" so the
-//! panel's Newer/Older pager can page through the versions); offline or
-//! on any fetch/parse failure the built-in defaults stay.
+//! The Latest News panel is populated from the repository's news.json
+//! (fetched in the background at startup like the changelog, newest
+//! first; editable on GitHub without an app update). The Changelog
+//! panel is populated from the repository's CHANGELOG.md (fetched the
+//! same way, cached in memory, newest version first, and pushed to
+//! the UI via "news://updated" so the panels' Newer/Older pagers can
+//! page through the entries); offline or on any fetch/parse failure
+//! the built-in defaults stay.
 
 use serde::Serialize;
 use std::sync::OnceLock;
@@ -15,6 +17,8 @@ use tokio::sync::RwLock;
 
 const CHANGELOG_URL: &str =
     "https://raw.githubusercontent.com/CrestLauncher/launcher/main/CHANGELOG.md";
+const NEWS_URL: &str =
+    "https://raw.githubusercontent.com/CrestLauncher/launcher/main/news.json";
 
 /// One news entry (also used for the changelog panel).
 #[derive(Serialize, Clone, Debug, serde::Deserialize)]
@@ -27,6 +31,12 @@ pub struct NewsEntry {
 
 /// Fetched CHANGELOG.md versions (newest first), mapped to entries.
 fn changelog_cache() -> &'static RwLock<Vec<NewsEntry>> {
+    static CACHE: OnceLock<RwLock<Vec<NewsEntry>>> = OnceLock::new();
+    CACHE.get_or_init(|| RwLock::new(Vec::new()))
+}
+
+/// Fetched news.json entries (newest first).
+fn news_cache() -> &'static RwLock<Vec<NewsEntry>> {
     static CACHE: OnceLock<RwLock<Vec<NewsEntry>>> = OnceLock::new();
     CACHE.get_or_init(|| RwLock::new(Vec::new()))
 }
@@ -66,9 +76,10 @@ pub fn changelog() -> NewsEntry {
     }
 }
 
-/// Current payload for the frontend: default news + fetched changelogs
-/// (newest first; falls back to the single built-in entry). `changelog`
-/// mirrors the first entry for older consumers.
+/// Current payload for the frontend: fetched news (or the built-in
+/// default) + fetched changelogs (newest first; falls back to the
+/// single built-in entry). `changelog` mirrors the first entry for
+/// older consumers.
 async fn payload() -> serde_json::Value {
     let fetched = changelog_cache().read().await.clone();
     let changelogs = if fetched.is_empty() {
@@ -76,9 +87,15 @@ async fn payload() -> serde_json::Value {
     } else {
         fetched
     };
+    let fetched_news = news_cache().read().await.clone();
+    let news = if fetched_news.is_empty() {
+        default_news()
+    } else {
+        fetched_news
+    };
     let first = changelogs.first().cloned().unwrap_or_else(changelog);
     serde_json::json!({
-        "news": default_news(),
+        "news": news,
         "changelog": first,
         "changelogs": changelogs,
     })
@@ -89,8 +106,13 @@ async fn payload() -> serde_json::Value {
 /// "news://updated" with the same payload `get_news` returns. Errors are
 /// reported to the caller (startup ignores them; defaults stay).
 pub async fn refresh(app: &AppHandle) -> Result<(), String> {
-    let entries = fetch_changelogs().await?;
-    *changelog_cache().write().await = entries;
+    let (changelogs, news) = tokio::join!(fetch_changelogs(), fetch_news());
+    if let Ok(entries) = changelogs {
+        *changelog_cache().write().await = entries;
+    }
+    if let Ok(entries) = news {
+        *news_cache().write().await = entries;
+    }
     let _ = app.emit("news://updated", payload().await);
     Ok(())
 }
@@ -109,6 +131,57 @@ async fn fetch_changelogs() -> Result<Vec<NewsEntry>, String> {
     }
     entries.truncate(20);
     Ok(entries)
+}
+
+/// Fetch news.json from the repository. Format: a JSON array (newest
+/// first) of {"date": "2026-12-16", "title": "...", "body": ["..."]}.
+/// Bodies are plain paragraphs (the UI linkifies URLs).
+async fn fetch_news() -> Result<Vec<NewsEntry>, String> {
+    let v = tokio::time::timeout(
+        Duration::from_secs(10),
+        crate::http::get_json(NEWS_URL),
+    )
+    .await
+    .map_err(|_| format!("Timed out fetching {NEWS_URL}"))??;
+    let mut entries = parse_news_json(&v);
+    if entries.is_empty() {
+        return Err(format!("No usable news entries in {NEWS_URL}"));
+    }
+    entries.truncate(20);
+    Ok(entries)
+}
+
+/// Parse news.json into entries, dropping malformed ones (missing
+/// title or empty body). Dates are reformatted to the mockup style.
+fn parse_news_json(v: &serde_json::Value) -> Vec<NewsEntry> {
+    let mut out = Vec::new();
+    if let Some(arr) = v.as_array() {
+        for e in arr {
+            let title = e["title"].as_str().unwrap_or_default().trim();
+            if title.is_empty() {
+                continue;
+            }
+            let body: Vec<String> = e["body"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|p| p.as_str().map(|s| s.trim().to_string()))
+                        .filter(|s| !s.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if body.is_empty() {
+                continue;
+            }
+            let date = e["date"].as_str().unwrap_or_default();
+            out.push(NewsEntry {
+                date: format_release_date(date),
+                title: title.to_string(),
+                body,
+            });
+        }
+    }
+    out
 }
 
 /// `## [1.0.0-beta.1] - 2026-12-14` -> (`1.0.0-beta.1`, `2026-12-14`).
@@ -348,7 +421,23 @@ pub async fn get_news(_app: AppHandle) -> Result<serde_json::Value, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_release_date, markdown_line_to_html, parse_changelog_markdown};
+    use super::{
+        format_release_date, markdown_line_to_html, parse_changelog_markdown, parse_news_json,
+    };
+
+    #[test]
+    fn news_json_becomes_entries() {
+        let v: serde_json::Value = serde_json::from_str(
+            r#"[{"date":"2026-12-16","title":"Alpha.11 is out","body":["First para."]},{"date":"2026-04-25","title":"Crest is back!","body":["Old para."]},{"title":"","body":["no title"]},{"date":"2026-01-01","title":"Empty","body":[]}]"#,
+        )
+        .unwrap();
+        let out = parse_news_json(&v);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].title, "Alpha.11 is out");
+        assert_eq!(out[0].date, "DECEMBER 16 2026");
+        assert_eq!(out[0].body, vec!["First para.".to_string()]);
+        assert_eq!(out[1].date, "APRIL 25 2026");
+    }
 
     #[test]
     fn changelog_markdown_becomes_entries() {

@@ -1,0 +1,35 @@
+[
+  {
+    "date": "2026-12-16",
+    "title": "Alpha.11 is out",
+    "body": [
+      "Recent Servers now show each server's icon, Microsoft sign-in got a proper in-launcher window, mod installs auto-select your profile's modloader instead of asking every time, and notifications were redesigned as status cards.",
+      "The Mods pager also moved to the end of the results list — scroll down to change pages. Full details are in the Changelog panel."
+    ]
+  },
+  {
+    "date": "2026-12-15",
+    "title": "Mods weren't loading? Fixed in alpha.10",
+    "body": [
+      "If you installed mods but the game showed none of them (just \"(Modded)\" in the title), that was our bug: the game was pointed at the shared Crest folder instead of your version's folder, so it never saw the mods, resource packs or shaders installed for that version.",
+      "Alpha.10 launches each version from its own folder, so everything installed from the Mods page now actually loads in-game. Note: worlds created before the fix live in ~/.crest/saves — move the folder into versions/<version>/saves to keep playing them."
+    ]
+  },
+  {
+    "date": "2026-12-15",
+    "title": "Offline vs Microsoft accounts — and why name casing matters",
+    "body": [
+      "An offline account is just a name you type in — no password, no ownership check. Your player identity is generated from that exact spelling, capitals included, so \"Equs\" and \"equs\" are two different players with separate data.",
+      "Some servers check claimed names against real Minecraft profiles and only accept the exact registered spelling (that's the \"join using username equs, not Equs\" message). If a server mentions your name case, the fix is to use the exact spelling — or better, sign in with Microsoft, which always uses your real profile name and UUID. Servers in online mode only accept Microsoft sign-ins."
+    ]
+  },
+  {
+    "date": "2026-04-25",
+    "title": "Crest is back!",
+    "body": [
+      "After the original project went silent, corecommit picked up the source and got things running again. The launcher has been updated, cleaned up, and now supports newer Minecraft versions all the way up to 1.21 and the 26.1 snapshot",
+      "Whether you’re on 1.8 for competitive PvP or jumping into the latest content, this launcher has you covered. More updates are planned-stay tuned, and thank you for still being here.",
+      "If you want to contribute or report bugs, head over to https://github.com/corecommit pull requests are welcome."
+    ]
+  }
+]
