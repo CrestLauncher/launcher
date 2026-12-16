@@ -55,6 +55,9 @@ pub struct Settings {
     /// Hybrid laptops: launch the game on the discrete GPU via
     /// PRIME offload env vars (Linux effective; harmless elsewhere).
     pub discrete_gpu: bool,
+    /// Auto-install the performance preset (Sodium bundle) on
+    /// first launch of a modded version, Lunar-style.
+    pub performance_preset: bool,
 }
 
 impl Default for Settings {
@@ -88,6 +91,7 @@ impl Default for Settings {
             keep_console_open: true,
             last_seen_launcher_version: String::new(),
             discrete_gpu: false,
+            performance_preset: true,
         }
     }
 }

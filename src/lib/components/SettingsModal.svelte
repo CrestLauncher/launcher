@@ -373,6 +373,7 @@
               { k: "deps", lbl: "Check missing dependencies", sub: "Detect and offer to install required mod dependencies", q: "check missing dependencies detect and offer to install required mod dependencies" },
               { k: "blockConflict", lbl: "Block launch on conflict", sub: "Prevent launch when a hard conflict is found", q: "block launch on conflict prevent when a hard conflict is found" },
               { k: "autoUpdateMods", lbl: "Auto-update all mods", sub: "Automatically download and apply mod updates on launch", q: "auto-update all mods automatically download and apply mod updates on launch" },
+              { k: "performancePreset", lbl: "Auto-install performance preset", sub: "Install Sodium and performance mods automatically on first launch of a version", q: "performance preset auto install performance mods sodium bundle first launch" },
             ] as row (row.k)}
               <label class="s-row" data-q={row.q} hidden={!rowVisible(row.q)}>
                 <span>

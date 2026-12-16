@@ -1298,9 +1298,75 @@ async fn identify_installed(
     Ok(infos)
 }
 
+/// Fetch metadata for pinned required deps whose exact build is
+/// not installed (but whose project is), so missing_dependencies
+/// can tell "older build installed" apart from "newer compatible
+/// build installed". Fetch failures just leave the pin unknown,
+/// which the caller treats as unsatisfied (the old strict behavior).
+async fn fetch_pinned_infos(
+    installed: &[InstalledModInfo],
+) -> std::collections::HashMap<String, ModVersionInfo> {
+    let installed_projects: std::collections::HashSet<String> = installed
+        .iter()
+        .filter_map(|m| m.project_id.clone())
+        .collect();
+    let installed_versions: std::collections::HashSet<String> = installed
+        .iter()
+        .filter_map(|m| m.version_id.clone())
+        .collect();
+    let mut want: Vec<String> = Vec::new();
+    for m in installed {
+        if m.project_id.is_none() {
+            continue;
+        }
+        for d in &m.dependencies {
+            if d.dependency_type != "required" {
+                continue;
+            }
+            if let Some(vid) = &d.version_id {
+                if installed_projects.contains(&d.project_id)
+                    && !installed_versions.contains(vid)
+                    && !want.contains(vid)
+                {
+                    want.push(vid.clone());
+                }
+            }
+        }
+    }
+    let mut out = std::collections::HashMap::new();
+    for vid in want {
+        let url = format!(
+            "{MODRINTH}/version/{}",
+            urlencoding::encode(&vid)
+        );
+        if let Ok(v) = http::get_json(&url).await {
+            if let Some(info) = parse_mod_version(&v) {
+                out.insert(vid, info);
+            }
+        }
+    }
+    out
+}
+
+async fn compute_missing(installed: &[InstalledModInfo]) -> Vec<MissingRaw> {
+    let pinned = fetch_pinned_infos(installed).await;
+    missing_dependencies(installed, &pinned)
+}
+
 /// Required dependencies of identified mods that are not satisfied
-/// by an installed project (exact version when the dep pins one).
-fn missing_dependencies(installed: &[InstalledModInfo]) -> Vec<MissingRaw> {
+/// by an installed project. A dep that pins an exact version ID is
+/// also satisfied by a compatible newer-or-equal build of that
+/// project (`pinned` carries the pinned builds' metadata): mods pin
+/// the build they were tested against, but a newer patch build of
+/// the same mod (e.g. Iris pinned to Sodium 0.9.3 while 0.9.4 is
+/// installed) must not be reported missing — treating it as missing
+/// made "install missing deps" add the pinned build *alongside* the
+/// newer one, producing a duplicate-project hard conflict and a
+/// permanently unlaunchable instance.
+fn missing_dependencies(
+    installed: &[InstalledModInfo],
+    pinned: &std::collections::HashMap<String, ModVersionInfo>,
+) -> Vec<MissingRaw> {
     let installed_projects: std::collections::HashSet<String> = installed
         .iter()
         .filter_map(|m| m.project_id.clone())
@@ -1321,7 +1387,27 @@ fn missing_dependencies(installed: &[InstalledModInfo]) -> Vec<MissingRaw> {
             let satisfied = installed_projects.contains(&d.project_id)
                 && match &d.version_id {
                     None => true,
-                    Some(vid) => installed_versions.contains(vid),
+                    Some(vid) if installed_versions.contains(vid) => true,
+                    Some(vid) => match pinned.get(vid) {
+                        Some(pin) => installed
+                            .iter()
+                            .filter(|b| b.project_id.as_deref() == Some(d.project_id.as_str()))
+                            .any(|b| {
+                                let newer_or_equal = b.version_number.as_ref().map_or(false, |n| {
+                                    crate::versions::version_sort_key(n)
+                                        >= crate::versions::version_sort_key(&pin.version_number)
+                                });
+                                let loader_ok = b.loaders.is_empty()
+                                    || pin.loaders.is_empty()
+                                    || b.loaders.iter().any(|l| {
+                                        pin.loaders
+                                            .iter()
+                                            .any(|p| facet_slug(p) == facet_slug(l))
+                                    });
+                                newer_or_equal && loader_ok
+                            }),
+                        None => false,
+                    },
                 };
             if satisfied {
                 continue;
@@ -1747,7 +1833,7 @@ async fn install_missing_for(
     loader: &str,
 ) -> Result<(Vec<String>, Vec<String>), String> {
     let installed = identify_installed(app, game_version).await?;
-    let raw = missing_dependencies(&installed);
+    let raw = compute_missing(&installed).await;
     if raw.is_empty() {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -1763,9 +1849,25 @@ async fn install_missing_for(
             .await;
     let mut done: Vec<String> = Vec::new();
     let mut unmet: Vec<String> = Vec::new();
+    let mods_dir = paths::mods_dir(app, game_version);
     for info in &planned {
+        // A genuine pinned install replacing an older build of the
+        // same project must REMOVE the old jar: two builds of one
+        // mod in mods/ is a guaranteed duplicate-project failure.
+        let replaced: Vec<String> = installed
+            .iter()
+            .filter(|m| m.project_id.as_deref() == Some(info.project_id.as_str()))
+            .map(|m| m.file.clone())
+            .collect();
         match download_mod_file(app, game_version, info).await {
-            Ok(f) => done.push(f),
+            Ok(f) => {
+                for old in &replaced {
+                    if old != &f {
+                        let _ = tokio::fs::remove_file(mods_dir.join(old)).await;
+                    }
+                }
+                done.push(f)
+            }
             Err(e) => unmet.push(format!("{}: {e}", info.file_name)),
         }
     }
@@ -1819,7 +1921,7 @@ pub async fn mod_preflight(
             return Ok(empty);
         }
     };
-    let raw_missing = missing_dependencies(&installed);
+    let raw_missing = compute_missing(&installed).await;
     let issues = if settings.compat {
         classify_issues(&installed, &version, slug, &raw_missing)
     } else {
@@ -1916,6 +2018,94 @@ pub async fn install_missing_deps(
     }
     let (installed, unmet) = install_missing_for(&app, &version, slug).await?;
     Ok(serde_json::json!({ "installed": installed, "unmet": unmet }))
+}
+
+/// Performance-preset bundle per loader (Modrinth slugs). Items
+/// without a build for the exact game version are skipped by the
+/// resolver/planner — the preset fills itself in as authors ship.
+const PERFORMANCE_PRESETS: &[(&str, &[&str])] = &[
+    (
+        "fabric",
+        &["sodium", "iris", "ferrite-core", "lithium", "immediatelyfast"],
+    ),
+    (
+        "neoforge",
+        &["sodium", "ferrite-core", "lithium", "immediatelyfast"],
+    ),
+    ("forge", &["embeddium", "oculus", "ferrite-core"]),
+];
+
+/// Lunar-style auto-install: make sure the performance preset is
+/// present for this version+loader, installing whatever is missing
+/// (plus required deps via the planner). Already-installed projects
+/// are skipped by the planner's installed set, so repeat launches
+/// are near-free. Failures per item are collected, never fatal —
+/// a missing preset must never block a launch.
+#[tauri::command]
+pub async fn ensure_performance_preset(
+    app: AppHandle,
+    version: String,
+    loader: Option<String>,
+    addon: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let (kind, _) = resolve_selection(&app, loader, addon).await?;
+    let slug = loader_slug(kind);
+    if slug.is_empty() {
+        return Ok(serde_json::json!({ "installed": [], "unmet": [] }));
+    }
+    let preset: &[&str] = PERFORMANCE_PRESETS
+        .iter()
+        .find(|(l, _)| *l == slug)
+        .map(|(_, items)| *items)
+        .unwrap_or(&[]);
+    if preset.is_empty() {
+        return Ok(serde_json::json!({ "installed": [], "unmet": [] }));
+    }
+    let installed = identify_installed(&app, &version).await?;
+    let installed_projects = installed_project_set(&installed);
+    // Slugs -> project ids (the planner's installed-set is keyed by
+    // project id, and dep resolution is happiest with real ids).
+    let mut roots: Vec<DepRequest> = Vec::new();
+    let mut unmet: Vec<String> = Vec::new();
+    for slug_name in preset {
+        let url = format!("{MODRINTH}/project/{slug_name}");
+        match http::get_json(&url).await {
+            Ok(v) => {
+                let pid = v["id"].as_str().unwrap_or_default().to_string();
+                if pid.is_empty() || installed_projects.contains(&pid) {
+                    continue;
+                }
+                roots.push(DepRequest {
+                    project_id: pid,
+                    version_id: None,
+                });
+            }
+            Err(_) => unmet.push(slug_name.to_string()),
+        }
+    }
+    if roots.is_empty() {
+        return Ok(serde_json::json!({ "installed": [], "unmet": unmet }));
+    }
+    let (planned, unmet_ids) =
+        resolve_dependencies(roots, &installed_projects, &version, slug).await;
+    let mut done: Vec<String> = Vec::new();
+    for info in &planned {
+        match download_mod_file(&app, &version, info).await {
+            Ok(f) => done.push(f),
+            Err(e) => unmet.push(format!("{}: {e}", info.file_name)),
+        }
+    }
+    for pid in unmet_ids {
+        unmet.push(project_title(&pid).await);
+    }
+    if !done.is_empty() {
+        events::log(
+            &app,
+            ConsoleLineKind::Ok,
+            &format!("[Mods] Performance preset installed: {}", done.join(", ")),
+        );
+    }
+    Ok(serde_json::json!({ "installed": done, "unmet": unmet }))
 }
 
 /// Apply all available compatible mod updates: download to a temp
@@ -2017,7 +2207,7 @@ pub(crate) async fn preflight_hard_conflicts(
         return Ok(Vec::new());
     }
     let installed = identify_installed(app, version).await?;
-    let missing = missing_dependencies(&installed);
+    let missing = compute_missing(&installed).await;
     let issues = classify_issues(&installed, version, slug, &missing);
     Ok(issues
         .into_iter()
@@ -2218,6 +2408,53 @@ mod preflight_tests {
         );
         assert_eq!(planned.len(), 2); // cycle a<->b terminates, each once
         assert_eq!(unmet, vec!["ghost".to_string()]);
+    }
+
+    #[test]
+    fn pinned_dep_satisfied_by_newer_compatible_build() {
+        // Iris pins Sodium 0.9.3 exactly; a newer compatible Sodium
+        // build (0.9.4) must satisfy it, an older one must not.
+        let mut pin_dep = dep("sodium", "required");
+        pin_dep.version_id = Some("vOld".into());
+        let iris = im(
+            "iris.jar",
+            Some("sI"),
+            Some("iris"),
+            Some("iris1"),
+            &["1.21.5"],
+            &["fabric"],
+            vec![pin_dep],
+        );
+        let mut pin = mv("vOld", "sodium", &["1.21.5"], &["fabric"], vec![]);
+        pin.version_number = "mc1.21.5-0.9.3-fabric".into();
+        let pinned: std::collections::HashMap<String, ModVersionInfo> =
+            [("vOld".to_string(), pin)].into_iter().collect();
+
+        let mut sodium_new = im(
+            "sodium-new.jar",
+            Some("sN"),
+            Some("sodium"),
+            Some("vNew"),
+            &["1.21.5"],
+            &["fabric"],
+            vec![],
+        );
+        sodium_new.version_number = Some("mc1.21.5-0.9.4-fabric".into());
+        assert!(missing_dependencies(&[sodium_new, iris.clone()], &pinned).is_empty());
+
+        let mut sodium_old = im(
+            "sodium-old.jar",
+            Some("sO"),
+            Some("sodium"),
+            Some("vOlder"),
+            &["1.21.5"],
+            &["fabric"],
+            vec![],
+        );
+        sodium_old.version_number = Some("mc1.21.5-0.9.2-fabric".into());
+        let missing = missing_dependencies(&[sodium_old, iris], &pinned);
+        assert_eq!(missing.len(), 1);
+        assert_eq!(missing[0].project_id, "sodium");
     }
 
     #[test]

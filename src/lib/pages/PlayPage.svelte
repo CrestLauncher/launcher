@@ -440,6 +440,22 @@
     try {
       const isVanilla = $selectedAddon === "vanilla" || $selectedAddon === "base";
       if (!isVanilla) {
+        // Lunar-style: silently ensure the performance preset is
+        // installed (already-present mods are skipped by the planner).
+        if ($settings?.performancePreset !== false) {
+          try {
+            const presetRes = await api.ensurePerformancePreset(
+              $selectedVersion,
+              $selectedLoader,
+              $selectedAddon,
+            );
+            if (presetRes?.installed?.length) {
+              toast(`Performance preset installed: ${presetRes.installed.join(", ")}`, "ok");
+            }
+          } catch {
+            /* preset is best-effort; never block a launch on it */
+          }
+        }
         let pre = await safePreflight();
 
         // 1) Mod updates first (never applied without a choice).

@@ -128,6 +128,9 @@ fn apply_one(s: &mut Settings, k: &str, v: Value) {
         "discreteGpu" => {
             if let Some(x) = as_b() { s.discrete_gpu = x; }
         }
+        "performancePreset" => {
+            if let Some(x) = as_b() { s.performance_preset = x; }
+        }
         _ => {}
     }
 }

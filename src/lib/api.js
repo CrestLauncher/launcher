@@ -171,6 +171,9 @@ export async function checkForUpdate() {
 export async function applyUpdate() {
   return invoke("apply_update");
 }
+export async function ensurePerformancePreset(version, loader, addon) {
+  return invoke("ensure_performance_preset", { version, loader: loader ?? null, addon: addon ?? null });
+}
 export async function toggleDevtools() {
   return invoke("toggle_devtools");
 }
