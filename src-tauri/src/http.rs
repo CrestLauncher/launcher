@@ -542,7 +542,7 @@ async fn download_ranged(
     known_total: Option<u64>,
     on_progress: &(dyn Fn(u64, u64) + Send + Sync),
 ) -> Result<bool, String> {
-    use futures::TryStreamExt;
+    use futures::{StreamExt, TryStreamExt};
     use sha1::Digest;
     use std::sync::atomic::{AtomicU64, Ordering};
     use tokio::io::AsyncWriteExt;
