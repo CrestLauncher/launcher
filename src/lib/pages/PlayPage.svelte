@@ -921,9 +921,9 @@ aria-expanded={menu}
               {:else if addon === "vanilla"}
                 <p class="d-note">No modloader selected — mods can't be installed. Pick Fabric, Forge or NeoForge above for Sodium and presets. Resource packs and datapacks still work.</p>
               {:else if addon === "fabric" && loader?.name === "Crest"}
-                <p class="d-note">First launch auto-installs the performance preset (Sodium, Iris, FerriteCore, Lithium, ImmediatelyFast) and essentials (AppleSkin, Jade, Xaero's Minimap + World Map). Mods without a build for this version are skipped.</p>
+                <p class="d-note">Just launch: your performance and essential mods install themselves the first time you play this version.</p>
               {:else if addon === "fabric" || addon === "forge" || addon === "neoforge"}
-                <p class="d-note">First launch auto-installs the performance preset for this loader (the Sodium bundle where available). Mods without a build for this version are skipped.</p>
+                <p class="d-note">Just launch: your performance mods install themselves the first time you play this version.</p>
               {/if}
               <button class="pick" type="button" class:done={picked} onclick={confirmPick}>
                 {picked ? "SELECTED" : "SELECT VERSION"}
