@@ -58,6 +58,10 @@
 
   const s = $derived($settings);
 
+  // Lunar-style RAM guidance: more is NOT better (longer GC pauses).
+  // ramMaxLimit tracks total system RAM (see detection effect above).
+  const ramRecommended = $derived(ramMaxLimit >= 24 ? 6 : ramMaxLimit >= 12 ? 4 : 3);
+
   // ---------- launcher update check ----------
   let checkingUpdate = $state(false);
   let applyingUpdate = $state(false);
@@ -257,6 +261,7 @@
                   style={`--p:${pctOf(s.maxRam, 1, ramMaxLimit)}%`}
                   oninput={(e) => set({ maxRam: parseFloat(e.target.value) })}
                 />
+                <div class="ram-hint">Recommended: about {ramRecommended} GB — allocating more usually causes stutter, not less.</div>
               </div>
             </div>
 
@@ -503,6 +508,7 @@
   .upd-btns .upd-go { background: var(--accent); color: #fff; }
   .upd-btns .upd-go:hover { background: var(--accent); filter: brightness(1.1); }
   .upd-msg { font: 500 12px var(--font-ui); color: var(--text-dim); padding: 0 2px 6px; }
+  .ram-hint { font: 500 11px var(--font-ui); color: var(--text-dim); margin-top: 4px; max-width: 299px; }
   .m-foot .version-btn { padding: 2px 6px; border-radius: 6px; color: inherit; font: inherit; transition: color .15s, background .15s; }
   .m-foot .version-btn:hover { color: var(--text); background: var(--track); }
 

@@ -738,6 +738,31 @@ fn zip_stored(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
+/// Seed fast graphics defaults into a fresh instance's options.txt.
+/// Only when the file is completely absent — quietly rewriting a
+/// user's own options behind their back would be an excellent way
+/// to get yelled at. Missing keys keep vanilla defaults in-game.
+async fn seed_fast_options(game_dir: &std::path::Path, handle: &AppHandle) {
+    let options = game_dir.join("options.txt");
+    if options.exists() {
+        return;
+    }
+    const BODY: &str =
+        "enableVsync:false\nmaxFramerate:260\nparticles:2\nentityDistanceScaling:0.75\nfullscreen:false\n";
+    match tokio::fs::write(&options, BODY).await {
+        Ok(()) => events::log(
+            handle,
+            ConsoleLineKind::Ok,
+            "[Crest Launcher] Seeded fast graphics defaults for this instance.",
+        ),
+        Err(e) => events::log(
+            handle,
+            ConsoleLineKind::Warn,
+            &format!("[Crest Launcher] Could not seed graphics defaults: {e}"),
+        ),
+    }
+}
+
 /// Add or remove the generated pack in options.txt's resourcePacks
 /// list (and clear it from incompatibleResourcePacks so the game
 /// keeps it enabled). Other lines are preserved verbatim.
@@ -1124,6 +1149,7 @@ pub(crate) async fn launch_game_inner(
         inst_dir.clone()
     };
     let _ = tokio::fs::create_dir_all(&game_dir).await;
+    seed_fast_options(&game_dir, &handle).await;
 
     let mut args: Vec<String> = Vec::new();
     // Minecraft>=1.6 style args come from detail["minecraftArguments"] or
