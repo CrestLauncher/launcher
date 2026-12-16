@@ -921,9 +921,9 @@ aria-expanded={menu}
               {:else if addon === "vanilla"}
                 <p class="d-note">No modloader selected — mods can't be installed. Pick Fabric, Forge or NeoForge above for Sodium and presets. Resource packs and datapacks still work.</p>
               {:else if addon === "fabric" && loader?.name === "Crest"}
-                <p class="d-note">Just launch: your performance and essential mods install themselves the first time you play this version.</p>
+                <p class="d-note">Note: just launch — your performance and essential mods install themselves the first time you play this version.</p>
               {:else if addon === "fabric" || addon === "forge" || addon === "neoforge"}
-                <p class="d-note">Just launch: your performance mods install themselves the first time you play this version.</p>
+                <p class="d-note">Note: just launch — your performance mods install themselves the first time you play this version.</p>
               {/if}
               <button class="pick" type="button" class:done={picked} onclick={confirmPick}>
                 {picked ? "SELECTED" : "SELECT VERSION"}
@@ -1276,6 +1276,6 @@ aria-expanded={menu}
   .pick { align-self: flex-start; height: 32px; padding: 0 12px; background: var(--accent); color: #fff; border-radius: 6px; font: 700 14px var(--font-display); letter-spacing: .2px; transition: background .18s, filter .15s, transform .15s; }
   .pick:hover { filter: brightness(1.1); }
   .pick.done { background: #1f9d55; animation: pop-in .2s ease-out backwards; }
-  .d-note { margin-top: 6px; min-height: 14px; font: 500 12.5px/1.5 var(--font-display); color: #9a9a9a; }
+  .d-info .d-note { margin-top: 6px; min-height: 14px; font: 500 12.5px/1.5 var(--font-display); color: #9a9a9a; }
   @media (prefers-reduced-motion: reduce) { .vcard, .loader-btn .chev { transition: none; } }
 </style>
