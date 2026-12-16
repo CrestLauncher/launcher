@@ -440,7 +440,7 @@
     try {
       const isVanilla = $selectedAddon === "vanilla" || $selectedAddon === "base";
       if (!isVanilla) {
-        // Lunar-style: silently ensure the performance preset is
+        // Silently ensure the performance preset is
         // installed (already-present mods are skipped by the planner).
         if ($settings?.performancePreset !== false) {
           try {
@@ -921,7 +921,7 @@ aria-expanded={menu}
               {:else if addon === "vanilla"}
                 <p class="d-note">No modloader selected — mods can't be installed. Pick Fabric, Forge or NeoForge above for Sodium and presets. Resource packs and datapacks still work.</p>
               {:else if addon === "fabric" && loader?.name === "Crest"}
-                <p class="d-note">Lunar-style setup: first launch auto-installs the performance preset (Sodium, Iris, FerriteCore, Lithium, ImmediatelyFast) and essentials (AppleSkin, Jade, Xaero's Minimap + World Map). Mods without a build for this version are skipped.</p>
+                <p class="d-note">First launch auto-installs the performance preset (Sodium, Iris, FerriteCore, Lithium, ImmediatelyFast) and essentials (AppleSkin, Jade, Xaero's Minimap + World Map). Mods without a build for this version are skipped.</p>
               {:else if addon === "fabric" || addon === "forge" || addon === "neoforge"}
                 <p class="d-note">First launch auto-installs the performance preset for this loader (the Sodium bundle where available). Mods without a build for this version are skipped.</p>
               {/if}

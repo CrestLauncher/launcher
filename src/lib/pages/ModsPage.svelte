@@ -286,7 +286,7 @@
   };
   let presetConfirm = $state(false);
   let presetApplying = $state(false);
-  // Essentials bundle: the popular QoL mods Lunar doesn't ship.
+  // Essentials bundle: the popular QoL mods players keep asking for.
   // Availability varies by version (AppleSkin has no 26.4 build
   // yet; Jade/Xaero do) — missing items are skipped, not fatal.
   const ESSENTIALS = {

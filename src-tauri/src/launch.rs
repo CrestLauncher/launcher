@@ -1277,9 +1277,8 @@ pub(crate) async fn launch_game_inner(
 
     if settings.discrete_gpu {
         // Hybrid laptops: without this the game often silently runs
-        // on the integrated GPU at a fraction of the FPS (the #1
-        // cause of "why is my FPS 30" that Lunar's support docs
-        // lead with). Harmless on single-GPU machines.
+        // on the integrated GPU at a fraction of the FPS (the classic
+        // "why is my FPS 30" trap). Harmless on single-GPU machines.
         cmd.env("DRI_PRIME", "1")
             .env("__NV_PRIME_RENDER_OFFLOAD", "1")
             .env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")

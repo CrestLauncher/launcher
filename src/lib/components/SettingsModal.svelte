@@ -58,7 +58,7 @@
 
   const s = $derived($settings);
 
-  // Lunar-style RAM guidance: more is NOT better (longer GC pauses).
+  // RAM guidance: more is NOT better (longer GC pauses).
   // ramMaxLimit tracks total system RAM (see detection effect above).
   const ramRecommended = $derived(ramMaxLimit >= 24 ? 6 : ramMaxLimit >= 12 ? 4 : 3);
 

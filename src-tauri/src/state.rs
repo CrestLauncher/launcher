@@ -56,10 +56,10 @@ pub struct Settings {
     /// PRIME offload env vars (Linux effective; harmless elsewhere).
     pub discrete_gpu: bool,
     /// Auto-install the performance preset (Sodium bundle) on
-    /// first launch of a modded version, Lunar-style.
+    /// first launch of a modded version.
     pub performance_preset: bool,
     /// Auto-install the essentials preset (AppleSkin/Jade/Xaero)
-    /// on launch for Crest-profile versions, Lunar-style.
+    /// on launch for Crest-profile versions.
     pub essentials_preset: bool,
 }
 

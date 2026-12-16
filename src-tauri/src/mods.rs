@@ -2035,8 +2035,8 @@ const PERFORMANCE_PRESETS: &[(&str, &[&str])] = &[
     ("forge", &["embeddium", "oculus", "ferrite-core"]),
 ];
 
-/// Essentials bundle per loader: the popular QoL mods Lunar
-/// doesn't ship (AppleSkin saturation HUD, Jade block info,
+/// Essentials bundle per loader: popular QoL mods
+/// (AppleSkin saturation HUD, Jade block info,
 /// Xaero's Minimap + World Map). Same slug list for every loader;
 /// availability per version is handled by skipping failures.
 const ESSENTIALS_PRESETS: &[(&str, &[&str])] = &[
@@ -2138,7 +2138,7 @@ async fn ensure_preset_for(
     ensure_preset_list(app, version, slug, preset, label).await
 }
 
-/// Lunar-style auto-install of the performance preset (see
+/// Auto-install of the performance preset (see
 /// ensure_preset_list). Called from the launch flow when enabled.
 #[tauri::command]
 pub async fn ensure_performance_preset(
