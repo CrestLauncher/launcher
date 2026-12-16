@@ -360,6 +360,19 @@
       .replace(/&quot;/g, '"')
       .replace(/&#39;/g, "'")
       .replace(/&amp;/g, "&");
+  // The changelog is written for developers; this dialog is not.
+  // Internal-only bullets are dropped and the worst jargon is
+  // translated (the full text still lives in the Changelog panel).
+  const INTERNAL_BULLET = /Rust warnings|CI builds|fetch_update|planner field|terminal helper|npm\/Tauri/i;
+  const PLAIN_WORDS = [
+    [/ETag conditional requests/gi, "background checks"],
+    [/SHA-256 verified/gi, "checked for safety before installing"],
+    [/the offline UUID is recomputed from the new exact spelling/gi, "the new spelling takes effect right away"],
+    [/canonical profile name/gi, "name on your Minecraft profile"],
+    [/canonical/gi, "exact"],
+  ];
+  const plainLine = (l) =>
+    PLAIN_WORDS.reduce((s, [re, to]) => s.replace(re, to), l);
   $effect(() => {
     if (whatsNewChecked) return;
     const changelogs = $news?.changelogs;
@@ -382,7 +395,12 @@
       patchSettings({ lastSeenLauncherVersion: current }).catch(() => {});
       const entry = changelogs.find((c) => (c.title || "").trim() === `Crest Launcher ${current}`);
       if (!entry) return;
-      const lines = (entry.body || []).map(stripTags).filter(Boolean).slice(0, 10);
+      const lines = (entry.body || [])
+        .map(stripTags)
+        .filter((l) => l.trim() && !l.startsWith("Launcher version bumped") && !INTERNAL_BULLET.test(l))
+        .map(plainLine)
+        .filter(Boolean)
+        .slice(0, 10);
       if (lines.length) whatsNew = { version: current, lines };
     } catch {
       /* offline: no dialog, marker unstamped, try again next launch */
