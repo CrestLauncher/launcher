@@ -142,6 +142,14 @@ pub fn run() {
                 window.on_window_event(move |event| {
                     if matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
                         crate::discord::clear_presence();
+                        // Closing the window must actually terminate the
+                        // launcher. Tauri can keep the process (and any
+                        // in-flight install/download) alive after the last
+                        // window is gone — which let a launch that was midway
+                        // through the loader install spawn Minecraft minutes
+                        // after the user thought the launcher was closed.
+                        // The game is a separate process and is not killed.
+                        event_window.app_handle().exit(0);
                     }
                     if let tauri::WindowEvent::Resized(size) = event {
                         let zoom = {

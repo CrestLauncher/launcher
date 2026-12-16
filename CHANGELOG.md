@@ -16,6 +16,10 @@ All notable changes to Crest Launcher are documented here.
 - Version installs no longer stall the progress bar at 50% and then jump to
   100%: asset progress is now measured in bytes over the assets that are
   actually missing.
+- Closing the launcher window now actually exits the process. Previously it
+  could stay alive in the background after the window was gone, so an in-flight
+  install (a slow Fabric download, say) could finish later and spawn Minecraft
+  with no visible launcher.
 
 ## [1.0.0-alpha.16] - 2026-12-16
 
