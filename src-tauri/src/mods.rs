@@ -2096,6 +2096,77 @@ const ESSENTIALS_PRESETS: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// NULL Engine is first-party and published only for Minecraft
+/// 1.20.1 + Fabric, so it has no Modrinth project to resolve: it is
+/// fetched straight from the repo's latest GitHub release instead.
+const NULLENGINE_LATEST_URL: &str =
+    "https://api.github.com/repos/CrestLauncher/null-engine/releases/latest";
+const NULLENGINE_GAME_VERSION: &str = "1.20.1";
+
+/// Pick the mod jar from a GitHub `/releases/latest` payload: first
+/// asset named `nullengine*.jar` that is not a `-sources` jar.
+/// Returns (asset_name, browser_download_url).
+fn pick_nullengine_asset(release_json: &serde_json::Value) -> Option<(String, String)> {
+    for asset in release_json["assets"].as_array()? {
+        let Some(name) = asset["name"].as_str() else {
+            continue;
+        };
+        let lower = name.to_ascii_lowercase();
+        if !lower.starts_with("nullengine")
+            || !lower.ends_with(".jar")
+            || lower.contains("-sources")
+        {
+            continue;
+        }
+        let url = asset["browser_download_url"].as_str().unwrap_or_default();
+        if url.is_empty() {
+            continue;
+        }
+        return Some((name.to_string(), url.to_string()));
+    }
+    None
+}
+
+/// Install NULL Engine for 1.20.1 + Fabric when it is not already in
+/// the instance mods dir. Returns the installed filename, or None when
+/// skipped/not applicable. Errors are returned for the caller to fold
+/// into `unmet` — presets never abort a launch.
+async fn ensure_nullengine_for_1201(
+    app: &AppHandle,
+    version: &str,
+) -> Result<Option<String>, String> {
+    if version != NULLENGINE_GAME_VERSION {
+        return Ok(None);
+    }
+    let dir = paths::mods_dir(app, version);
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let lower = e.file_name().to_string_lossy().to_ascii_lowercase();
+            if lower.starts_with("nullengine")
+                && lower.ends_with(".jar")
+                && !lower.contains("-sources")
+            {
+                return Ok(None);
+            }
+        }
+    }
+    let release = http::get_json(NULLENGINE_LATEST_URL).await?;
+    let (asset_name, url) = pick_nullengine_asset(&release)
+        .ok_or_else(|| "no nullengine jar in latest release".to_string())?;
+    let safe = safe_file_name(&asset_name)?;
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| e.to_string())?;
+    let dest = dir.join(&safe);
+    http::download_file(&url, &dest, None, None, &|_d, _t| {}).await?;
+    events::log(
+        app,
+        ConsoleLineKind::Ok,
+        &format!("[Mods] Performance preset installed: {safe} (NULL Engine)"),
+    );
+    Ok(Some(safe))
+}
+
 /// Shared preset installer: make sure every item in `preset` is
 /// present for this version+loader, installing whatever is missing
 /// (plus required deps via the planner). Already-installed projects
@@ -2181,7 +2252,8 @@ async fn ensure_preset_for(
 }
 
 /// Auto-install of the performance preset (see
-/// ensure_preset_list). Called from the launch flow when enabled.
+/// ensure_preset_list), plus first-party NULL Engine on 1.20.1 +
+/// Fabric where it exists. Called from the launch flow when enabled.
 #[tauri::command]
 pub async fn ensure_performance_preset(
     app: AppHandle,
@@ -2189,15 +2261,39 @@ pub async fn ensure_performance_preset(
     loader: Option<String>,
     addon: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    ensure_preset_for(
+    let mut result = ensure_preset_for(
         &app,
         &version,
-        loader,
-        addon,
+        loader.clone(),
+        addon.clone(),
         PERFORMANCE_PRESETS,
         "Performance preset",
     )
-    .await
+    .await?;
+    // NULL Engine only ships for 1.20.1 + Fabric. Any failure here is
+    // folded into `unmet` like every other preset item: never fatal.
+    if version == NULLENGINE_GAME_VERSION {
+        let slug = match resolve_selection(&app, loader, addon).await {
+            Ok((kind, _)) => loader_slug(kind),
+            Err(_) => "",
+        };
+        if slug == "fabric" {
+            match ensure_nullengine_for_1201(&app, &version).await {
+                Ok(Some(file)) => {
+                    if let Some(arr) = result["installed"].as_array_mut() {
+                        arr.push(serde_json::Value::String(file));
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    if let Some(arr) = result["unmet"].as_array_mut() {
+                        arr.push(serde_json::Value::String(format!("NULL Engine: {e}")));
+                    }
+                }
+            }
+        }
+    }
+    Ok(result)
 }
 
 /// Auto-install of the essentials preset: because the user already
@@ -2631,6 +2727,51 @@ mod preflight_tests {
         assert_eq!(safe_download_name("../pack.zip").unwrap(), "pack.zip");
         assert_eq!(safe_download_name("mod.jar").unwrap(), "mod.jar");
         assert!(safe_download_name("notes.txt").is_err());
+    }
+
+    #[test]
+    fn pick_nullengine_asset_skips_sources_and_non_jars() {
+        let release = serde_json::json!({
+            "tag_name": "v0.1.0",
+            "assets": [
+                { "name": "checksums.txt", "browser_download_url": "https://example.invalid/checksums.txt" },
+                { "name": "nullengine-0.1.0-sources.jar", "browser_download_url": "https://example.invalid/sources.jar" },
+                { "name": "nullengine-0.1.0.jar", "browser_download_url": "https://example.invalid/nullengine-0.1.0.jar" }
+            ]
+        });
+        assert_eq!(
+            pick_nullengine_asset(&release),
+            Some((
+                "nullengine-0.1.0.jar".to_string(),
+                "https://example.invalid/nullengine-0.1.0.jar".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn pick_nullengine_asset_none_when_no_match() {
+        let release = serde_json::json!({
+            "assets": [
+                { "name": "nullengine-0.1.0-sources.jar", "browser_download_url": "https://example.invalid/sources.jar" },
+                { "name": "somethingelse-1.0.jar", "browser_download_url": "https://example.invalid/other.jar" },
+                { "name": "nullengine-0.1.0.jar" }
+            ]
+        });
+        assert_eq!(pick_nullengine_asset(&release), None);
+    }
+
+    #[test]
+    fn pick_nullengine_asset_malformed_json() {
+        assert_eq!(pick_nullengine_asset(&serde_json::json!(null)), None);
+        assert_eq!(pick_nullengine_asset(&serde_json::json!({})), None);
+        assert_eq!(
+            pick_nullengine_asset(&serde_json::json!({ "assets": "nope" })),
+            None
+        );
+        assert_eq!(
+            pick_nullengine_asset(&serde_json::json!([{ "name": "nullengine.jar" }])),
+            None
+        );
     }
 }
 
