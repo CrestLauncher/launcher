@@ -24,6 +24,7 @@
     updateState,
     toasts,
     pushLine,
+    clearConsole,
     refreshSettings,
     accounts,
     activeAccountId,
@@ -72,10 +73,12 @@
   // panel or main content fills the window instead.
   let consoleEl = $state(null);
 
-  // Auto-scroll on new lines.
+  // Auto-scroll on new lines (only when already near the bottom).
   $effect(() => {
     $consoleLines;
-    if (consoleEl) consoleEl.scrollTop = consoleEl.scrollHeight;
+    if (!consoleEl) return;
+    const dist = consoleEl.scrollHeight - consoleEl.scrollTop - consoleEl.clientHeight;
+    if (dist < 80) consoleEl.scrollTop = consoleEl.scrollHeight;
   });
 
   // ---------------- window controls ----------------
@@ -354,12 +357,12 @@
         <button
           type="button"
           class="console-clear"
-          onclick={() => consoleLines.set([])}
+          onclick={() => clearConsole()}
           disabled={!$consoleLines.length}
           title="Clear the on-screen log (the log file on disk is untouched)"
         >Clear</button>
       </div>
-      <pre bind:this={consoleEl} aria-label="Launcher console" use:scrollbar>{#each $consoleLines as ln, i (i)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>
+      <pre bind:this={consoleEl} aria-label="Launcher console" use:scrollbar>{#each $consoleLines as ln (ln.id)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{#if ln.count > 1}<span class="ln-count" title="Repeated {ln.count} times">×{ln.count}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>
     </aside>
   {/if}
 </div>

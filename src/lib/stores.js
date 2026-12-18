@@ -39,12 +39,53 @@ export const launchStatus = writable("");
 // Self-updater dialog: { active, phase, value(0..100) }.
 export const updateState = writable({ active: false, phase: "", value: 0 });
 
+const MAX_CONSOLE_LINES = 800;
+let lineSeq = 0;
+let consoleBuffer = [];
+let flushRaf = 0;
+
+// Normalize a log line for duplicate detection without altering what is displayed.
+// Strips a leading Minecraft log timestamp (e.g. "[19:24:56] ") and trims whitespace
+// so identical spam messages emitted across consecutive seconds still collapse.
+function normalizeConsoleKey(message) {
+  const s = typeof message === "string" ? message : String(message ?? "");
+  return s.replace(/^\[\d{2}:\d{2}:\d{2}\]\s*/, "").trim();
+}
+
+function flushConsole() {
+  flushRaf = 0;
+  consoleLines.set(consoleBuffer.slice());
+}
+
+export function clearConsole() {
+  if (flushRaf && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(flushRaf);
+    flushRaf = 0;
+  }
+  consoleBuffer = [];
+  consoleLines.set([]);
+}
+
 export function pushLine(kind, message, ts) {
-  consoleLines.update((l) => {
-    l.push({ kind, message, ts });
-    if (l.length > 800) l.splice(0, l.length - 800);
-    return l;
-  });
+  const key = normalizeConsoleKey(message);
+  const last = consoleBuffer[consoleBuffer.length - 1];
+  if (last && last.kind === kind && last.key === key) {
+    consoleBuffer[consoleBuffer.length - 1] = {
+      ...last,
+      count: last.count + 1,
+      ts: ts || last.ts,
+    };
+  } else {
+    consoleBuffer.push({ id: ++lineSeq, kind, message, key, ts, count: 1 });
+    if (consoleBuffer.length > MAX_CONSOLE_LINES) {
+      consoleBuffer.splice(0, consoleBuffer.length - MAX_CONSOLE_LINES);
+    }
+  }
+  if (typeof requestAnimationFrame === "function") {
+    if (!flushRaf) flushRaf = requestAnimationFrame(flushConsole);
+  } else {
+    flushConsole();
+  }
 }
 
 export const toasts = writable([]);

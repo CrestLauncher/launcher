@@ -224,7 +224,10 @@
           {/each}
         </div>
         <div class="m-foot">
-          <a href="https://github.com/corecommit" aria-label="GitHub" onclick={(e) => { e.preventDefault(); openUrl("https://github.com/corecommit").catch(() => window.open("https://github.com/corecommit", "_blank")); }}><Icon name="GitHub" /></a>
+          <div class="m-foot-links">
+            <a href="https://github.com/CrestLauncher/launcher" aria-label="GitHub" title="GitHub" onclick={(e) => { e.preventDefault(); openUrl("https://github.com/CrestLauncher/launcher").catch(() => window.open("https://github.com/CrestLauncher/launcher", "_blank")); }}><Icon name="GitHub" /></a>
+            <a href="https://discord.gg/dwFCQucaAD" aria-label="Discord" title="Discord" onclick={(e) => { e.preventDefault(); openUrl("https://discord.gg/dwFCQucaAD").catch(() => window.open("https://discord.gg/dwFCQucaAD", "_blank")); }}><Icon name="Discord" /></a>
+          </div>
           <button type="button" class="version-btn">v1.0.0-alpha.18</button>
         </div>
       </aside>
@@ -369,7 +372,7 @@
               { k: "blockConflict", lbl: "Block launch on conflict", sub: "Prevent launch when a hard conflict is found", q: "block launch on conflict prevent when a hard conflict is found" },
               { k: "autoUpdateMods", lbl: "Auto-update all mods", sub: "Automatically download and apply mod updates on launch", q: "auto-update all mods automatically download and apply mod updates on launch" },
               { k: "performancePreset", lbl: "Auto-install performance preset", sub: "Install Sodium and performance mods automatically on first launch of a version", q: "performance preset auto install performance mods sodium bundle first launch" },
-              { k: "essentialsPreset", lbl: "Auto-install essentials preset", sub: "Install AppleSkin, Jade and Xaero mods automatically on launch (Crest profiles)", q: "essentials preset auto install appleskin jade xaero mods" },
+              { k: "essentialsPreset", lbl: "Auto-install essentials preset", sub: "Install AppleSkin, Jade, Xaero and Mod Menu mods automatically on launch (Crest profiles)", q: "essentials preset auto install appleskin jade xaero mod menu modmenu mods" },
             ] as row (row.k)}
               <label class="s-row" data-q={row.q} hidden={!rowVisible(row.q)}>
                 <span>
@@ -516,7 +519,9 @@
   .m-nav button[aria-pressed="true"] { background: var(--track); color: var(--text); }
   .m-nav button.dim { opacity: .35; }
   .m-foot { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 8px; color: #797979; font: 500 20px var(--font-ui); }
-  .m-foot a { color: var(--text); display: block; }
+  .m-foot-links { display: flex; align-items: center; gap: 12px; }
+  .m-foot a { color: var(--text); display: block; opacity: .88; transition: opacity .15s, transform .15s; }
+  .m-foot a:hover { opacity: 1; transform: translateY(-1px); }
   .m-foot :global(svg) { width: 36px; height: 36px; }
   .upd-btns { display: flex; gap: 8px; flex: none; }
   .upd-btns button { height: 30px; padding: 0 12px; border-radius: 6px; border: 0; background: var(--btn); color: var(--text); font: 600 13px var(--font-ui); cursor: pointer; }

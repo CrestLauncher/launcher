@@ -2,7 +2,7 @@
 
 All notable changes to Crest Launcher are documented here.
 
-## [1.0.0-alpha.18] - 2026-12-16
+## [1.0.0-alpha.18] - 2026-12-18
 
 - Launcher version bumped to `1.0.0-alpha.18` (npm/Tauri/Rust/Arch
   metadata and the Settings footer label).
@@ -12,6 +12,15 @@ All notable changes to Crest Launcher are documented here.
 - Launching now has a proper **Loading Minecraft…** stage: the button only
   switches to "GAME RUNNING" once the game window/renderer is actually up
   (with a timeout fallback), instead of the instant the JVM starts.
+- NULL Engine now installs from `CrestLauncher/nullengine` matching your
+  selected Fabric game version (e.g. `nullengine-1.21.7.jar`,
+  `nullengine-1.20.5.jar`), checking the latest release first and falling
+  back to recent releases when needed.
+- Added a Discord button next to the GitHub button in the Settings footer.
+- Repeated console lines (like chat spam) now collapse into a single line
+  with a `×N` badge and update on the latest timestamp, with frame-batched
+  UI updates so bursts no longer flood or lag the launcher.
+- Added **Mod Menu** (`modmenu`) to the Fabric essentials preset.
 
 ## [1.0.0-alpha.17] - 2026-12-16
 
