@@ -1001,11 +1001,25 @@ pub(crate) async fn launch_game_inner(
     let is_ms = selected.map_or(false, crate::accounts::is_microsoft);
     let (username, uuid, access_token) = match selected {
         Some(a) if is_ms => {
-            (a.name.clone(), a.uuid.clone(), a.ms_access_token.clone().unwrap_or_default())
+            // Tokens last about a day, so renew one that is expired or close to it.
+            let mut token = a.ms_access_token.clone().unwrap_or_default();
+            let soon = chrono::Utc::now().timestamp() + 600;
+            if a.ms_expires_at.map_or(true, |e| e <= soon) {
+                match crate::skins::try_refresh(&handle, a).await {
+                    Ok(fresh) => token = fresh,
+                    Err(e) => events::log(&handle, ConsoleLineKind::Warn, &format!("[Accounts] Sign-in refresh failed: {e}")),
+                }
+            }
+            (a.name.clone(), a.uuid.clone(), token)
         }
         Some(a) => (a.name.clone(), a.uuid.clone(), "0".to_string()),
         None => ("Guest".into(), offline_uuid("Guest"), "0".to_string()),
     };
+
+    if settings.badge && selected.is_some() {
+        let token = is_ms.then(|| access_token.clone());
+        crate::badge::spawn_register(handle.clone(), username.clone(), uuid.clone(), token);
+    }
 
     // ---- version detail (read first: its javaVersion drives runtime resolution) ----
     let vjson_path = inst_dir.join("version.json");

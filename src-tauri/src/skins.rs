@@ -500,7 +500,7 @@ async fn store_ms_tokens(app: &AppHandle, id: u32, token: String, refresh: Strin
 
 /// Fresh Minecraft token from the account's stored refresh token
 /// (also persists the rotated tokens).
-async fn try_refresh(app: &AppHandle, acct: &state::Account) -> Result<String, String> {
+pub(crate) async fn try_refresh(app: &AppHandle, acct: &state::Account) -> Result<String, String> {
     let refresh = acct
         .ms_refresh_token
         .clone()

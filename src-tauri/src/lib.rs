@@ -4,6 +4,7 @@
 //! lives in Rust; the Svelte UI only renders state and calls commands.
 
 mod accounts;
+mod badge;
 mod discord;
 mod events;
 mod http;

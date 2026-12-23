@@ -44,6 +44,8 @@ pub struct Settings {
     pub mods_dir: String,
     pub analytics: bool,
     pub discord: bool,
+    /// Register the account so other players see its Crest badge.
+    pub badge: bool,
     pub selected_version: String,
     pub selected_loader: String, // "Crest" | "Vanilla"
     pub selected_addon: String,  // "fabric" | "forge" | "neoforge" | "vanilla" | "base"
@@ -86,6 +88,7 @@ impl Default for Settings {
             mods_dir: "{gameDir}/versions/{version}/mods".into(),
             analytics: true,
             discord: true,
+            badge: true,
             selected_version: "1.21.5".into(),
             selected_loader: "Crest".into(),
             selected_addon: "fabric".into(),

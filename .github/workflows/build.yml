@@ -30,6 +30,7 @@ env:
   # Optional repository variable (Settings > Secrets and variables > Actions > Variables).
   # When set, it is baked into the build as the Microsoft sign-in client id.
   MS_CLIENT_ID: ${{ vars.MS_CLIENT_ID }}
+  CREST_REGISTER_URL: ${{ vars.CREST_REGISTER_URL }}
 
 jobs:
   linux:

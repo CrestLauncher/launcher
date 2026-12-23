@@ -12,7 +12,7 @@
     { id: "java", label: "Java & Runtime", icon: "Java", title: "Java & Runtime Settings", q: "java runtime select the jvm used to launch the game jvm arguments extra flags passed to the jvm" },
     { id: "mods", label: "Mods & Loaders", icon: "Mods", title: "Mods & Loaders Settings", q: "mods modrinth compatibility checking warn before launching if conflicts are detected check missing dependencies detect and offer to install required block launch on conflict prevent when a hard is found auto-update all mods automatically and apply on" },
     { id: "folders", label: "Folders", icon: "Folders", title: "Folders Settings", q: "crest game folder .crest root directory screenshots saves" },
-    { id: "privacy", label: "Privacy", icon: "Privacy", title: "Privacy Settings", q: "enable analytics send anonymous crash reports discord rich presence show game activity in" },
+    { id: "privacy", label: "Privacy", icon: "Privacy", title: "Privacy Settings", q: "enable analytics send anonymous crash reports discord rich presence show game activity in crest badge" },
   ];
   let tab = $state("general");
   let q = $state("");
@@ -442,6 +442,16 @@
               </span>
               <span class="chk">
                 <input type="checkbox" checked={s.analytics} onchange={(e) => set({ analytics: e.target.checked })} />
+                <i><Icon name="Check" /></i>
+              </span>
+            </label>
+            <label class="s-row" data-q="crest badge show other players" hidden={!rowVisible("crest badge show other players")}>
+              <span>
+                <span class="s-lbl">Crest badge</span>
+                <span class="s-sub">Publish your username so other players see your badge</span>
+              </span>
+              <span class="chk">
+                <input type="checkbox" checked={s.badge} onchange={(e) => set({ badge: e.target.checked })} />
                 <i><Icon name="Check" /></i>
               </span>
             </label>

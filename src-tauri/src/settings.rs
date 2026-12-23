@@ -107,6 +107,9 @@ fn apply_one(s: &mut Settings, k: &str, v: Value) {
         "discord" => {
             if let Some(x) = as_b() { s.discord = x; }
         }
+        "badge" => {
+            if let Some(x) = as_b() { s.badge = x; }
+        }
         "selectedVersion" => {
             if let Some(x) = as_str() { s.selected_version = x; }
         }
