@@ -1,5 +1,6 @@
 <script>
   import Icon from "./Icon.svelte";
+  import { version } from "../../../package.json";
   import * as api from "../api.js";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { settings, refreshSettings, patchSettings, toast, launchState, updateState } from "../stores.js";
@@ -228,7 +229,7 @@
             <a href="https://github.com/CrestLauncher/launcher" aria-label="GitHub" title="GitHub" onclick={(e) => { e.preventDefault(); openUrl("https://github.com/CrestLauncher/launcher").catch(() => window.open("https://github.com/CrestLauncher/launcher", "_blank")); }}><Icon name="GitHub" /></a>
             <a href="https://discord.gg/dwFCQucaAD" aria-label="Discord" title="Discord" onclick={(e) => { e.preventDefault(); openUrl("https://discord.gg/dwFCQucaAD").catch(() => window.open("https://discord.gg/dwFCQucaAD", "_blank")); }}><Icon name="Discord" /></a>
           </div>
-          <button type="button" class="version-btn">v1.0.0-alpha.18</button>
+          <span class="m-version">v{version}</span>
         </div>
       </aside>
 
@@ -518,11 +519,12 @@
   .m-nav button:hover { color: var(--text); }
   .m-nav button[aria-pressed="true"] { background: var(--track); color: var(--text); }
   .m-nav button.dim { opacity: .35; }
-  .m-foot { display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 8px; color: #797979; font: 500 20px var(--font-ui); }
-  .m-foot-links { display: flex; align-items: center; gap: 12px; }
-  .m-foot a { color: var(--text); display: block; opacity: .88; transition: opacity .15s, transform .15s; }
-  .m-foot a:hover { opacity: 1; transform: translateY(-1px); }
-  .m-foot :global(svg) { width: 36px; height: 36px; }
+  .m-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px; }
+  .m-foot-links { display: flex; align-items: center; gap: 4px; }
+  .m-foot a { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; color: var(--text-dim); transition: color .15s, background .15s; }
+  .m-foot a:hover { color: var(--text); background: var(--track); }
+  .m-foot :global(svg) { width: 18px; height: 18px; }
+  .m-version { color: var(--text-dim); font: 500 12px var(--font-ui); white-space: nowrap; user-select: text; }
   .upd-btns { display: flex; gap: 8px; flex: none; }
   .upd-btns button { height: 30px; padding: 0 12px; border-radius: 6px; border: 0; background: var(--btn); color: var(--text); font: 600 13px var(--font-ui); cursor: pointer; }
   .upd-btns button:hover { background: #2a2a2a; }
@@ -531,8 +533,6 @@
   .upd-btns .upd-go:hover { background: var(--accent); filter: brightness(1.1); }
   .upd-msg { font: 500 12px var(--font-ui); color: var(--text-dim); padding: 0 2px 6px; }
   .ram-hint { font: 500 11px var(--font-ui); color: var(--text-dim); margin-top: 4px; max-width: 299px; }
-  .m-foot .version-btn { padding: 2px 6px; border-radius: 6px; color: inherit; font: inherit; transition: color .15s, background .15s; }
-  .m-foot .version-btn:hover { color: var(--text); background: var(--track); }
 
   .m-main { position: relative; display: flex; flex-direction: column; min-height: 0; padding: 18px 23px 21px 23px; }
   .m-title { font: 600 29px var(--font-ui); line-height: 1.3; margin: 0 0 16px; }
@@ -629,8 +629,6 @@
     .m-nav { gap: 6px; }
     .m-nav button { height: 41px; padding: 0 11px; gap: 11px; font-size: 18px; }
     .m-nav button :global(svg) { width: 24px; height: 24px; }
-    .m-foot { font-size: 17px; }
-    .m-foot :global(svg) { width: 30px; height: 30px; }
     .m-main { padding: 14px 18px 16px; }
     .m-title { font-size: 23px; margin-bottom: 12px; }
     .m-close { top: 14px; right: 16px; width: 30px; height: 30px; }
