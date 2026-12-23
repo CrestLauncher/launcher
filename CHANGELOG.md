@@ -4,7 +4,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.19] - 2026-12-23
 
-- Launcher version bumped to `1.0.0-alpha.19` (npm/Tauri/Rust/Arch metadata).
 - Corrupt or unreadable `accounts.json` / `settings.json` files are now backed
   up to a unique timestamped `.bak` file instead of being silently overwritten,
   and startup warnings are surfaced in the console and toast notifications.
@@ -47,8 +46,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.18] - 2026-12-18
 
-- Launcher version bumped to `1.0.0-alpha.18` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - The self-updater now shows a dialog with a real progress bar —
   "Downloading update…", "Verifying update…", "Installing update…" — instead
   of working silently in the background.
@@ -67,8 +64,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.17] - 2026-12-16
 
-- Launcher version bumped to `1.0.0-alpha.17` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - The launch button now shows what it's doing — "Installing performance
   mods…", "Checking Java…", "Downloading Java 25…", "Downloading assets…",
   "Setting up Fabric…", "Starting Minecraft…" — instead of sitting silent,
@@ -106,8 +101,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.15] - 2026-12-16
 
-- Launcher version bumped to `1.0.0-alpha.15` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - The window now opens at 1440×900 and can't shrink below that,
   so layouts no longer crush or overlap when you resize.
 - Fixed the version-picker detail view: long descriptions no
@@ -135,8 +128,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.14] - 2026-12-16
 
-- Launcher version bumped to `1.0.0-alpha.14` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - Presets now install themselves: first launch of a modded
   version automatically installs the performance bundle (Sodium
   and friends, now including Sodium Extra, Entity Culling and
@@ -153,8 +144,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.13] - 2026-12-16
 
-- Launcher version bumped to `1.0.0-alpha.13` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - The "What's new" dialog now speaks human: entries are written
   in plain language and developer-only details stay in the
   Changelog panel where they belong.
@@ -177,8 +166,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.12] - 2026-12-16
 
-- Launcher version bumped to `1.0.0-alpha.12` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - The launcher now updates itself: it regularly checks for a
   newer version in the background, downloads it safely, and
   installs it automatically — but never while you're playing.
@@ -194,8 +181,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.11] - 2026-12-16
 
-- Launcher version bumped to `1.0.0-alpha.11` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - The Mods pager now sits at the end of the scrollable results
   (scroll down to reach it; paging still returns to the top).
 - Microsoft sign-in now opens a launcher-styled modal with the
@@ -215,8 +200,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.10] - 2026-12-15
 
-- Launcher version bumped to `1.0.0-alpha.10` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - The Mods page gained a Delete button for installed mods and a
   loader choice when downloading (no more silently downloading
   another loader's build); installed state now refreshes when the
@@ -230,8 +213,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.9] - 2026-12-15
 
-- Launcher version bumped to `1.0.0-alpha.9` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - Modrinth browsing gained the missing filters: Resource Packs
   have Categories, Features and Resolutions; Shaders have
   Categories, Features, Performance Impact and Loaders; Modpacks
@@ -244,10 +225,9 @@ All notable changes to Crest Launcher are documented here.
   modloader (e.g. `Vanilla · NeoForge`, `LAUNCHING CREST FABRIC`);
   picker addon tiles gained text labels and the Mods page explains
   when a no-modloader profile blocks installs.
+  
 ## [1.0.0-alpha.8] - 2026-12-14
 
-- Launcher version bumped to `1.0.0-alpha.8` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - The Mods page gained a pager, per-type category filters for
   Modpacks/Resource Packs/Shaders, and a guard for vanilla
   profiles (installs explain that a modloader is needed).
@@ -258,8 +238,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.7] - 2026-12-14
 
-- Launcher version bumped to `1.0.0-alpha.7` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - Discord Rich Presence now also shows an idle "In launcher"
   status while no game is running, switching to the game
   version/loader on launch and back on exit.
@@ -275,8 +253,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.6] - 2026-12-14
 
-- Launcher version bumped to `1.0.0-alpha.6` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - Browse and install Modpacks, Resource Packs, and Shaders from
   the Mods page, alongside mods.
 - Mod installs resolve required dependencies automatically;
@@ -289,8 +265,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.5] - 2026-12-14
 
-- Launcher version bumped to `1.0.0-alpha.5` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - Server banners now play their animations: listing banners render
   as muted looping videos when visible (with the static poster as
   fallback), and the placeholder icon no longer shows through
@@ -300,8 +274,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.4] - 2026-12-14
 
-- Launcher version bumped to `1.0.0-alpha.4` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - Offline skin pack: legacy versions (1.6–1.12, including 1.8) now
   use the correct `entity/steve.png` / `entity/alex.png` paths
   (verified against the 1.8.9 jar, hash-parity selection included).
@@ -312,8 +284,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.3] - 2026-12-14
 
-- Launcher version bumped to `1.0.0-alpha.3` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - Offline applied skins now show on your own player in multiplayer
   (offline-mode servers) as well as singleplayer, under both the
   Vanilla and Crest-base launches: the generated resource pack now
@@ -326,9 +296,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-alpha.1] - 2026-12-14
 
-- Launcher version bumped to `1.0.0-alpha.1` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label). This is a test build for
-  the in-game skin changes below; `1.0.0-beta.2` remains Latest.
 - Applied skins now show **in game**: Microsoft accounts set the
   skin on their Mojang profile (visible in singleplayer and
   multiplayer, with slim/classic detection and token refresh),
@@ -347,8 +314,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-beta.2] - 2026-12-14
 
-- Launcher version bumped to `1.0.0-beta.2` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label).
 - Offline accounts now show a full-body Steve pose in the account
   drawer instead of the `pixel.png` placeholder.
 - The 3D skin preview keeps showing after switching skins: the
@@ -359,8 +324,6 @@ All notable changes to Crest Launcher are documented here.
 
 ## [1.0.0-beta.1] - 2026-12-14
 
-- Launcher version bumped to `1.0.0-beta.1` (npm/Tauri/Rust/Arch
-  metadata and the Settings footer label) for the beta.1 tag.
 - RAM sliders now size from the machine's installed memory
   (new `system_memory` backend command: `/proc/meminfo` on Linux,
   `sysctl` on macOS, `GlobalMemoryStatusEx` on Windows) instead of
