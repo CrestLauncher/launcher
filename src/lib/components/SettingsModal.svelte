@@ -523,8 +523,8 @@
   .m-foot-links { display: flex; align-items: center; gap: 4px; }
   .m-foot a { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; color: var(--text-dim); transition: color .15s, background .15s; }
   .m-foot a:hover { color: var(--text); background: var(--track); }
-  .m-foot :global(svg) { width: 18px; height: 18px; }
-  .m-version { color: var(--text-dim); font: 500 12px var(--font-ui); white-space: nowrap; user-select: text; }
+  .m-foot :global(svg) { width: 25px; height: 25px; }
+  .m-version { color: var(--text-dim); font: 500 20px var(--font-ui); white-space: nowrap; user-select: text; }
   .upd-btns { display: flex; gap: 8px; flex: none; }
   .upd-btns button { height: 30px; padding: 0 12px; border-radius: 6px; border: 0; background: var(--btn); color: var(--text); font: 600 13px var(--font-ui); cursor: pointer; }
   .upd-btns button:hover { background: #2a2a2a; }
