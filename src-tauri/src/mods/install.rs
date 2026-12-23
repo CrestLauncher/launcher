@@ -1,11 +1,15 @@
 //! Installing, uninstalling, and resolving dependencies for Modrinth mods and files.
 
+use super::search::facet_slug;
 use super::types::*;
 use crate::events::{self, ConsoleLineKind};
 use crate::http;
 use crate::paths;
 use tauri::AppHandle;
 
+/// Installed mods for a version, identified by SHA-1 against
+/// Modrinth when possible (projectId/versionId may be null for
+/// files Modrinth does not know).
 #[tauri::command]
 pub async fn list_installed_mods(app: AppHandle, version: String) -> Result<Vec<serde_json::Value>, String> {
     let installed = identify_installed(&app, &version).await?;
@@ -25,9 +29,6 @@ pub async fn list_installed_mods(app: AppHandle, version: String) -> Result<Vec<
 }
 
 // ---------- dependency resolution, compat checks, updates ----------
-
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
 
 pub(super) fn parse_dependencies(v: &serde_json::Value) -> Vec<DepInfo> {
     v["dependencies"]
@@ -247,7 +248,8 @@ pub(super) async fn resolve_dependencies(
     (planned, unmet)
 }
 
-
+/// Identify installed jars by SHA-1 via Modrinth's /version_files.
+/// Unknown files (hand-added) come back with no project info.
 pub(super) async fn identify_installed(
     app: &AppHandle,
     version: &str,
@@ -385,7 +387,6 @@ pub(super) async fn compute_missing(installed: &[InstalledModInfo]) -> Vec<Missi
 /// made "install missing deps" add the pinned build *alongside* the
 /// newer one, producing a duplicate-project hard conflict and a
 /// permanently unlaunchable instance.
-
 pub(super) fn missing_dependencies(
     installed: &[InstalledModInfo],
     pinned: &std::collections::HashMap<String, ModVersionInfo>,
@@ -462,10 +463,9 @@ pub(super) fn installed_project_set(installed: &[InstalledModInfo]) -> std::coll
         .collect()
 }
 
-/// Compatibility classification (pure; unit-tested). Unknown files
-/// are never conflicts. Hard = will not load / declared
-/// incompatible; warning = cannot be verified.
-
+/// Extensions are validated per destination kind: mods must stay
+/// .jar (the installed-mod scanner only tracks jars in mods/), while
+/// pack files (resourcepacks/shaderpacks/datapacks) may be .zip.
 pub(super) async fn download_file_to(
     app: &AppHandle,
     dir: &std::path::Path,
@@ -486,6 +486,7 @@ pub(super) async fn download_file_to(
     Ok(safe)
 }
 
+/// Download the primary file of a mod version for a game version.
 pub(super) async fn download_mod_file(
     app: &AppHandle,
     game_version: &str,
@@ -656,11 +657,8 @@ pub(super) async fn install_missing_for(
     Ok((done, unmet))
 }
 
-/// Structured preflight for the Launch flow: compat issues, missing
-/// dependencies (with install candidates when deps are enabled) and
-/// available updates. Vanilla (modless) selections and all-settings-
-/// off short-circuit to an empty result without network calls.
-
+/// Install every missing required dependency (used by the launch
+/// dialog's "Install and launch" choice).
 #[tauri::command]
 pub async fn install_missing_deps(
     app: AppHandle,
@@ -676,16 +674,6 @@ pub async fn install_missing_deps(
     let (installed, unmet) = install_missing_for(&app, &version, slug).await?;
     Ok(serde_json::json!({ "installed": installed, "unmet": unmet }))
 }
-
-/// Performance-preset bundle per loader (Modrinth slugs). Items
-/// without a build for the exact game version are skipped by the
-/// resolver/planner — the preset fills itself in as authors ship.
-///
-/// Slug note: the real Entity Culling is `entityculling` (fabric/
-/// forge/neoforge); `entity-culling` is an unrelated Forge-only
-/// project, which is why the old Fabric/NeoForge presets silently
-/// installed nothing for it. `indium` is deliberately absent —
-/// Sodium 0.6+ ships FRAPI support itself and Indium conflicts with it.
 
 #[tauri::command]
 pub async fn install_mod(
@@ -750,7 +738,10 @@ pub async fn install_mod(
     }))
 }
 
-
+/// Install a resource pack, shader pack or datapack file into the
+/// selected version instance's resourcepacks/, shaderpacks/ or
+/// datapacks/ folder. (Datapacks belong in saves/<world>/datapacks
+/// in-game; the instance folder is where the user collects them.)
 #[tauri::command]
 pub async fn install_project_file(
     app: AppHandle,
@@ -775,7 +766,7 @@ pub async fn install_project_file(
     Ok(serde_json::json!({ "installed": file, "for": version }))
 }
 
-
+/// Remove a mod jar from a version's mods dir.
 #[tauri::command]
 pub async fn uninstall_mod(app: AppHandle, version: String, file: String) -> Result<bool, String> {
     // Basename + .jar only: never let a file argument escape mods/.

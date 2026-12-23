@@ -1,8 +1,8 @@
 //! Modrinth search, facet/tag parsing, and formatting helpers.
 
 use super::types::*;
+use crate::events::{self, ConsoleLineKind};
 use crate::http;
-use crate::paths;
 use tauri::AppHandle;
 
 /// Loader slugs Modrinth reports in a project's `categories` (from
@@ -244,6 +244,7 @@ pub(super) fn build_loaders_by_type(v: &serde_json::Value, mod_loaders: &[serde_
 #[cfg(test)]
 mod facet_tests {
     use super::*;
+    use crate::mods::install::available_loaders;
 
     #[test]
     fn slug_and_label() {
@@ -404,9 +405,7 @@ mod facet_tests {
     }
 }
 
-#[derive(Serialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-
+/// Human "1.2M" style counts.
 pub(super) fn human(n: u64) -> String {
     if n >= 1_000_000 {
         format!("{:.1}M", n as f64 / 1_000_000.0)
@@ -850,7 +849,3 @@ pub async fn get_facets(app: AppHandle) -> Result<serde_json::Value, String> {
     }
     Ok(out)
 }
-
-/// Installed mods for a version, identified by SHA-1 against
-/// Modrinth when possible (projectId/versionId may be null for
-/// files Modrinth does not know).

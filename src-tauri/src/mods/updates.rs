@@ -1,12 +1,16 @@
 //! Mod compatibility preflight, updates, performance/essentials presets, and NullEngine.
 
 use super::install::*;
+use super::search::facet_slug;
 use super::types::*;
 use crate::events::{self, ConsoleLineKind};
 use crate::http;
 use crate::paths;
 use tauri::AppHandle;
 
+/// Compatibility classification (pure; unit-tested). Unknown files
+/// are never conflicts. Hard = will not load / declared
+/// incompatible; warning = cannot be verified.
 pub(super) fn classify_issues(
     installed: &[InstalledModInfo],
     game_version: &str,
@@ -186,7 +190,10 @@ pub(super) async fn compute_updates(
     Ok(select_updates(installed, &by_hash, game_version, loader))
 }
 
-
+/// Structured preflight for the Launch flow: compat issues, missing
+/// dependencies (with install candidates when deps are enabled) and
+/// available updates. Vanilla (modless) selections and all-settings-
+/// off short-circuit to an empty result without network calls.
 #[tauri::command]
 pub async fn mod_preflight(
     app: AppHandle,
@@ -308,9 +315,15 @@ pub async fn mod_preflight(
     })
 }
 
-/// Install every missing required dependency (used by the launch
-/// dialog's "Install and launch" choice).
-
+/// Performance-preset bundle per loader (Modrinth slugs). Items
+/// without a build for the exact game version are skipped by the
+/// resolver/planner — the preset fills itself in as authors ship.
+///
+/// Slug note: the real Entity Culling is `entityculling` (fabric/
+/// forge/neoforge); `entity-culling` is an unrelated Forge-only
+/// project, which is why the old Fabric/NeoForge presets silently
+/// installed nothing for it. `indium` is deliberately absent —
+/// Sodium 0.6+ ships FRAPI support itself and Indium conflicts with it.
 pub(super) const PERFORMANCE_PRESETS: &[(&str, &[&str])] = &[
     (
         "fabric",
@@ -704,7 +717,7 @@ pub async fn apply_mod_updates(
                         .map_err(|e| e.to_string())
                         .and_then(|_| {
                             if new_name != u.file {
-                                let _ = tokio::fs::remove_file(&old);
+                                let _ = std::fs::remove_file(&old);
                             }
                             Ok(())
                         });
@@ -773,8 +786,6 @@ pub(crate) async fn preflight_hard_conflicts(
         .map(|i| format!("{}: {} ({})", i.mod_file, i.message, i.fix))
         .collect())
 }
-
-/// Download the primary file of a mod version for a game version.
 
 #[cfg(test)]
 mod preflight_tests {
@@ -1098,8 +1109,3 @@ mod preflight_tests {
         );
     }
 }
-
-/// Install a resource pack, shader pack or datapack file into the
-/// selected version instance's resourcepacks/, shaderpacks/ or
-/// datapacks/ folder. (Datapacks belong in saves/<world>/datapacks
-/// in-game; the instance folder is where the user collects them.)

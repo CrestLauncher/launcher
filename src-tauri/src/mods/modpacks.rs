@@ -254,5 +254,3 @@ pub async fn install_modpack(
     let _ = tokio::fs::remove_file(&zip_path).await;
     result
 }
-
-/// Remove a mod jar from a version's mods dir.

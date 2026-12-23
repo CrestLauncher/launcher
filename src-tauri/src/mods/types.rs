@@ -1,12 +1,12 @@
 //! Shared types, constants, and path/version helpers for Modrinth integration.
 
-use crate::paths;
 use serde::Serialize;
 use tauri::AppHandle;
 
 pub const MODRINTH: &str = "https://api.modrinth.com/v2";
 
-
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct ModResult {
     pub id: String,
     pub name: String,
@@ -22,8 +22,8 @@ pub struct ModResult {
     pub versions: Vec<String>,
 }
 
-/// Human "1.2M" style counts.
-
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct DepInfo {
     pub project_id: String,
     pub dependency_type: String,
@@ -33,30 +33,30 @@ pub struct DepInfo {
 
 #[derive(Clone, Debug)]
 pub(super) struct ModVersionInfo {
-    version_id: String,
-    project_id: String,
-    version_number: String,
-    name: String,
-    game_versions: Vec<String>,
-    loaders: Vec<String>,
-    dependencies: Vec<DepInfo>,
-    file_name: String,
-    url: String,
-    sha1: Option<String>,
+    pub(super) version_id: String,
+    pub(super) project_id: String,
+    pub(super) version_number: String,
+    pub(super) name: String,
+    pub(super) game_versions: Vec<String>,
+    pub(super) loaders: Vec<String>,
+    pub(super) dependencies: Vec<DepInfo>,
+    pub(super) file_name: String,
+    pub(super) url: String,
+    pub(super) sha1: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct InstalledModInfo {
-    file: String,
-    size: u64,
-    sha1: Option<String>,
-    project_id: Option<String>,
-    version_id: Option<String>,
-    version_number: Option<String>,
-    name: Option<String>,
-    game_versions: Vec<String>,
-    loaders: Vec<String>,
-    dependencies: Vec<DepInfo>,
+    pub(super) file: String,
+    pub(super) size: u64,
+    pub(super) sha1: Option<String>,
+    pub(super) project_id: Option<String>,
+    pub(super) version_id: Option<String>,
+    pub(super) version_number: Option<String>,
+    pub(super) name: Option<String>,
+    pub(super) game_versions: Vec<String>,
+    pub(super) loaders: Vec<String>,
+    pub(super) dependencies: Vec<DepInfo>,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -110,16 +110,16 @@ pub struct ModPreflight {
 
 #[derive(Clone, Debug)]
 pub(super) struct DepRequest {
-    project_id: String,
-    version_id: Option<String>,
+    pub(super) project_id: String,
+    pub(super) version_id: Option<String>,
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct MissingRaw {
-    project_id: String,
-    version_id: Option<String>,
-    dependency_type: String,
-    required_by: Vec<String>,
+    pub(super) project_id: String,
+    pub(super) version_id: Option<String>,
+    pub(super) dependency_type: String,
+    pub(super) required_by: Vec<String>,
 }
 
 pub(super) fn str_array(v: &serde_json::Value) -> Vec<String> {
@@ -128,14 +128,10 @@ pub(super) fn str_array(v: &serde_json::Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-
 pub(super) fn sha1_hex(bytes: &[u8]) -> String {
     use sha1::{Digest, Sha1};
     hex::encode(Sha1::digest(bytes))
 }
-
-/// Identify installed jars by SHA-1 via Modrinth's /version_files.
-/// Unknown files (hand-added) come back with no project info.
 
 pub(super) fn loader_slug(kind: crate::loaders::LoaderKind) -> &'static str {
     match kind {
@@ -199,7 +195,3 @@ pub(super) fn safe_download_name(name: &str) -> Result<String, String> {
     }
     Ok(base.to_string())
 }
-
-/// Extensions are validated per destination kind: mods must stay
-/// .jar (the installed-mod scanner only tracks jars in mods/), while
-/// pack files (resourcepacks/shaderpacks/datapacks) may be .zip.
