@@ -2,6 +2,49 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [1.0.0-alpha.19] - 2026-12-23
+
+- Launcher version bumped to `1.0.0-alpha.19` (npm/Tauri/Rust/Arch metadata).
+- Corrupt or unreadable `accounts.json` / `settings.json` files are now backed
+  up to a unique timestamped `.bak` file instead of being silently overwritten,
+  and startup warnings are surfaced in the console and toast notifications.
+  Missing config files continue to behave as a normal first run.
+- Microsoft access and refresh tokens moved to the OS keychain via `keyring`,
+  with automatic verified migration from plain-text `accounts.json`, deletion
+  on account removal, and a restricted `0600` (Unix) fallback file with a
+  warning when no keychain is available. Tokens are never logged.
+- Self-updater now aborts and deletes the downloaded asset if `SHA256SUMS.txt`
+  is missing, fails to download, lacks an entry for the asset, or disagrees
+  with the computed SHA-256 digest.
+- Replaced the old placeholder analytics toggle with a minimal opt-in anonymous
+  active-user heartbeat (`CREST_ANALYTICS_URL`) backed by the new
+  `analytics-worker/` Cloudflare Worker. Defaults to off, asks once on first
+  launch when configured, and sends only a random install UUID v4 (no
+  usernames, accounts, tokens, or IPs). Active counts (24h/7d/30d) are read on
+  the backend via `GET /stats` and are not shown in the launcher.
+- Lowered the minimum window size to `1100×650` with compact responsive layout
+  rules and clamped initial window sizing so smaller screens never start with
+  an oversized window.
+- Badge registration now sends nothing until the user explicitly agrees via a
+  one-time consent dialog (skipped when `CREST_REGISTER_URL` is unset),
+  disclosing what is sent including offline usernames. Existing users are asked
+  once after updating; the choice remains editable in Settings → Privacy.
+- Replaced `"csp": null` with a strict Content Security Policy (no
+  `unsafe-inline` or `unsafe-eval` for scripts) allowing Tauri IPC, Google
+  Fonts, inline styles, `data:`/`blob:` images, and the remote skin, mod, and
+  server image/media hosts used by the app.
+- `launch_game` now atomically refuses concurrent or duplicate launches via an
+  RAII guard (and checks if a game is already running) without resetting UI
+  state or cancelling an active launch.
+- Split `src-tauri/src/mods.rs` into `src-tauri/src/mods/` (`types`, `search`,
+  `install`, `updates`, `modpacks`, and `mod.rs`) with all command names and
+  tests preserved.
+- Split `src/lib/pages/PlayPage.svelte` into `VersionPicker`, `NewsPanel`,
+  `ChangelogPanel`, and `RecentServersPanel` components under
+  `src/lib/components/play/`.
+- CI workflow (`.github/workflows/build.yml`) now passes `--locked` to
+  `cargo test` and removes the outdated lockfile comment.
+
 ## [1.0.0-alpha.18] - 2026-12-18
 
 - Launcher version bumped to `1.0.0-alpha.18` (npm/Tauri/Rust/Arch

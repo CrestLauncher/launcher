@@ -330,9 +330,47 @@ async fn try_pkexec_install(app: &AppHandle, argv: &[String]) -> bool {
     )
 }
 
-/// Download the latest release asset, verify its SHA-256 against the
-/// release's SHA256SUMS.txt (when present), install it as far as the
-/// platform allows, and return a human-readable outcome.
+/// Find the download URL for `SHA256SUMS.txt` in a GitHub release payload.
+fn find_sums_url(release: &Value) -> Option<String> {
+    release["assets"].as_array().and_then(|arr| {
+        arr.iter()
+            .find(|a| a["name"].as_str() == Some("SHA256SUMS.txt"))
+            .and_then(|a| a["browser_download_url"].as_str())
+            .map(str::to_string)
+    })
+}
+
+/// Strictly verify an update asset's SHA-256 against `SHA256SUMS.txt`.
+/// Fails if the checksum file is missing, unreadable, omits the asset, or disagrees.
+fn verify_asset_checksum(
+    sums_text: Result<&str, &str>,
+    asset_name: &str,
+    actual_sha256: &str,
+) -> Result<(), String> {
+    let text = sums_text.map_err(|e| {
+        format!("Update aborted: failed to download SHA256SUMS.txt ({e}). Unverified download deleted.")
+    })?;
+    let expected = parse_sums(text, asset_name).ok_or_else(|| {
+        format!("Update aborted: SHA256SUMS.txt has no entry for {asset_name}. Unverified download deleted.")
+    })?;
+    if actual_sha256 != expected {
+        return Err(format!(
+            "Update aborted: checksum mismatch for {asset_name} (expected {expected}, got {actual_sha256}). Unverified download deleted."
+        ));
+    }
+    Ok(())
+}
+
+/// Delete an unverified update download on disk and log the failure clearly.
+async fn abort_unverified(app: &AppHandle, dest: &Path, msg: String) -> Result<String, String> {
+    let _ = tokio::fs::remove_file(dest).await;
+    events::log(app, ConsoleLineKind::Error, &format!("[Updater] {msg}"));
+    Err(msg)
+}
+
+/// Download the latest release asset, strictly verify its SHA-256 against the
+/// release's SHA256SUMS.txt, install it as far as the platform allows, and
+/// return a human-readable outcome.
 #[tauri::command]
 pub async fn apply_update(app: AppHandle) -> Result<String, String> {
     let release = fetch_latest(&app).await?;
@@ -382,34 +420,46 @@ pub async fn apply_update(app: AppHandle) -> Result<String, String> {
     .await
     .map_err(|e| format!("Update download failed: {e}"))?;
 
-    // Verify against SHA256SUMS.txt when the release ships one.
-    let sums_url = release["assets"]
-        .as_array()
-        .and_then(|arr| {
-            arr.iter()
-                .find(|a| a["name"].as_str() == Some("SHA256SUMS.txt"))
-                .and_then(|a| a["browser_download_url"].as_str())
-                .map(str::to_string)
-        });
-    if let Some(sums_url) = sums_url {
-        if let Ok(text) = http::get_text(&sums_url).await {
-            if let Some(expected) = parse_sums(&text, &safe_name) {
-                events::update_progress(&app, "Verifying update…", 92);
-                let actual = sha256_file(&dest).await?;
-                if actual != expected {
-                    let _ = tokio::fs::remove_file(&dest).await;
-                    return Err(format!(
-                        "Update checksum mismatch (expected {expected}, got {actual}). Download deleted."
-                    ));
-                }
-                events::log(
-                    &app,
-                    ConsoleLineKind::Ok,
-                    "[Updater] Checksum verified.",
-                );
-            }
+    // Strictly verify against SHA256SUMS.txt — refuse to install without a match.
+    let Some(sums_url) = find_sums_url(&release) else {
+        return abort_unverified(
+            &app,
+            &dest,
+            "Update aborted: release is missing SHA256SUMS.txt. Unverified download deleted.".to_string(),
+        )
+        .await;
+    };
+    events::update_progress(&app, "Verifying update…", 92);
+    let sums_text = match http::get_text(&sums_url).await {
+        Ok(t) => t,
+        Err(e) => {
+            return abort_unverified(
+                &app,
+                &dest,
+                format!("Update aborted: failed to download SHA256SUMS.txt ({e}). Unverified download deleted."),
+            )
+            .await;
         }
+    };
+    let actual = match sha256_file(&dest).await {
+        Ok(h) => h,
+        Err(e) => {
+            return abort_unverified(
+                &app,
+                &dest,
+                format!("Update aborted: failed to compute SHA-256 ({e}). Unverified download deleted."),
+            )
+            .await;
+        }
+    };
+    if let Err(msg) = verify_asset_checksum(Ok(&sums_text), &safe_name, &actual) {
+        return abort_unverified(&app, &dest, msg).await;
     }
+    events::log(
+        &app,
+        ConsoleLineKind::Ok,
+        "[Updater] Checksum verified.",
+    );
 
     // Second guard at the point of no return: the user may have hit
     // Launch while the download was crawling. The completed download
@@ -651,7 +701,7 @@ async fn sha256_file(path: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{compare_versions, is_newer, parse_sums, Sha256};
+    use super::{compare_versions, find_sums_url, is_newer, parse_sums, verify_asset_checksum, Sha256};
     use std::cmp::Ordering;
 
     fn digest(data: &[u8]) -> String {
@@ -703,5 +753,48 @@ mod tests {
             Some("def456")
         );
         assert_eq!(parse_sums(text, "missing.dmg"), None);
+    }
+
+    #[test]
+    fn find_sums_url_handles_present_and_missing() {
+        let with_sums = serde_json::json!({
+            "assets": [
+                { "name": "app.AppImage", "browser_download_url": "https://example/app.AppImage" },
+                { "name": "SHA256SUMS.txt", "browser_download_url": "https://example/SHA256SUMS.txt" }
+            ]
+        });
+        assert_eq!(
+            find_sums_url(&with_sums).as_deref(),
+            Some("https://example/SHA256SUMS.txt")
+        );
+        let without_sums = serde_json::json!({
+            "assets": [
+                { "name": "app.AppImage", "browser_download_url": "https://example/app.AppImage" }
+            ]
+        });
+        assert_eq!(find_sums_url(&without_sums), None);
+    }
+
+    #[test]
+    fn verify_asset_checksum_rejects_unverified_states() {
+        let asset = "crest-launcher.AppImage";
+        let expected = digest(b"legit-binary");
+        let sums = format!("{expected}  {asset}\n");
+
+        // Download failure
+        let err = verify_asset_checksum(Err("network timeout"), asset, &expected).unwrap_err();
+        assert!(err.contains("failed to download SHA256SUMS.txt"));
+
+        // Missing entry
+        let err = verify_asset_checksum(Ok("deadbeef  other-file.dmg\n"), asset, &expected).unwrap_err();
+        assert!(err.contains("has no entry"));
+
+        // Mismatch
+        let wrong = digest(b"tampered-binary");
+        let err = verify_asset_checksum(Ok(&sums), asset, &wrong).unwrap_err();
+        assert!(err.contains("checksum mismatch"));
+
+        // Valid match
+        assert!(verify_asset_checksum(Ok(&sums), asset, &expected).is_ok());
     }
 }

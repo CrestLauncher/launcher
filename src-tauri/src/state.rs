@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
 use tauri::AppHandle;
 
@@ -21,6 +21,11 @@ pub struct State {
     pub manifest_refresh: tokio::sync::Mutex<()>,
     /// In-flight Microsoft device-code logins: handle -> login state.
     pub ms_logins: tokio::sync::RwLock<std::collections::HashMap<String, MsLogin>>,
+    /// Warnings collected during startup config load (shown in UI once ready).
+    pub startup_warnings: tokio::sync::RwLock<Vec<String>>,
+    /// Set if a corrupt config file could not be backed up; refuses overwriting it.
+    pub settings_write_blocked: AtomicBool,
+    pub accounts_write_blocked: AtomicBool,
 }
 
 /// Launcher settings (settings.json). Defaults mirror the mockup design.
@@ -42,10 +47,17 @@ pub struct Settings {
     pub shots_dir: String,
     pub saves_dir: String,
     pub mods_dir: String,
-    pub analytics: bool,
     pub discord: bool,
     /// Register the account so other players see its Crest badge.
     pub badge: bool,
+    /// Whether the user has been asked for badge registration consent.
+    pub badge_consent_asked: bool,
+    /// Opt-in anonymous heartbeat for active user count (never sends accounts/tokens).
+    pub analytics: bool,
+    /// Random UUID v4 generated only after opting in to analytics.
+    pub analytics_id: String,
+    /// Whether the user has been asked for analytics opt-in consent.
+    pub analytics_consent_asked: bool,
     pub selected_version: String,
     pub selected_loader: String, // "Crest" | "Vanilla"
     pub selected_addon: String,  // "fabric" | "forge" | "neoforge" | "vanilla" | "base"
@@ -86,9 +98,12 @@ impl Default for Settings {
             shots_dir: "{gameDir}/versions/{version}/screenshots".into(),
             saves_dir: "{gameDir}/versions/{version}/saves".into(),
             mods_dir: "{gameDir}/versions/{version}/mods".into(),
-            analytics: true,
             discord: true,
-            badge: true,
+            badge: false,
+            badge_consent_asked: false,
+            analytics: false,
+            analytics_id: String::new(),
+            analytics_consent_asked: false,
             selected_version: "1.21.5".into(),
             selected_loader: "Crest".into(),
             selected_addon: "fabric".into(),
@@ -187,9 +202,9 @@ pub struct Account {
     pub skin_preview_url: Option<String>,
     pub created: String,
     pub used: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ms_access_token: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ms_refresh_token: Option<String>,
     #[serde(default)]
     pub ms_expires_at: Option<i64>,
@@ -270,29 +285,146 @@ impl State {
     }
 }
 
+/// Outcome of loading a JSON state file at startup.
+#[derive(Debug)]
+enum LoadOutcome<T> {
+    Loaded(T),
+    Missing,
+    Corrupt { warning: String, backed_up: bool },
+}
+
+/// Move a corrupt/unreadable config file aside as a timestamped `.bak`
+/// without overwriting any existing backup.
+fn backup_corrupt_file(path: &std::path::Path) -> Result<PathBuf, String> {
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "config.json".to_string());
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let mut candidate = path.with_file_name(format!("{file_name}.{stamp}.bak"));
+    let mut counter = 1u32;
+    while candidate.exists() {
+        candidate = path.with_file_name(format!("{file_name}.{stamp}-{counter}.bak"));
+        counter += 1;
+    }
+    std::fs::rename(path, &candidate)
+        .map_err(|e| format!("failed to back up {} to {}: {e}", path.display(), candidate.display()))?;
+    Ok(candidate)
+}
+
+/// Load a typed JSON config file. A missing file is a normal first run.
+/// If the file exists but fails to read or parse, move it to a timestamped
+/// `.bak` and return a user-facing warning.
+fn load_json_with_backup<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> LoadOutcome<T> {
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return LoadOutcome::Missing,
+        Err(e) => {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            return match backup_corrupt_file(path) {
+                Ok(bak) => LoadOutcome::Corrupt {
+                    warning: format!(
+                        "Could not read {name} ({e}). The original file was saved to {}. Defaults were loaded.",
+                        bak.display()
+                    ),
+                    backed_up: true,
+                },
+                Err(bak_err) => LoadOutcome::Corrupt {
+                    warning: format!(
+                        "Could not read {name} ({e}) and could not back it up ({bak_err}). Refusing to overwrite the original file."
+                    ),
+                    backed_up: false,
+                },
+            };
+        }
+    };
+
+    match serde_json::from_slice::<T>(&bytes) {
+        Ok(val) => LoadOutcome::Loaded(val),
+        Err(e) => {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.display().to_string());
+            match backup_corrupt_file(path) {
+                Ok(bak) => LoadOutcome::Corrupt {
+                    warning: format!(
+                        "{name} was corrupted ({e}). The original file was saved to {}. Defaults were loaded.",
+                        bak.display()
+                    ),
+                    backed_up: true,
+                },
+                Err(bak_err) => LoadOutcome::Corrupt {
+                    warning: format!(
+                        "{name} was corrupted ({e}) and could not be backed up ({bak_err}). Refusing to overwrite the original file."
+                    ),
+                    backed_up: false,
+                },
+            }
+        }
+    }
+}
+
 /// Load all JSON state from disk. Called once in setup.
 pub fn init(app: &AppHandle) {
     let state = State::global();
     let root = paths::crest_root(app);
     let _ = std::fs::create_dir_all(&root);
 
+    let mut warnings: Vec<String> = Vec::new();
+
     // settings.json
-    if let Ok(v) = read_json(&root.join("settings.json")) {
-        if let Ok(s) = serde_json::from_value::<Settings>(v) {
+    match load_json_with_backup::<Settings>(&root.join("settings.json")) {
+        LoadOutcome::Loaded(s) => {
             // Settings.json written by an older version may miss new keys.
             *state.settings.blocking_write() = s;
         }
-    } else {
-        let mut s = Settings::default();
-        s.game_dir = paths::default_game_dir();
-        *state.settings.blocking_write() = s;
+        LoadOutcome::Missing => {
+            let mut s = Settings::default();
+            s.game_dir = paths::default_game_dir();
+            *state.settings.blocking_write() = s;
+        }
+        LoadOutcome::Corrupt { warning, backed_up } => {
+            eprintln!("[Crest Launcher] WARNING: {warning}");
+            if !backed_up {
+                state.settings_write_blocked.store(true, Ordering::SeqCst);
+            }
+            warnings.push(warning);
+            let mut s = Settings::default();
+            s.game_dir = paths::default_game_dir();
+            *state.settings.blocking_write() = s;
+        }
     }
 
     // accounts.json
-    if let Ok(v) = read_json(&root.join("accounts.json")) {
-        if let Ok(list) = serde_json::from_value::<Vec<Account>>(v) {
+    match load_json_with_backup::<Vec<Account>>(&root.join("accounts.json")) {
+        LoadOutcome::Loaded(mut list) => {
+            if crate::tokens::migrate_plaintext_tokens(app, &mut list)
+                && !state.accounts_write_blocked.load(Ordering::SeqCst)
+            {
+                if let Ok(val) = serde_json::to_value(&list) {
+                    if let Err(e) = write_json(&root.join("accounts.json"), &val) {
+                        eprintln!("[Accounts] Could not persist migrated accounts.json: {e}");
+                    }
+                }
+            }
             *state.accounts.blocking_write() = list;
         }
+        LoadOutcome::Missing => {}
+        LoadOutcome::Corrupt { warning, backed_up } => {
+            eprintln!("[Crest Launcher] WARNING: {warning}");
+            if !backed_up {
+                state.accounts_write_blocked.store(true, Ordering::SeqCst);
+            }
+            warnings.push(warning);
+        }
+    }
+
+    if !warnings.is_empty() {
+        *state.startup_warnings.blocking_write() = warnings;
     }
 
     // recent-servers.json
@@ -317,6 +449,9 @@ fn read_json(path: &PathBuf) -> Result<Value, String> {
 }
 
 pub async fn save_settings(app: &AppHandle, s: &Settings) -> Result<(), String> {
+    if State::global().settings_write_blocked.load(Ordering::SeqCst) {
+        return Err("Refusing to overwrite settings.json because the corrupt original could not be backed up.".into());
+    }
     write_json(
         &paths::crest_root(app).join("settings.json"),
         &serde_json::to_value(s).map_err(|e| e.to_string())?,
@@ -324,6 +459,9 @@ pub async fn save_settings(app: &AppHandle, s: &Settings) -> Result<(), String> 
 }
 
 pub async fn save_accounts(app: &AppHandle, list: &[Account]) -> Result<(), String> {
+    if State::global().accounts_write_blocked.load(Ordering::SeqCst) {
+        return Err("Refusing to overwrite accounts.json because the corrupt original could not be backed up.".into());
+    }
     write_json(
         &paths::crest_root(app).join("accounts.json"),
         &serde_json::to_value(list).map_err(|e| e.to_string())?,
@@ -374,4 +512,119 @@ fn write_json(path: &std::path::Path, v: &Value) -> Result<(), String> {
             tmp.display()
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "crest-state-test-{name}-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn missing_file_is_normal_first_run() {
+        let dir = temp_dir("missing");
+        let path = dir.join("settings.json");
+        match load_json_with_backup::<Settings>(&path) {
+            LoadOutcome::Missing => {}
+            other => panic!("expected Missing, got {other:?}"),
+        }
+        let entries: Vec<_> = std::fs::read_dir(&dir).unwrap().collect();
+        assert!(entries.is_empty(), "missing file must not create any backup");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn valid_settings_and_accounts_load_without_backup() {
+        let dir = temp_dir("valid");
+        let settings_path = dir.join("settings.json");
+        let accounts_path = dir.join("accounts.json");
+        std::fs::write(&settings_path, r#"{"maxRam": 4.0, "selectedVersion": "1.21.4"}"#).unwrap();
+        std::fs::write(&accounts_path, r#"[]"#).unwrap();
+
+        match load_json_with_backup::<Settings>(&settings_path) {
+            LoadOutcome::Loaded(s) => {
+                assert_eq!(s.max_ram, 4.0);
+                assert_eq!(s.selected_version, "1.21.4");
+            }
+            other => panic!("expected Loaded settings, got {other:?}"),
+        }
+        match load_json_with_backup::<Vec<Account>>(&accounts_path) {
+            LoadOutcome::Loaded(a) => assert!(a.is_empty()),
+            other => panic!("expected Loaded accounts, got {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn corrupt_json_is_backed_up_with_timestamp() {
+        let dir = temp_dir("corrupt");
+        let path = dir.join("accounts.json");
+        let raw = b"{ not valid json !!!";
+        std::fs::write(&path, raw).unwrap();
+
+        match load_json_with_backup::<Vec<Account>>(&path) {
+            LoadOutcome::Corrupt { warning, backed_up } => {
+                assert!(backed_up);
+                assert!(warning.contains("accounts.json"));
+                assert!(warning.contains(".bak"));
+            }
+            other => panic!("expected Corrupt, got {other:?}"),
+        }
+        assert!(!path.exists(), "corrupt original should be moved to .bak");
+        let baks: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                n.starts_with("accounts.json.") && n.ends_with(".bak")
+            })
+            .collect();
+        assert_eq!(baks.len(), 1);
+        assert_eq!(std::fs::read(baks[0].path()).unwrap(), raw);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn wrong_schema_is_backed_up_verbatim() {
+        let dir = temp_dir("schema");
+        let path = dir.join("accounts.json");
+        let raw = br#"{"unexpected": "object"}"#;
+        std::fs::write(&path, raw).unwrap();
+
+        match load_json_with_backup::<Vec<Account>>(&path) {
+            LoadOutcome::Corrupt { backed_up, .. } => assert!(backed_up),
+            other => panic!("expected Corrupt, got {other:?}"),
+        }
+        let baks: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".bak"))
+            .collect();
+        assert_eq!(baks.len(), 1);
+        assert_eq!(std::fs::read(baks[0].path()).unwrap(), raw);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn multiple_backups_do_not_overwrite_each_other() {
+        let dir = temp_dir("multi-bak");
+        let path = dir.join("settings.json");
+        std::fs::write(&path, b"first").unwrap();
+        let bak1 = backup_corrupt_file(&path).unwrap();
+        std::fs::write(&path, b"second").unwrap();
+        let bak2 = backup_corrupt_file(&path).unwrap();
+        assert_ne!(bak1, bak2);
+        assert_eq!(std::fs::read(&bak1).unwrap(), b"first");
+        assert_eq!(std::fs::read(&bak2).unwrap(), b"second");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

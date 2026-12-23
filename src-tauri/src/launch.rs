@@ -12,6 +12,29 @@ use tauri::AppHandle;
 /// The running game child process (if any).
 static GAME: std::sync::OnceLock<Mutex<Option<GameHandle>>> = std::sync::OnceLock::new();
 
+/// Atomic flag preventing concurrent launches.
+static LAUNCH_IN_PROGRESS: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// RAII guard for `LAUNCH_IN_PROGRESS`; releases on success, error, cancel, or unwind.
+struct LaunchGuard;
+
+impl LaunchGuard {
+    fn try_acquire() -> Option<Self> {
+        use std::sync::atomic::Ordering;
+        LAUNCH_IN_PROGRESS
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .ok()
+            .map(|_| Self)
+    }
+}
+
+impl Drop for LaunchGuard {
+    fn drop(&mut self) {
+        LAUNCH_IN_PROGRESS.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 struct GameHandle {
     child: Arc<tokio::sync::Mutex<tokio::process::Child>>,
     started: chrono::DateTime<chrono::Local>,
@@ -565,6 +588,14 @@ pub async fn launch_game(
     loader: Option<String>,
     addon: Option<String>,
 ) -> Result<serde_json::Value, String> {
+    // Atomically refuse concurrent launches without touching UI state or
+    // cancelling the active launch.
+    let Some(_guard) = LaunchGuard::try_acquire() else {
+        return Err("A launch is already in progress.".into());
+    };
+    if is_game_running().await {
+        return Err("Minecraft is already running.".into());
+    }
     let handle = app.clone();
     // Cancellation stays armed for the whole launch (version
     // install, Java runtime, loader resolution/downloads), not
@@ -1002,7 +1033,10 @@ pub(crate) async fn launch_game_inner(
     let (username, uuid, access_token) = match selected {
         Some(a) if is_ms => {
             // Tokens last about a day, so renew one that is expired or close to it.
-            let mut token = a.ms_access_token.clone().unwrap_or_default();
+            let mut token = crate::tokens::get_tokens(&handle, &a.uuid)
+                .0
+                .or_else(|| a.ms_access_token.clone())
+                .unwrap_or_default();
             let soon = chrono::Utc::now().timestamp() + 600;
             if a.ms_expires_at.map_or(true, |e| e <= soon) {
                 match crate::skins::try_refresh(&handle, a).await {
@@ -1016,7 +1050,7 @@ pub(crate) async fn launch_game_inner(
         None => ("Guest".into(), offline_uuid("Guest"), "0".to_string()),
     };
 
-    if settings.badge && selected.is_some() {
+    if settings.badge && settings.badge_consent_asked && selected.is_some() {
         let token = is_ms.then(|| access_token.clone());
         crate::badge::spawn_register(handle.clone(), username.clone(), uuid.clone(), token);
     }
@@ -1589,5 +1623,16 @@ mod tests {
         assert_eq!(default_major_for("1.16.5", None), 8);
         assert_eq!(default_major_for("1.17.1", None), 16);
         assert_eq!(default_major_for("1.20.4", None), 21);
+    }
+
+    #[test]
+    fn launch_guard_is_exclusive_and_releases_on_drop() {
+        let first = LaunchGuard::try_acquire();
+        assert!(first.is_some());
+        assert!(LaunchGuard::try_acquire().is_none(), "second concurrent launch must be refused");
+        drop(first);
+        let second = LaunchGuard::try_acquire();
+        assert!(second.is_some(), "guard must release after drop");
+        drop(second);
     }
 }

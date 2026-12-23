@@ -31,6 +31,7 @@ env:
   # When set, it is baked into the build as the Microsoft sign-in client id.
   MS_CLIENT_ID: ${{ vars.MS_CLIENT_ID }}
   CREST_REGISTER_URL: ${{ vars.CREST_REGISTER_URL }}
+  CREST_ANALYTICS_URL: ${{ vars.CREST_ANALYTICS_URL }}
 
 jobs:
   linux:
@@ -64,9 +65,7 @@ jobs:
       - run: npm ci
 
       - name: Rust tests
-        # No --locked: Cargo.lock is regenerated in-runner until the
-        # discord-rich-presence entry is committed (see Cargo.lock).
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked
 
       - name: Build
         run: npm run tauri build -- --bundles appimage,deb
@@ -157,7 +156,7 @@ jobs:
       - name: Build
         run: |
           # WiX/MSI only accepts numeric prerelease identifiers, so beta
-          # versions (1.0.0-alpha.18) ship the NSIS installer only.
+          # versions (1.0.0-alpha.19) ship the NSIS installer only.
           version=$(node -p "require('./package.json').version")
           if [[ "$version" == *-* ]]; then
             bundles=nsis

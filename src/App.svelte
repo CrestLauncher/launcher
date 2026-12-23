@@ -26,6 +26,7 @@
     pushLine,
     clearConsole,
     refreshSettings,
+    patchSettings,
     accounts,
     activeAccountId,
     refreshAccounts,
@@ -81,6 +82,28 @@
     if (dist < 80) consoleEl.scrollTop = consoleEl.scrollHeight;
   });
 
+  async function answerBadgeConsent(allow) {
+    badgePromptOpen = false;
+    try {
+      await patchSettings({ badge: allow, badgeConsentAsked: true });
+    } catch (e) {
+      console.error("badge consent save failed", e);
+    }
+    if (needsAnalyticsPrompt) {
+      needsAnalyticsPrompt = false;
+      analyticsPromptOpen = true;
+    }
+  }
+
+  async function answerAnalyticsConsent(allow) {
+    analyticsPromptOpen = false;
+    try {
+      await patchSettings({ analytics: allow, analyticsConsentAsked: true });
+    } catch (e) {
+      console.error("analytics consent save failed", e);
+    }
+  }
+
   // ---------------- window controls ----------------
   const minimize = () => appWindow.minimize();
   const toggleMax = () => appWindow.toggleMaximize();
@@ -89,6 +112,9 @@
   // ---------------- account chip ----------------
   let drawerOpen = $state(false);
   let settingsOpen = $state(false);
+  let badgePromptOpen = $state(false);
+  let analyticsPromptOpen = $state(false);
+  let needsAnalyticsPrompt = false;
 
   const activeAccount = $derived(
     $accounts.length
@@ -228,6 +254,24 @@
       if (st.selectedAddon) selectedAddon.set(st.selectedAddon);
       // Restore the console column state (default: open).
       restoreConsoleOpen(st.keepConsoleOpen);
+      // Ask once for opt-in anonymous usage count when CREST_ANALYTICS_URL is configured.
+      const checkAnalyticsPrompt = async () => {
+        if (!st.analyticsConsentAsked) {
+          try {
+            if (await api.analyticsConfigured()) needsAnalyticsPrompt = true;
+          } catch {}
+        }
+      };
+      // Ask once for badge registration consent when CREST_REGISTER_URL is configured.
+      const badgePromise = !st.badgeConsentAsked
+        ? api.badgeConfigured().then((ok) => { if (ok) badgePromptOpen = true; }).catch(() => {})
+        : Promise.resolve();
+      Promise.all([badgePromise, checkAnalyticsPrompt()]).then(() => {
+        if (!badgePromptOpen && needsAnalyticsPrompt) {
+          needsAnalyticsPrompt = false;
+          analyticsPromptOpen = true;
+        }
+      });
     } catch (e) {
       console.error("settings load failed", e);
     }
@@ -236,6 +280,12 @@
     // and started on whatever page you last visited — e.g. Mods.)
     page.set("play");
 
+    api.getStartupWarnings().then((warnings) => {
+      for (const w of warnings || []) {
+        pushLine("warn", `[Crest Launcher] ${w}`);
+        toasts.update((t) => [...t, { id: Math.random(), message: w, kind: "error" }]);
+      }
+    }).catch(() => {});
     refreshAccounts().catch(() => {});
     api.getNews().then((n) => news.set(n)).catch(() => {});
     api.recentServers().then((r) => recent.set(r)).catch(() => {});
@@ -388,6 +438,49 @@
   </div>
 {/if}
 
+<!-- ================= Badge consent dialog ================= -->
+{#if badgePromptOpen}
+  <div class="update-layer" role="dialog" aria-modal="true" aria-label="Crest badge consent">
+    <div class="update-card">
+      <h3>Share your username for the Crest badge?</h3>
+      <p class="update-phase">
+        Nothing is sent unless you allow it. When enabled, launching a game sends your
+        username to the Crest badge service so other players can see your badge.
+      </p>
+      <p class="update-hint">
+        Microsoft accounts send your username and a one-time Mojang session ID (your
+        access token is only sent to Mojang). Offline accounts send your chosen username
+        with an offline flag. You can change this anytime in Settings &rarr; Privacy.
+      </p>
+      <div class="consent-actions">
+        <button type="button" class="consent-btn" onclick={() => answerBadgeConsent(false)}>Don't send</button>
+        <button type="button" class="consent-btn allow" onclick={() => answerBadgeConsent(true)}>Allow</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<!-- ================= Analytics opt-in dialog ================= -->
+{#if analyticsPromptOpen}
+  <div class="update-layer" role="dialog" aria-modal="true" aria-label="Anonymous usage count consent">
+    <div class="update-card">
+      <h3>Count this install as an active user?</h3>
+      <p class="update-phase">
+        Nothing is sent unless you opt in. If allowed, Crest sends only a random
+        anonymous ID so the developer can see how many people are actively using the launcher.
+      </p>
+      <p class="update-hint">
+        No usernames, Minecraft accounts, tokens, or hardware details are ever sent.
+        You can change this anytime in Settings &rarr; Privacy.
+      </p>
+      <div class="consent-actions">
+        <button type="button" class="consent-btn" onclick={() => answerAnalyticsConsent(false)}>No thanks</button>
+        <button type="button" class="consent-btn allow" onclick={() => answerAnalyticsConsent(true)}>Allow</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <!-- ================= Toasts ================= -->
 <div class="toasts" aria-live="polite">
   {#each $toasts as t (t.id)}
@@ -441,4 +534,21 @@
     font: 500 11px var(--font-ui);
     color: var(--text-dim);
   }
+  .consent-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 16px;
+  }
+  .consent-btn {
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 7px;
+    background: var(--btn);
+    color: var(--text);
+    font: 600 13px var(--font-ui);
+  }
+  .consent-btn:hover { background: #2a2a2a; }
+  .consent-btn.allow { background: var(--accent); color: #fff; }
+  .consent-btn.allow:hover { filter: brightness(1.1); }
 </style>

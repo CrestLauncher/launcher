@@ -4,6 +4,7 @@
 //! lives in Rust; the Svelte UI only renders state and calls commands.
 
 mod accounts;
+mod analytics;
 mod badge;
 mod discord;
 mod events;
@@ -18,6 +19,7 @@ mod servers;
 mod settings;
 mod skins;
 mod state;
+mod tokens;
 mod updater;
 mod versions;
 
@@ -115,6 +117,8 @@ pub fn run() {
                 let _ = versions::refresh_manifest(&h2).await;
                 let _ = news::refresh(&h2).await;
             });
+            // Opt-in anonymous active-user ping (no-op unless configured and enabled).
+            analytics::spawn_ping(app.handle().clone());
             // Idle Discord presence until a game launches (the game
             // presence replaces it, and exit restores it again).
             tauri::async_runtime::spawn(async {
@@ -135,6 +139,30 @@ pub fn run() {
                         height as f64 / scale_factor,
                     ));
                 };
+                // Clamp the initial window to the active monitor so smaller
+                // screens never start with an oversized or clipped window.
+                if let Ok(Some(monitor)) = window.current_monitor() {
+                    let scale = monitor.scale_factor().max(0.01);
+                    let mon_w = monitor.size().width as f64 / scale;
+                    let mon_h = monitor.size().height as f64 / scale;
+                    if let Ok(cur) = window.outer_size() {
+                        let win_scale = window.scale_factor().unwrap_or(scale).max(0.01);
+                        let cur_w = cur.width as f64 / win_scale;
+                        let cur_h = cur.height as f64 / win_scale;
+                        let fit_w = cur_w.min(mon_w);
+                        let fit_h = cur_h.min(mon_h);
+                        if fit_w < cur_w || fit_h < cur_h {
+                            if mon_w < 1100.0 || mon_h < 650.0 {
+                                let _ = window.set_min_size(Some(tauri::LogicalSize::new(
+                                    1100.0_f64.min(mon_w),
+                                    650.0_f64.min(mon_h),
+                                )));
+                            }
+                            let _ = window.set_size(tauri::LogicalSize::new(fit_w, fit_h));
+                            let _ = window.center();
+                        }
+                    }
+                }
                 if let Ok(size) = window.inner_size() {
                     apply_zoom(&window, size.width, size.height);
                 }
@@ -278,6 +306,10 @@ pub fn run() {
             servers::ping_server,
             servers::browse_servers,
             // settings & misc
+            analytics::analytics_configured,
+            analytics::send_analytics_ping,
+            badge::badge_configured,
+            settings::get_startup_warnings,
             settings::get_settings,
             settings::set_settings,
             settings::reset_settings,

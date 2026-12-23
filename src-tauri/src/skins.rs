@@ -491,8 +491,13 @@ async fn store_ms_tokens(app: &AppHandle, id: u32, token: String, refresh: Strin
     let state = state::State::global();
     let mut accounts = state.accounts.write().await;
     if let Some(sel) = accounts.iter_mut().find(|x| x.id == id) {
-        sel.ms_access_token = Some(token);
-        sel.ms_refresh_token = Some(refresh);
+        if crate::tokens::store_tokens(app, &sel.uuid, Some(&token), Some(&refresh)).is_ok() {
+            sel.ms_access_token = None;
+            sel.ms_refresh_token = None;
+        } else {
+            sel.ms_access_token = Some(token);
+            sel.ms_refresh_token = Some(refresh);
+        }
         sel.ms_expires_at = Some(expires_at);
         let _ = state::save_accounts(app, &accounts).await;
     }
@@ -501,10 +506,9 @@ async fn store_ms_tokens(app: &AppHandle, id: u32, token: String, refresh: Strin
 /// Fresh Minecraft token from the account's stored refresh token
 /// (also persists the rotated tokens).
 pub(crate) async fn try_refresh(app: &AppHandle, acct: &state::Account) -> Result<String, String> {
-    let refresh = acct
-        .ms_refresh_token
-        .clone()
-        .filter(|t| !t.is_empty())
+    let refresh = crate::tokens::get_tokens(app, &acct.uuid)
+        .1
+        .or_else(|| acct.ms_refresh_token.clone().filter(|t| !t.is_empty()))
         .ok_or("no refresh token")?;
     let now = chrono::Utc::now().timestamp();
     let (fresh, new_refresh, exp) = crate::accounts::refresh_minecraft_token(&refresh).await?;
@@ -535,7 +539,9 @@ async fn apply_premium_skin(
     variant: &str,
 ) -> String {
     let now = chrono::Utc::now().timestamp();
-    let mut token = acct.ms_access_token.clone().filter(|t| !t.is_empty());
+    let mut token = crate::tokens::get_tokens(app, &acct.uuid)
+        .0
+        .or_else(|| acct.ms_access_token.clone().filter(|t| !t.is_empty()));
     let mut refreshed = false;
     let mut refresh_err: Option<String> = None;
     if acct.ms_expires_at.map_or(true, |e| e <= now + 60) {

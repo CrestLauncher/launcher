@@ -132,10 +132,14 @@ pub async fn rename_account(app: AppHandle, id: u32, name: String) -> Result<Acc
 pub async fn delete_account(app: AppHandle, id: u32) -> Result<bool, String> {
     let state = state::State::global();
     let mut list = state.accounts.write().await;
+    let removed_uuid = list.iter().find(|a| a.id == id).map(|a| a.uuid.clone());
     let before = list.len();
     list.retain(|a| a.id != id);
     if list.len() == before {
         return Ok(false);
+    }
+    if let Some(uuid) = removed_uuid {
+        crate::tokens::delete_tokens(&app, &uuid);
     }
     state::save_accounts(&app, &list).await?;
     Ok(true)
@@ -264,6 +268,7 @@ pub async fn poll_microsoft(app: AppHandle, handle: String) -> Result<serde_json
         .and_then(|s| s.iter().find(|s| s["state"] == "ACTIVE"))
         .and_then(|s| s["url"].as_str().map(str::to_string));
 
+    crate::tokens::store_tokens(&app, &mc_uuid, Some(&mc_token), Some(&refresh))?;
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
     let state = state::State::global();
     let mut accounts = state.accounts.write().await;
@@ -278,8 +283,8 @@ pub async fn poll_microsoft(app: AppHandle, handle: String) -> Result<serde_json
         skin_preview_url: None,
         created: now.clone(),
         used: now,
-        ms_access_token: Some(mc_token),
-        ms_refresh_token: Some(refresh),
+        ms_access_token: None,
+        ms_refresh_token: None,
         ms_expires_at: Some(chrono::Utc::now().timestamp() + mc_expires_in),
     };
     let view = view_of(&acct);

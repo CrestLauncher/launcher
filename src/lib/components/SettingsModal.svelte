@@ -12,7 +12,7 @@
     { id: "java", label: "Java & Runtime", icon: "Java", title: "Java & Runtime Settings", q: "java runtime select the jvm used to launch the game jvm arguments extra flags passed to the jvm" },
     { id: "mods", label: "Mods & Loaders", icon: "Mods", title: "Mods & Loaders Settings", q: "mods modrinth compatibility checking warn before launching if conflicts are detected check missing dependencies detect and offer to install required block launch on conflict prevent when a hard is found auto-update all mods automatically and apply on" },
     { id: "folders", label: "Folders", icon: "Folders", title: "Folders Settings", q: "crest game folder .crest root directory screenshots saves" },
-    { id: "privacy", label: "Privacy", icon: "Privacy", title: "Privacy Settings", q: "enable analytics send anonymous crash reports discord rich presence show game activity in crest badge" },
+    { id: "privacy", label: "Privacy", icon: "Privacy", title: "Privacy Settings", q: "share anonymous usage count active users discord rich presence show game activity in crest badge" },
   ];
   let tab = $state("general");
   let q = $state("");
@@ -435,13 +435,13 @@
           </div>
 
           <div class="panel-body" class:on={tab === "privacy"} data-panel="privacy">
-            <label class="s-row" data-q="enable analytics send anonymous crash reports" hidden={!rowVisible("enable analytics send anonymous crash reports")}>
+            <label class="s-row" data-q="share anonymous usage count active users" hidden={!rowVisible("share anonymous usage count active users")}>
               <span>
-                <span class="s-lbl">Enable analytics</span>
-                <span class="s-sub">Send anonymous crash reports</span>
+                <span class="s-lbl">Anonymous usage count</span>
+                <span class="s-sub">Send a random anonymous ID so the developer can count active users</span>
               </span>
               <span class="chk">
-                <input type="checkbox" checked={s.analytics} onchange={(e) => set({ analytics: e.target.checked })} />
+                <input type="checkbox" checked={s.analytics} onchange={(e) => set({ analytics: e.target.checked, analyticsConsentAsked: true })} />
                 <i><Icon name="Check" /></i>
               </span>
             </label>
@@ -451,7 +451,7 @@
                 <span class="s-sub">Publish your username so other players see your badge</span>
               </span>
               <span class="chk">
-                <input type="checkbox" checked={s.badge} onchange={(e) => set({ badge: e.target.checked })} />
+                <input type="checkbox" checked={s.badge} onchange={(e) => set({ badge: e.target.checked, badgeConsentAsked: true })} />
                 <i><Icon name="Check" /></i>
               </span>
             </label>
@@ -519,7 +519,7 @@
   .m-search :global(svg) { width: 22px; height: 22px; flex: none; }
   .m-search input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font: 500 20px var(--font-ui); color: var(--text); }
   .m-search input::placeholder { color: var(--text-mute); }
-  .m-nav { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .m-nav { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow-y: auto; }
   .m-nav button {
     display: flex; align-items: center; gap: 14px; height: 49px; padding: 0 13px; border-radius: 6px;
     font: 500 22px var(--font-ui); color: #999; text-align: left;

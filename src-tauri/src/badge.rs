@@ -9,6 +9,16 @@ use tauri::AppHandle;
 const REGISTER_URL: Option<&str> = option_env!("CREST_REGISTER_URL");
 const JOIN_URL: &str = "https://sessionserver.mojang.com/session/minecraft/join";
 
+/// True when the build was configured with a CREST_REGISTER_URL endpoint.
+pub fn is_configured() -> bool {
+    REGISTER_URL.map(str::trim).is_some_and(|u| !u.is_empty())
+}
+
+#[tauri::command]
+pub fn badge_configured() -> bool {
+    is_configured()
+}
+
 /// Runs in the background so it never delays or blocks a launch.
 pub fn spawn_register(app: AppHandle, name: String, uuid: String, token: Option<String>) {
     let Some(url) = REGISTER_URL.map(str::trim).filter(|u| !u.is_empty()) else {
