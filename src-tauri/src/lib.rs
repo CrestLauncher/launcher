@@ -15,6 +15,7 @@ mod md5;
 mod mods;
 mod news;
 mod paths;
+mod recents;
 mod servers;
 mod settings;
 mod skins;
@@ -117,7 +118,7 @@ pub fn run() {
                 let _ = versions::refresh_manifest(&h2).await;
                 let _ = news::refresh(&h2).await;
             });
-            // Opt-in anonymous active-user ping (no-op unless configured and enabled).
+            // Anonymous active-user ping (no-op unless configured).
             analytics::spawn_ping(app.handle().clone());
             // Idle Discord presence until a game launches (the game
             // presence replaces it, and exit restores it again).
@@ -306,9 +307,6 @@ pub fn run() {
             servers::ping_server,
             servers::browse_servers,
             // settings & misc
-            analytics::analytics_configured,
-            analytics::send_analytics_ping,
-            badge::badge_configured,
             settings::get_startup_warnings,
             settings::get_settings,
             settings::set_settings,

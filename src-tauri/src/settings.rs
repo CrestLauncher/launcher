@@ -27,7 +27,6 @@ pub async fn set_settings(app: AppHandle, patch: Value) -> Result<Settings, Stri
     let state = state::State::global();
     let mut s = state.settings.write().await;
     let discord_touched = patch.get("discord").is_some();
-    let analytics_opted_in = patch.get("analytics").and_then(|v| v.as_bool()) == Some(true);
     new_vals_guard(&mut s, patch);
     // Keep min<=max consistent.
     if s.min_ram > s.max_ram {
@@ -47,9 +46,6 @@ pub async fn set_settings(app: AppHandle, patch: Value) -> Result<Settings, Stri
         }
     }
     drop(s);
-    if analytics_opted_in {
-        crate::analytics::spawn_ping(app.clone());
-    }
     Ok(state.settings.read().await.clone().with_resolved_folders())
 }
 
@@ -114,23 +110,6 @@ fn apply_one(s: &mut Settings, k: &str, v: Value) {
         }
         "discord" => {
             if let Some(x) = as_b() { s.discord = x; }
-        }
-        "badge" => {
-            if let Some(x) = as_b() { s.badge = x; }
-        }
-        "badgeConsentAsked" => {
-            if let Some(x) = as_b() { s.badge_consent_asked = x; }
-        }
-        "analytics" => {
-            if let Some(x) = as_b() {
-                s.analytics = x;
-                if x && s.analytics_id.trim().is_empty() {
-                    s.analytics_id = uuid::Uuid::new_v4().to_string();
-                }
-            }
-        }
-        "analyticsConsentAsked" => {
-            if let Some(x) = as_b() { s.analytics_consent_asked = x; }
         }
         "selectedVersion" => {
             if let Some(x) = as_str() { s.selected_version = x; }
@@ -736,19 +715,4 @@ mod tests {
         assert_eq!(s.min_ram, 2.5);
     }
 
-    #[test]
-    fn analytics_defaults_off_until_opt_in() {
-        let s = Settings::default();
-        assert!(!s.analytics);
-        assert!(!s.analytics_consent_asked);
-        assert!(s.analytics_id.is_empty());
-    }
-
-    #[test]
-    fn old_settings_with_badge_on_still_require_consent_prompt() {
-        let s: Settings = serde_json::from_str(r#"{"badge": true}"#).unwrap();
-        assert!(s.badge);
-        assert!(!s.badge_consent_asked);
-        assert!(!Settings::default().badge);
-    }
 }

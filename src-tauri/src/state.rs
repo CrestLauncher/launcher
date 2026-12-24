@@ -48,16 +48,8 @@ pub struct Settings {
     pub saves_dir: String,
     pub mods_dir: String,
     pub discord: bool,
-    /// Register the account so other players see its Crest badge.
-    pub badge: bool,
-    /// Whether the user has been asked for badge registration consent.
-    pub badge_consent_asked: bool,
-    /// Opt-in anonymous heartbeat for active user count (never sends accounts/tokens).
-    pub analytics: bool,
-    /// Random UUID v4 generated only after opting in to analytics.
+    /// Random install UUID v4 for the anonymous usage count.
     pub analytics_id: String,
-    /// Whether the user has been asked for analytics opt-in consent.
-    pub analytics_consent_asked: bool,
     pub selected_version: String,
     pub selected_loader: String, // "Crest" | "Vanilla"
     pub selected_addon: String,  // "fabric" | "forge" | "neoforge" | "vanilla" | "base"
@@ -99,11 +91,7 @@ impl Default for Settings {
             saves_dir: "{gameDir}/versions/{version}/saves".into(),
             mods_dir: "{gameDir}/versions/{version}/mods".into(),
             discord: true,
-            badge: false,
-            badge_consent_asked: false,
-            analytics: false,
             analytics_id: String::new(),
-            analytics_consent_asked: false,
             selected_version: "1.21.5".into(),
             selected_loader: "Crest".into(),
             selected_addon: "fabric".into(),

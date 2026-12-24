@@ -104,6 +104,7 @@
 
   // Clicking a server card copies its IP (paste it into Minecraft's
   // multiplayer Add Server screen).
+  let copied = $state("");
   async function copyIp(r) {
     try {
       await navigator.clipboard.writeText(r.address);
@@ -115,7 +116,8 @@
       try { document.execCommand("copy"); } catch {}
       ta.remove();
     }
-    toast(`Copied IP: ${r.address}`, "ok");
+    copied = r.address;
+    setTimeout(() => (copied = ""), 1200);
     // Record as recently played so it shows in the Play page
     // recents panel (backend dedupes by address, newest first).
     try {
@@ -259,7 +261,7 @@
                 <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
                 <span class="meta">
                   <span>{nameOf(r)}</span>
-                  <span class="ip">{r.address}</span>
+                  <span class="ip">{copied === r.address ? "Copied" : r.address}</span>
                   <span>{descOf(r)}</span>
                 </span>
               </div>
@@ -278,7 +280,7 @@
                 <span class="logo"><Icon name="Image" />{#if faviconOf(r)}<img src={faviconOf(r)} alt="" loading="lazy" onerror={(e) => faviconErr(e, r)} />{/if}</span>
                 <span class="meta">
                   <span>{nameOf(r)}</span>
-                  <span class="ip">{r.address}</span>
+                  <span class="ip">{copied === r.address ? "Copied" : r.address}</span>
                   <span>{descOf(r)}</span>
                 </span>
               </div>

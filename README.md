@@ -17,7 +17,7 @@ Crest Launcher brings game versions, mods, servers, skins and accounts together 
 - **Servers**: live server list with latency, player count, MOTD and icon
 - **Skins**: look up players, preview skins and apply them to your account
 - **Accounts**: Microsoft sign-in, plus offline accounts that work without one
-- **Settings**: control memory, Java, folders and privacy options
+- **Settings**: control memory, Java, folders and Discord presence
 
 ## Tech stack
 
@@ -44,3 +44,10 @@ Released under the [GPL-3.0](LICENSE).
 ---
 
 <sub>Crest Launcher is an unofficial project and is not affiliated with or endorsed by Mojang or Microsoft.</sub>
+
+## Data the launcher sends
+
+Builds with these services configured send the following, with no opt-out:
+
+- A random install ID on startup, to count active users. No account details.
+- Your username when you launch the game, for the Crest badge. Microsoft accounts also send a one-time Mojang session ID; the access token goes only to Mojang.

@@ -21,6 +21,8 @@
     settings,
     page,
     toast,
+    accounts,
+    accountsLoaded,
   } from "../stores.js";
 
   const reduceMotion =
@@ -37,53 +39,12 @@
     loadError = "";
     try {
       loaders = await api.listVersions();
-      notifyIfNewRelease();
     } catch (e) {
       loadError = e?.message || String(e);
       loaders = [];
     } finally {
       loading = false;
     }
-  }
-
-  // One-time "new version out" toast + console line (checkGameUpdates).
-  const LAST_SEEN_KEY = "lastSeenRelease";
-  let notifiedKey = "";
-  const newestRelease = $derived.by(() => {
-    let best = null;
-    let bestT = 0;
-    for (const l of loaders) {
-      for (const m of l.majors) {
-        for (const s of m.subs) {
-          if (s.kind !== "release") continue;
-          const t = Date.parse(s.releaseTime || "");
-          if (!isNaN(t) && t > bestT) { bestT = t; best = s; }
-        }
-      }
-    }
-    return best;
-  });
-  const newVersionNotice = $derived.by(() => {
-    if (!newestRelease?.releaseTime) return null;
-    return `Minecraft ${newestRelease.v} released on ${new Date(newestRelease.releaseTime).toLocaleDateString()} — pick it in the version selector.`;
-  });
-
-  async function markReleaseSeen() {
-    if (!newestRelease) return;
-    try {
-      await patchSettings({ [LAST_SEEN_KEY]: newestRelease.v });
-    } catch { /* offline */ }
-  }
-
-  async function notifyIfNewRelease() {
-    const s = newestRelease;
-    if (!s?.releaseTime) return;
-    const seen = ($settings?.[LAST_SEEN_KEY] || "").toString();
-    const key = `${s.v}`;
-    if (seen === key || notifiedKey === key) return;
-    notifiedKey = key;
-    toast(`New version out: Minecraft ${s.v}`, "ok");
-    markReleaseSeen();
   }
 
   let open = $state(false);
@@ -252,7 +213,14 @@
     }
   }
 
+  const isGuest = $derived($accountsLoaded && !$accounts.length);
+
   async function launch() {
+    if (isGuest) {
+      toast("Create an account first, then you can launch Minecraft.", "error");
+      window.dispatchEvent(new CustomEvent("crest:open-accounts"));
+      return;
+    }
     if (!$consoleOpen) consoleOpen.set(true);
     if (launching || $launchState === "working" || $launchState === "loading") return;
     launching = true;
@@ -460,12 +428,12 @@
 {/if}
 <section class="hero" class:picking={open} class:detail-open={open && view === "detail"} aria-label="Launch">
   <div class="launch" class:busy={launching || $launchState === "working" || $launchState === "loading"} id="launch" aria-label="Launch">
-    <button type="button" class="launch-go" id="launch-go" onclick={launch} title={$profileSummary}>
+    <button type="button" class="launch-go" id="launch-go" onclick={launch} title={isGuest ? "Create an account first to launch Minecraft" : $profileSummary}>
       <span class="launch-main">
-        <strong>LAUNCH {$selectedVersion}</strong>
+        <strong>{isGuest ? "ADD ACCOUNT" : `LAUNCH ${$selectedVersion}`}</strong>
         <span>
           <Icon name="Play" />
-          <em style="font-style:normal" id="launch-status">{$launchState === "ready" ? $profileSummary : ($launchState === "working" || $launchState === "loading") ? ($launchStatus || statusText) : statusText}</em>
+          <em style="font-style:normal" id="launch-status">{isGuest ? "Required to launch" : $launchState === "ready" ? $profileSummary : ($launchState === "working" || $launchState === "loading") ? ($launchStatus || statusText) : statusText}</em>
         </span>
       </span>
     </button>
@@ -504,7 +472,7 @@
 </section>
 
 <div class="columns">
-  <NewsPanel {newsEntries} {newVersionNotice} {linkifyText} />
+  <NewsPanel {newsEntries} {linkifyText} />
   <ChangelogPanel {changelogs} {linkifyText} />
   <RecentServersPanel />
 </div>

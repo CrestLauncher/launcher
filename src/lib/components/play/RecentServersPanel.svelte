@@ -2,12 +2,13 @@
   import { scrollbar } from "../../scrollbar.js";
   import Icon from "../Icon.svelte";
   import * as api from "../../api.js";
-  import { recent, toast } from "../../stores.js";
+  import { recent } from "../../stores.js";
 
   let recentInfo = $state({}); // address -> {icon, players}
   const iconOf = (s) => s.icon || recentInfo[s.address]?.icon || "";
   const playersOf = (s) => recentInfo[s.address]?.players || s.players || "";
   let lastPingKey = "";
+  let copied = $state("");
 
   $effect(() => {
     const list = $recent;
@@ -45,7 +46,8 @@
       try { document.execCommand("copy"); } catch {}
       ta.remove();
     }
-    toast(`Copied IP: ${s.address}`, "ok");
+    copied = s.address;
+    setTimeout(() => (copied = ""), 1200);
     try {
       await api.addRecentServer(s.name, s.address, s.players || "", s.tags || "", iconOf(s));
       recent.set(await api.recentServers());
@@ -64,10 +66,10 @@
             <span class="name">{s.name}</span>
             <span class="tags">{s.tags || s.address}</span>
           </span>
-          <span class="count">{playersOf(s) || "—"}</span>
+          <span class="count">{copied === s.address ? "Copied" : playersOf(s) || "—"}</span>
         </button>
       {:else}
-        <div class="body"><p>No servers yet — join one from the Servers page.</p></div>
+        <div class="body"><p>No servers yet. Join one in-game and it will show up here.</p></div>
       {/each}
     </div>
   </div>

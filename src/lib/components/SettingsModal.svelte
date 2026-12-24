@@ -8,11 +8,11 @@
   let { open = $bindable(false) } = $props();
 
   const TABS = [
-    { id: "general", label: "General", icon: "General", title: "General Settings", q: "game resolution window size on launch fullscreen windowed maximum ram memory cap for the game process minimum allocated auto-update launcher download automatically check for game updates notify when a new minecraft version is out" },
+    { id: "general", label: "General", icon: "General", title: "General Settings", q: "game resolution window size on launch fullscreen windowed maximum ram memory cap for the game process minimum allocated auto-update launcher download automatically" },
     { id: "java", label: "Java & Runtime", icon: "Java", title: "Java & Runtime Settings", q: "java runtime select the jvm used to launch the game jvm arguments extra flags passed to the jvm" },
     { id: "mods", label: "Mods & Loaders", icon: "Mods", title: "Mods & Loaders Settings", q: "mods modrinth compatibility checking warn before launching if conflicts are detected check missing dependencies detect and offer to install required block launch on conflict prevent when a hard is found auto-update all mods automatically and apply on" },
     { id: "folders", label: "Folders", icon: "Folders", title: "Folders Settings", q: "crest game folder .crest root directory screenshots saves" },
-    { id: "privacy", label: "Privacy", icon: "Privacy", title: "Privacy Settings", q: "share anonymous usage count active users discord rich presence show game activity in crest badge" },
+    { id: "privacy", label: "Privacy", icon: "Privacy", title: "Privacy Settings", q: "discord rich presence show game activity in" },
   ];
   let tab = $state("general");
   let q = $state("");
@@ -314,16 +314,6 @@
             </div>
             {#if updateMsg}<div class="upd-msg" role="status">{updateMsg}</div>{/if}
 
-            <label class="s-row" data-q="check for game updates notify when a new minecraft version is out" hidden={!rowVisible("check for game updates notify when a new minecraft version is out")}>
-              <span>
-                <span class="s-lbl">Check for game updates</span>
-                <span class="s-sub">Notify when a new Minecraft version is out</span>
-              </span>
-              <span class="chk">
-                <input type="checkbox" checked={s.checkGameUpdates} onchange={(e) => set({ checkGameUpdates: e.target.checked })} />
-                <i><Icon name="Check" /></i>
-              </span>
-            </label>
           </div>
 
           <div class="panel-body" class:on={tab === "java"} data-panel="java">
@@ -435,26 +425,6 @@
           </div>
 
           <div class="panel-body" class:on={tab === "privacy"} data-panel="privacy">
-            <label class="s-row" data-q="share anonymous usage count active users" hidden={!rowVisible("share anonymous usage count active users")}>
-              <span>
-                <span class="s-lbl">Anonymous usage count</span>
-                <span class="s-sub">Send a random anonymous ID so the developer can count active users</span>
-              </span>
-              <span class="chk">
-                <input type="checkbox" checked={s.analytics} onchange={(e) => set({ analytics: e.target.checked, analyticsConsentAsked: true })} />
-                <i><Icon name="Check" /></i>
-              </span>
-            </label>
-            <label class="s-row" data-q="crest badge show other players" hidden={!rowVisible("crest badge show other players")}>
-              <span>
-                <span class="s-lbl">Crest badge</span>
-                <span class="s-sub">Publish your username so other players see your badge</span>
-              </span>
-              <span class="chk">
-                <input type="checkbox" checked={s.badge} onchange={(e) => set({ badge: e.target.checked, badgeConsentAsked: true })} />
-                <i><Icon name="Check" /></i>
-              </span>
-            </label>
             <label class="s-row" data-q="discord rich presence show game activity in discord" hidden={!rowVisible("discord rich presence show game activity in discord")}>
               <span>
                 <span class="s-lbl">Discord rich presence</span>
@@ -530,11 +500,11 @@
   .m-nav button[aria-pressed="true"] { background: var(--track); color: var(--text); }
   .m-nav button.dim { opacity: .35; }
   .m-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px; }
-  .m-foot-links { display: flex; align-items: center; gap: 4px; }
+  .m-foot-links { display: flex; flex: none; align-items: center; gap: 4px; }
   .m-foot a { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 6px; color: var(--text-dim); transition: color .15s, background .15s; }
   .m-foot a:hover { color: var(--text); background: var(--track); }
   .m-foot :global(svg) { width: 25px; height: 25px; }
-  .m-version { color: var(--text-dim); font: 500 20px var(--font-ui); white-space: nowrap; user-select: text; }
+  .m-version { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); font: 500 13px var(--font-ui); white-space: nowrap; user-select: text; }
   .upd-btns { display: flex; gap: 8px; flex: none; }
   .upd-btns button { height: 30px; padding: 0 12px; border-radius: 6px; border: 0; background: var(--btn); color: var(--text); font: 600 13px var(--font-ui); cursor: pointer; }
   .upd-btns button:hover { background: #2a2a2a; }

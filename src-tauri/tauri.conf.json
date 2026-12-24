@@ -17,8 +17,6 @@
         "height": 900,
         "minWidth": 1100,
         "minHeight": 650,
-        "maxWidth": 1920,
-        "maxHeight": 1200,
         "resizable": true,
         "center": true,
         "decorations": false,

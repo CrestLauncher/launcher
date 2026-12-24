@@ -2,6 +2,14 @@
 
 All notable changes to Crest Launcher are documented here.
 
+## [Unreleased]
+
+- The anonymous usage count and Crest badge registration are now always on; the prompts and settings toggles are gone.
+- Popup notifications removed; messages appear in the console.
+- Creating an account is required before launching.
+- Servers joined in-game now appear under Recent Servers.
+- Fixed window maximize limits, narrow-window top bar, settings version text and console scrolling.
+
 ## [1.0.0-alpha.19] - 2026-12-23
 
 - Corrupt or unreadable `accounts.json` / `settings.json` files are now backed

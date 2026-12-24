@@ -545,7 +545,9 @@ async fn slp_ping_timeout(address: &str, timeout: Duration) -> Result<PingResult
     let started = std::time::Instant::now();
 
     let fut = async {
-        let mut stream = tokio::net::TcpStream::connect((host.as_str(), port))
+        // Hosts such as Aternos publish their real port in an SRV record.
+        let (target, target_port) = srv_target(&host, port).await;
+        let mut stream = tokio::net::TcpStream::connect((target.as_str(), target_port))
             .await
             .map_err(|e| format!("connect: {e}"))?;
         let _ = stream.set_nodelay(true);
@@ -555,7 +557,7 @@ async fn slp_ping_timeout(address: &str, timeout: Duration) -> Result<PingResult
         body.push(0x00); // packet id
         write_varint(&mut body, 771); // protocol version (1.21.5); ignored by most servers
         write_string(&mut body, &host);
-        body.extend_from_slice(&(port as u16).to_be_bytes());
+        body.extend_from_slice(&target_port.to_be_bytes());
         body.push(0x01); // next state: status
         let mut frame: Vec<u8> = Vec::new();
         write_varint(&mut frame, body.len() as i32);
@@ -616,6 +618,24 @@ async fn slp_ping_timeout(address: &str, timeout: Duration) -> Result<PingResult
         }
         Ok(Err(_e)) => Ok(offline_result(&host, port)),
         Err(_) => Ok(offline_result(&host, port)),
+    }
+}
+
+/// Follow `_minecraft._tcp.<host>` the way the game does (only when no
+/// custom port was given). Falls back to the address as typed.
+async fn srv_target(host: &str, port: u16) -> (String, u16) {
+    let fallback = (host.to_string(), port);
+    if port != 25565 || host.parse::<std::net::IpAddr>().is_ok() {
+        return fallback;
+    }
+    let Ok(resolver) = hickory_resolver::TokioAsyncResolver::tokio_from_system_conf() else {
+        return fallback;
+    };
+    match resolver.srv_lookup(format!("_minecraft._tcp.{host}.")).await {
+        Ok(records) => records.iter().next().map_or(fallback, |r| {
+            (r.target().to_utf8().trim_end_matches('.').to_string(), r.port())
+        }),
+        Err(_) => fallback,
     }
 }
 

@@ -133,13 +133,6 @@ export async function pingServer(address) {
 export async function browseServers(tags, query, page) {
   return invoke("browse_servers", { tags, query, page: page ?? 1 });
 }
-
-export async function analyticsConfigured() {
-  return invoke("analytics_configured");
-}
-export async function badgeConfigured() {
-  return invoke("badge_configured");
-}
 export async function getStartupWarnings() {
   return invoke("get_startup_warnings");
 }

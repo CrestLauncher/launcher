@@ -1,4 +1,4 @@
-// Global reactive stores: router, console, toasts, settings, accounts, launch state.
+// Global reactive stores: router, console, settings, accounts, launch state.
 // Svelte 5 runes-based stores.
 
 import { writable, derived } from "svelte/store";
@@ -88,14 +88,9 @@ export function pushLine(kind, message, ts) {
   }
 }
 
-export const toasts = writable([]);
-let toastSeq = 0;
+// No popups: short notices go to the console.
 export function toast(message, kind = "info") {
-  const id = ++toastSeq;
-  toasts.update((t) => [...t, { id, message, kind }]);
-  setTimeout(() => {
-    toasts.update((t) => t.filter((x) => x.id !== id));
-  }, 4200);
+  pushLine(kind, `[Crest Launcher] ${message}`);
 }
 
 // ---------------- Settings ----------------
@@ -113,10 +108,12 @@ export async function patchSettings(patch) {
 
 // ---------------- Accounts ----------------
 export const accounts = writable([]);
+export const accountsLoaded = writable(false);
 export const activeAccountId = writable(null); // set on select; backend "used" tracks it
 export async function refreshAccounts() {
   const list = await listAccounts();
   accounts.set(list);
+  accountsLoaded.set(true);
   // account.html: an account is always selected (chip shows its name, avatar
   // shows its skin; "Guest" only when the list is empty).
   activeAccountId.update((cur) => {

@@ -2,7 +2,7 @@
   import { scrollbar } from "../../scrollbar.js";
   import Icon from "../Icon.svelte";
 
-  let { newsEntries = [], newVersionNotice = null, linkifyText } = $props();
+  let { newsEntries = [], linkifyText } = $props();
 
   let newsIdx = $state(0);
   const newsIndexSafe = $derived(
@@ -15,12 +15,6 @@
   <h2>Latest News</h2>
   <div class="panel news">
     <div class="news-head">
-      {#if newVersionNotice}
-        <div class="release-note" role="status">
-          <Icon name="Play" />
-          <span>{newVersionNotice}</span>
-        </div>
-      {/if}
       {#if newsEntry}
         <div class="entry-head">
           <span class="entry-date">{newsEntry.date}</span>
@@ -72,10 +66,4 @@
   .entry-title { font-size: 22px; font-weight: 600; line-height: 1.1; margin: 4px 0 8px 12px; }
   .body p { font-size: 13px; line-height: 1.4; font-weight: 500; margin-bottom: 14px; }
   .sk-lines { display: flex; flex-direction: column; gap: 12px; padding: 6px 2px; }
-  .release-note {
-    display: flex; align-items: center; gap: 8px; margin-bottom: 10px; padding: 8px 10px;
-    background: var(--accent-soft); border-left: 3px solid var(--accent); border-radius: 0 6px 6px 0;
-    font: 500 12.5px/1.4 var(--font-ui); color: var(--text);
-  }
-  .release-note :global(svg) { width: 14px; height: 14px; color: var(--accent); flex: none; }
 </style>

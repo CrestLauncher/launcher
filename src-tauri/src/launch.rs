@@ -588,6 +588,9 @@ pub async fn launch_game(
     loader: Option<String>,
     addon: Option<String>,
 ) -> Result<serde_json::Value, String> {
+    if state::State::global().accounts.read().await.is_empty() {
+        return Err("Create an account first, then you can launch Minecraft.".into());
+    }
     // Atomically refuse concurrent launches without touching UI state or
     // cancelling the active launch.
     let Some(_guard) = LaunchGuard::try_acquire() else {
@@ -1050,7 +1053,7 @@ pub(crate) async fn launch_game_inner(
         None => ("Guest".into(), offline_uuid("Guest"), "0".to_string()),
     };
 
-    if settings.badge && settings.badge_consent_asked && selected.is_some() {
+    if selected.is_some() {
         let token = is_ms.then(|| access_token.clone());
         crate::badge::spawn_register(handle.clone(), username.clone(), uuid.clone(), token);
     }
@@ -1374,6 +1377,7 @@ pub(crate) async fn launch_game_inner(
     let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let h2 = handle.clone();
     let ready2 = ready.clone();
+    let servers_dir = game_dir.clone();
     tauri::async_runtime::spawn(async move {
         let mut out = BufReader::new(stdout).lines();
         while let Ok(Some(line)) = out.next_line().await {
@@ -1381,6 +1385,10 @@ pub(crate) async fn launch_game_inner(
             if l.is_empty() { continue; }
             // Game output is prefixed like the mockup console ([GAME] …).
             events::log(&h2, ConsoleLineKind::Game, &format!("[GAME] {l}"));
+            if let Some(address) = crate::recents::connect_address(l) {
+                let (app, dir) = (h2.clone(), servers_dir.clone());
+                tauri::async_runtime::spawn(crate::recents::remember(app, dir, address));
+            }
             // Some game builds print "[PROGRESS] n" lines; forward them.
             if let Some(p) = l.strip_prefix("[PROGRESS] ").and_then(|s| s.trim().parse::<u8>().ok()) {
                 events::progress(&h2, p, "");

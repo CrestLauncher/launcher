@@ -2,7 +2,6 @@
   import { skinHead } from "./lib/posedSkin.js";
   import { scrollbar } from "./lib/scrollbar.js";
   import { onMount } from "svelte";
-  import { fade, fly } from "svelte/transition";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { openUrl } from "@tauri-apps/plugin-opener";
@@ -22,7 +21,7 @@
     launchState,
     launchStatus,
     updateState,
-    toasts,
+    toast,
     pushLine,
     clearConsole,
     refreshSettings,
@@ -41,15 +40,7 @@
     progress,
   } from "./lib/stores.js";
 
-  const reduceMotion =
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
   const appWindow = getCurrentWindow();
-
-  function dismissToast(id) {
-    toasts.update((ts) => ts.filter((x) => x.id !== id));
-  }
 
   // ---------------- navigation ----------------
   // One fixed nav everywhere: Play / Mods / Skins / Servers.
@@ -72,36 +63,34 @@
   // or hides the console. The console column itself only exists on the Play
   // page (per the user's request); on skins/mods/servers the page's own side
   // panel or main content fills the window instead.
-  let consoleEl = $state(null);
-
-  // Auto-scroll on new lines (only when already near the bottom).
-  $effect(() => {
-    $consoleLines;
-    if (!consoleEl) return;
-    const dist = consoleEl.scrollHeight - consoleEl.scrollTop - consoleEl.clientHeight;
-    if (dist < 80) consoleEl.scrollTop = consoleEl.scrollHeight;
-  });
-
-  async function answerBadgeConsent(allow) {
-    badgePromptOpen = false;
-    try {
-      await patchSettings({ badge: allow, badgeConsentAsked: true });
-    } catch (e) {
-      console.error("badge consent save failed", e);
-    }
-    if (needsAnalyticsPrompt) {
-      needsAnalyticsPrompt = false;
-      analyticsPromptOpen = true;
-    }
-  }
-
-  async function answerAnalyticsConsent(allow) {
-    analyticsPromptOpen = false;
-    try {
-      await patchSettings({ analytics: allow, analyticsConsentAsked: true });
-    } catch (e) {
-      console.error("analytics consent save failed", e);
-    }
+  // Follow new output until the user scrolls up; resume once they are
+  // back at the bottom. Tracked from scroll events, so a large batch of
+  // lines can't be mistaken for the user having scrolled away.
+  function followTail(node) {
+    let stick = true;
+    let lastTop = 0;
+    const onScroll = () => {
+      const dist = node.scrollHeight - node.scrollTop - node.clientHeight;
+      if (dist <= 2) stick = true;
+      else if (node.scrollTop < lastTop) stick = false;
+      lastTop = node.scrollTop;
+    };
+    const follow = () => {
+      if (stick) node.scrollTop = node.scrollHeight;
+    };
+    node.addEventListener("scroll", onScroll, { passive: true });
+    const lines = new MutationObserver(follow);
+    lines.observe(node, { childList: true, subtree: true, characterData: true });
+    const size = new ResizeObserver(follow);
+    size.observe(node);
+    follow();
+    return {
+      destroy() {
+        node.removeEventListener("scroll", onScroll);
+        lines.disconnect();
+        size.disconnect();
+      },
+    };
   }
 
   // ---------------- window controls ----------------
@@ -112,10 +101,6 @@
   // ---------------- account chip ----------------
   let drawerOpen = $state(false);
   let settingsOpen = $state(false);
-  let badgePromptOpen = $state(false);
-  let analyticsPromptOpen = $state(false);
-  let needsAnalyticsPrompt = false;
-
   const activeAccount = $derived(
     $accounts.length
       ? $accounts.find((a) => a.id === $activeAccountId) || null
@@ -214,6 +199,8 @@
     window.addEventListener("contextmenu", noContextMenu, true);
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("click", onLinkClick, true);
+    const openAccounts = () => (drawerOpen = true);
+    window.addEventListener("crest:open-accounts", openAccounts);
 
     const unsubs = [
       await listen("console://line", (e) => {
@@ -239,8 +226,9 @@
         }),
       ),
       await listen("console://toast", (e) => {
-        toasts.update((t) => [...t, { ...e.payload, id: Math.random() }]);
+        toast(e.payload.message, e.payload.kind);
       }),
+      await listen("recent://updated", (e) => recent.set(e.payload || [])),
       // Background GitHub release fetch finished (see news.rs refresh).
       await listen("news://updated", (e) => {
         if (e.payload) news.set(e.payload);
@@ -254,24 +242,6 @@
       if (st.selectedAddon) selectedAddon.set(st.selectedAddon);
       // Restore the console column state (default: open).
       restoreConsoleOpen(st.keepConsoleOpen);
-      // Ask once for opt-in anonymous usage count when CREST_ANALYTICS_URL is configured.
-      const checkAnalyticsPrompt = async () => {
-        if (!st.analyticsConsentAsked) {
-          try {
-            if (await api.analyticsConfigured()) needsAnalyticsPrompt = true;
-          } catch {}
-        }
-      };
-      // Ask once for badge registration consent when CREST_REGISTER_URL is configured.
-      const badgePromise = !st.badgeConsentAsked
-        ? api.badgeConfigured().then((ok) => { if (ok) badgePromptOpen = true; }).catch(() => {})
-        : Promise.resolve();
-      Promise.all([badgePromise, checkAnalyticsPrompt()]).then(() => {
-        if (!badgePromptOpen && needsAnalyticsPrompt) {
-          needsAnalyticsPrompt = false;
-          analyticsPromptOpen = true;
-        }
-      });
     } catch (e) {
       console.error("settings load failed", e);
     }
@@ -283,7 +253,6 @@
     api.getStartupWarnings().then((warnings) => {
       for (const w of warnings || []) {
         pushLine("warn", `[Crest Launcher] ${w}`);
-        toasts.update((t) => [...t, { id: Math.random(), message: w, kind: "error" }]);
       }
     }).catch(() => {});
     refreshAccounts().catch(() => {});
@@ -294,6 +263,7 @@
       window.removeEventListener("contextmenu", noContextMenu, true);
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("click", onLinkClick, true);
+      window.removeEventListener("crest:open-accounts", openAccounts);
       unsubs.forEach((u) => u());
     };
   });
@@ -307,7 +277,7 @@
   class:on-mods={$page === "mods"}
 >
   <!-- ================= Top bar ================= -->
-  <header class="topbar">
+  <header class="topbar" data-tauri-drag-region>
     <div class="brand" data-tauri-drag-region>
       <!-- 1:1 with the mockups: the 40x40 crescent path -->
       <svg class="brand-logo" viewBox="0 0 40 40" aria-hidden="true">
@@ -412,7 +382,7 @@
           title="Clear the on-screen log (the log file on disk is untouched)"
         >Clear</button>
       </div>
-      <pre bind:this={consoleEl} aria-label="Launcher console" use:scrollbar>{#each $consoleLines as ln (ln.id)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{#if ln.count > 1}<span class="ln-count" title="Repeated {ln.count} times">×{ln.count}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>
+      <pre aria-label="Launcher console" use:scrollbar use:followTail>{#each $consoleLines as ln (ln.id)}<span class="ln {ln.kind}">{#if ln.ts}<span class="ts">{ln.ts}</span>{/if}{#if ln.count > 1}<span class="ln-count" title="Repeated {ln.count} times">×{ln.count}</span>{/if}{ln.message}</span>{"\n"}{/each}</pre>
     </aside>
   {/if}
 </div>
@@ -437,66 +407,6 @@
     </div>
   </div>
 {/if}
-
-<!-- ================= Badge consent dialog ================= -->
-{#if badgePromptOpen}
-  <div class="update-layer" role="dialog" aria-modal="true" aria-label="Crest badge consent">
-    <div class="update-card">
-      <h3>Share your username for the Crest badge?</h3>
-      <p class="update-phase">
-        Nothing is sent unless you allow it. When enabled, launching a game sends your
-        username to the Crest badge service so other players can see your badge.
-      </p>
-      <p class="update-hint">
-        Microsoft accounts send your username and a one-time Mojang session ID (your
-        access token is only sent to Mojang). Offline accounts send your chosen username
-        with an offline flag. You can change this anytime in Settings &rarr; Privacy.
-      </p>
-      <div class="consent-actions">
-        <button type="button" class="consent-btn" onclick={() => answerBadgeConsent(false)}>Don't send</button>
-        <button type="button" class="consent-btn allow" onclick={() => answerBadgeConsent(true)}>Allow</button>
-      </div>
-    </div>
-  </div>
-{/if}
-
-<!-- ================= Analytics opt-in dialog ================= -->
-{#if analyticsPromptOpen}
-  <div class="update-layer" role="dialog" aria-modal="true" aria-label="Anonymous usage count consent">
-    <div class="update-card">
-      <h3>Count this install as an active user?</h3>
-      <p class="update-phase">
-        Nothing is sent unless you opt in. If allowed, Crest sends only a random
-        anonymous ID so the developer can see how many people are actively using the launcher.
-      </p>
-      <p class="update-hint">
-        No usernames, Minecraft accounts, tokens, or hardware details are ever sent.
-        You can change this anytime in Settings &rarr; Privacy.
-      </p>
-      <div class="consent-actions">
-        <button type="button" class="consent-btn" onclick={() => answerAnalyticsConsent(false)}>No thanks</button>
-        <button type="button" class="consent-btn allow" onclick={() => answerAnalyticsConsent(true)}>Allow</button>
-      </div>
-    </div>
-  </div>
-{/if}
-
-<!-- ================= Toasts ================= -->
-<div class="toasts" aria-live="polite">
-  {#each $toasts as t (t.id)}
-    <div
-      class="toast {t.kind}"
-      in:fly={{ x: reduceMotion ? 0 : 24, duration: reduceMotion ? 0 : 180 }}
-      out:fade={{ duration: reduceMotion ? 0 : 140 }}
-    >
-      <span class="t-ico" aria-hidden="true">{t.kind === "ok" ? "✓" : t.kind === "error" ? "!" : "i"}</span>
-      <span class="t-msg">{t.message}</span>
-      <button type="button" class="t-x" aria-label="Dismiss notification" onclick={() => dismissToast(t.id)}>
-        <Icon name="X" />
-      </button>
-    </div>
-  {/each}
-</div>
 
 <style>
   .drawer-layer { position: fixed; inset: 0; z-index: 60; }
@@ -534,21 +444,4 @@
     font: 500 11px var(--font-ui);
     color: var(--text-dim);
   }
-  .consent-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    margin-top: 16px;
-  }
-  .consent-btn {
-    height: 36px;
-    padding: 0 16px;
-    border-radius: 7px;
-    background: var(--btn);
-    color: var(--text);
-    font: 600 13px var(--font-ui);
-  }
-  .consent-btn:hover { background: #2a2a2a; }
-  .consent-btn.allow { background: var(--accent); color: #fff; }
-  .consent-btn.allow:hover { filter: brightness(1.1); }
 </style>

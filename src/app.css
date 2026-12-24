@@ -285,9 +285,6 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   .tool { width: 36px; height: 36px; }
   .tool svg { width: 20px; height: 20px; }
 }
-@media (max-width: 1250px) {
-  .brand-name { display: none; }
-}
 
 /* ---------------- Content column ----------------
    Base only; the play page adds the column layout (main.html). */
@@ -445,36 +442,6 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   font-size: 9.5px; font-weight: 700; line-height: 1.4; vertical-align: middle;
 }
 
-/* Toasts */
-.toasts {
-  position: fixed; right: 18px; bottom: 18px; z-index: 999;
-  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
-}
-.toast {
-  display: flex; align-items: center; gap: 10px; width: fit-content;
-  max-width: min(400px, calc(100vw - 36px));
-  padding: 10px 8px 10px 14px; border-radius: 12px; background: rgba(16, 16, 16, .94);
-  border: 1px solid #2a2a2a; border-left: 3px solid #8a8a8a;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
-  font: 500 13px/1.4 var(--font-ui); color: var(--text);
-}
-.toast.ok { border-left-color: var(--accent); }
-.toast.error { border-left-color: #e5534b; }
-.toast .t-ico {
-  width: 20px; height: 20px; border-radius: 50%; flex: none;
-  display: grid; place-items: center;
-  background: #2a2a2a; color: #cfcfcf; font: 700 11px var(--font-ui);
-}
-.toast.ok .t-ico { background: rgba(249, 149, 1, .18); color: var(--accent); }
-.toast.error .t-ico { background: rgba(229, 83, 75, .18); color: #ff7b72; }
-.toast .t-msg { overflow-wrap: anywhere; }
-.toast .t-x {
-  flex: none; width: 22px; height: 22px; display: grid; place-items: center;
-  background: none; border: 0; border-radius: 6px; color: #8d8a85; cursor: pointer;
-}
-.toast .t-x:hover { color: var(--text); background: rgba(255, 255, 255, .08); }
-.toast .t-x svg { width: 12px; height: 12px; }
-
 /* ---------------- Side column (skins / mods pages) ----------------
    Declared per-page (scoped) so the class never collides with other uses
    of ".side" (the version-picker carousel uses .vcard.side for blurred
@@ -496,4 +463,15 @@ input, textarea { -webkit-user-select: text; user-select: text; }
   .nav button { width: 38px; height: 38px; }
   .top-right { gap: 12px; }
   .content { overflow-y: auto; }
+}
+
+.brand > * { pointer-events: none; }
+
+/* Very narrow windows (small screens, tiling compositors): stack the
+   wordmark and drop the account text so nothing gets hidden. */
+@media (max-width: 1100px) {
+  .brand-name { font-size: 16px; line-height: 1.05; }
+  .brand-name b { display: block; }
+  .user > div { display: none; }
+  .user { padding: 4px; }
 }
