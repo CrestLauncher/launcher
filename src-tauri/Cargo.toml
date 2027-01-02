@@ -37,7 +37,7 @@ flate2 = "1"
 async-trait = "0.1"
 urlencoding = "2"
 percent-encoding = "2"
-discord-rich-presence = "0.2"
+discord-rich-presence = "1.2"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 
 [dev-dependencies]
